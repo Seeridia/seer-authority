@@ -50,6 +50,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [shortcuts, setShortcuts] = useState<string>();
   const results = match(index ?? [], query, lang, release);
   const search = zh ? "搜索文档" : "Search docs";
   const menu = zh ? "站点导航" : "Site navigation";
@@ -89,6 +90,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
       }
     }
     document.addEventListener("keydown", keydown);
+    setShortcuts("Control+k Meta+k");
     return () => document.removeEventListener("keydown", keydown);
   });
   useEffect(() => {
@@ -105,14 +107,14 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
     document.getElementById("results")?.scrollTo(0, 0);
   }
   const buttons = <>
-    <button type="button" className="symbol" aria-label={search} onClick={() => open("search")}><Asset name="search"/></button>
+    <button type="button" className="symbol" aria-label={search} aria-keyshortcuts={shortcuts} disabled={!shortcuts} onClick={() => open("search")}><Asset name="search"/></button>
     <button type="button" className="symbol menu-open" aria-label={zh ? "打开导航" : "Open navigation"} onClick={() => open("menu")}><Asset name="menu"/></button>
   </>;
   return <header>
     <nav className="header-inner" aria-label={zh ? "主导航" : "Main"}>
       <a href={url(lang)}><Brand/></a>
       <span className="slash">/</span><a className="docs-link" href={url(lang)}>{zh ? "文档" : "Docs"}</a>
-      <button type="button" className="search-button" aria-label={search} onClick={() => open("search")}>
+      <button type="button" className="search-button" aria-label={search} aria-keyshortcuts={shortcuts} disabled={!shortcuts} onClick={() => open("search")}>
         <Asset name="search"/>{search}<kbd>Ctrl K</kbd>
       </button>
       <div className="tools">

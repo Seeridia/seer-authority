@@ -95,6 +95,7 @@ test("static routes, assets, hashes and search index resolve under the build pre
 
 test("bilingual offline index handles keyboard, error codes, package names and framework pairs", async ({ page }) => {
   await page.goto("./");
+  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
   await page.keyboard.press("Control+k");
   const input = page.getByRole("combobox");
   await expect(input).toBeFocused();
@@ -481,6 +482,7 @@ test("empty search, keyboard restoration and callback section navigation", async
   await page.goto("quickstarts/#server");
   await expect(page.locator("#server")).toBeInViewport();
   const start = await page.evaluate(() => scrollY);
+  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
   await page.keyboard.press("Meta+k");
   const query = page.locator("dialog input");
   await query.fill("跨设备授权");
