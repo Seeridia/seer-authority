@@ -214,7 +214,15 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
     await expect(main).toContainText("shasum -a 256 -c SHA256SUMS");
     await expect(main.locator('a[href="https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0"]')).toHaveCount(1);
     await expect(main.locator('a[href="https://pypi.org/project/seer-authority/0.1.0/"]')).toHaveCount(1);
+    await expect(main.locator('a[href="https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0"]')).toHaveCount(1);
+    await page.goto(lang + "self-host/");
+    await expect(main).toContainText("git clone --branch v0.1.0");
+    await expect(main).toContainText("docker load --input dist/authority/seer-authority-linux-amd64.tar.gz");
+    await expect(main).toContainText("cat dist/authority/offline.env >> deploy/.env");
+    await expect(main).toContainText("up -d --no-build --wait");
     await page.goto(lang + "sdk/");
+    await expect(main).toContainText("npm install --save-exact @seeridia/authority@0.1.0");
+    await expect(main).toContainText("@next");
     await expect(main).toContainText("npm install -D --save-exact @seeridia/create-authority@0.1.0");
     await expect(main).toContainText(`python -m pip install '${pythonPackage}' uvicorn`);
     await expect(main.locator(`a[href="${releaseURL}/seeridia-create-authority-0.1.0.tgz"]`)).toHaveCount(1);

@@ -10,7 +10,7 @@ description: 从源码部署单机实例，检查网关、数据库与首位管�
 从干净目录执行。`--origin` 只接受规范化 HTTPS 源，不含路径或尾斜杠。服务入口默认使用 `access.` 加公开主机名。初始化会生成 `deploy/.env` 和私有的 `deploy/.state/`，已有配置时会拒绝覆盖。
 
 ```bash
-git clone https://github.com/Seeridia/seer-authority-oss.git
+git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-authority-oss.git
 cd seer-authority-oss
 node deploy/setup.mjs --origin https://id.example.com
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
@@ -18,6 +18,29 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
 ```
 
 检查 `db` 健康、`migrate`、`grants`、`keys` 依次以 0 退出，`web` 与 `edge` 通过健康检查。若迁移失败，保留数据卷并检查原因。不要用重新初始化修复既有数据库。
+
+## 使用发行归档启动
+
+在 Linux AMD64 上也可直接使用 [v0.1.0 的两份应用镜像](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0)。首次安装时，执行上面的克隆和初始化步骤后，改用下列命令启动。请在仓库根目录执行，并清除终端里已有的 `SEER_IMAGE` 和 `SEER_JOBS_IMAGE`。需要 `curl` 和 `sha256sum`。也可手动将下列四个附件放入 `dist/authority/` 后跳过下载循环。校验未通过时停止安装。
+
+```bash
+(
+  set -eu
+  base=https://github.com/Seeridia/seer-authority-oss/releases/download/v0.1.0
+  mkdir -p dist/authority
+  for file in SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
+    curl -fLsS "$base/$file" -o "dist/authority/$file"
+  done
+  (cd dist/authority && sha256sum -c SHA256SUMS)
+  docker load --input dist/authority/seer-authority-linux-amd64.tar.gz
+  cat dist/authority/offline.env >> deploy/.env
+  docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
+)
+```
+
+归档只含 Web 和任务镜像。离线主机还需提前载入 Compose 文件中固定摘要的 PostgreSQL 镜像。上述命令只需执行一次，会将两行镜像引用追加到新建的 `deploy/.env`，后续运维命令直接使用它。保留 `deploy/.state/`、数据库卷和当前版本记录。
+
+也可直接从 GitHub Container Registry 匿名拉取[网页与网关镜像](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss)和[任务镜像](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss-jobs)。如选择这一方式，核对同一发行版的 `images.env` 后，分别用 `docker pull` 拉取其中两条带摘要的引用。将这两行写入新建的 `deploy/.env`，执行上面的 `up` 命令并保留 `--no-build`。跳过归档载入和 `offline.env` 追加步骤。
 
 ## 验证网关
 
@@ -77,10 +100,12 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recre
 
 在**隔离的新主机**恢复对应的配置、密钥及证书，限制外连并使用空数据卷。在下列步骤前不要对空库运行迁移。先启动数据库以创建角色，再导入备份，最后启动相同版本的服务。
 
+先备好与备份对应的两个应用镜像。从源码部署时执行 `docker compose -f deploy/compose.yaml --env-file deploy/.env build web migrate`。归档部署时校验并载入同版归档，确认恢复的 `deploy/.env` 已包含原来的两条镜像引用。
+
 ```bash
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --wait db &&
 docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T restore < "${BACKUP_DIR:?}/authority.dump" &&
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
 ```
 
 核对迁移历史、授权和测试账号数据，再检查就绪、签名和回调。备份包含敏感数据，不要放入仓库或构建上下文。此流程须在自己的环境预演。

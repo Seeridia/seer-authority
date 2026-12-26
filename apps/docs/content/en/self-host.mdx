@@ -10,7 +10,7 @@ For the v0.1.0 preview, use an unprivileged Unix account, Node.js 24, OpenSSL 3,
 Start in a clean directory. Supply a canonical HTTPS origin without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
 
 ```bash
-git clone https://github.com/Seeridia/seer-authority-oss.git
+git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-authority-oss.git
 cd seer-authority-oss
 node deploy/setup.mjs --origin https://id.example.com
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
@@ -18,6 +18,29 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
 ```
 
 Confirm a healthy `db`, successful exits for `migrate`, `grants` and `keys` in order, and healthy `web` and `edge` services. Preserve volumes and diagnose failed migrations before retrying. Never reinitialize an existing database to fix a failed migration.
+
+## Start from the release archive
+
+On Linux AMD64 you can use both [prebuilt v0.1.0 images](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0). For a fresh instance, run the clone and setup steps above, then use these commands in place of the build and startup commands. Start in the repository root with `SEER_IMAGE` and `SEER_JOBS_IMAGE` unset in your shell. Use `curl` and `sha256sum`. If you download all four listed files manually into `dist/authority/`, skip the download loop. Stop if verification fails.
+
+```bash
+(
+  set -eu
+  base=https://github.com/Seeridia/seer-authority-oss/releases/download/v0.1.0
+  mkdir -p dist/authority
+  for file in SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
+    curl -fLsS "$base/$file" -o "dist/authority/$file"
+  done
+  (cd dist/authority && sha256sum -c SHA256SUMS)
+  docker load --input dist/authority/seer-authority-linux-amd64.tar.gz
+  cat dist/authority/offline.env >> deploy/.env
+  docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
+)
+```
+
+The archive contains the web and jobs images. Offline hosts also need the PostgreSQL image pinned in the Compose file. Run the installation block once. It appends both image references to the newly created `deploy/.env` for subsequent maintenance commands. Keep the database volume, `deploy/.state/` and a record of the deployed version.
+
+For direct, anonymous pulls from GitHub Container Registry, use the [web and gateway image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss) and [jobs image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss-jobs). Verify the release’s `images.env`, then run `docker pull` for each digest reference in that file. Add those two lines to your new `deploy/.env` and run the `up` command above with `--no-build`. Skip the archive import and the `offline.env` step for this method.
 
 ## Verify the gateway
 
@@ -77,10 +100,12 @@ Set `BACKUP_DIR` to a private directory on encrypted storage outside the checkou
 
 On a **new isolated host**, restore matching configuration, keys and certificates, restrict outbound traffic and start with an empty volume. Start the database to provision roles, restore before any migrations, then start the same application revision.
 
+Prepare both matching application images first. For source deployments, run `docker compose -f deploy/compose.yaml --env-file deploy/.env build web migrate`. For archive deployments, verify and load the matching archive and check that the restored `deploy/.env` still specifies both image references.
+
 ```bash
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --wait db &&
 docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T restore < "${BACKUP_DIR:?}/authority.dump" &&
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
 ```
 
 Check migration history, permissions and test data, then readiness, signing and callbacks. Keep sensitive archives out of version control and build contexts. Verify this procedure on your own infrastructure.

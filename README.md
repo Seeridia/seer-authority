@@ -20,6 +20,8 @@ Use the opened browser. Start a draft, sign in using the prefilled test identity
 
 ## Self-host and connect a site
 
+For Linux AMD64, download the [v0.1.0 image archive](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0). Verify `SHA256SUMS` and follow the [archive instructions](https://authority-docs.seeridia.top/en/self-host/) to load the web and jobs images.
+
 Start with [the operator guide](docs/self-host.md). The Compose setup binds TLS listeners on loopback. Supply your own HTTPS origin, certificates, SMTP credentials and private access controls before use. Follow the one-time first administrator procedure. There is no default administrator or universal password.
 
 In the operator console, create a client per environment. Grant only the necessary scopes, register the exact callback URL, deliver credentials out of band and explicitly enable the client. The issuer is the configured HTTPS origin followed by `/api/auth`. Read its discovery document at `/api/auth/.well-known/openid-configuration`. Standard web clients use authorization code with S256 PKCE, state and nonce. The [Spring Security sample](examples/standard-oidc) uses standard middleware. The [SDKs](https://github.com/Seeridia/seer-sdk) include embedded sign-in, PostgreSQL or Redis sessions, Python, and optional [enhanced admission](docs/contracts/access.openapi.yaml).
