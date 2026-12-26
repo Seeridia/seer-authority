@@ -23,7 +23,9 @@ RUN --network=none npm run build && test -s .next/standalone/server.js && \
 # Assemble the target architecture's loader and runtime libraries. The final
 # services contain neither a shell nor npm, compilers or package managers.
 FROM node AS runtime-files
-RUN --network=none set -eu; mkdir -p /runtime/app/licenses; \
+# Pre-create the parents so a file COPY with mode 0644 cannot leave the
+# unprivileged healthcheck or gateway without directory search permission.
+RUN --network=none set -eu; mkdir -p /runtime/app/licenses; install -d -m 0755 /runtime/edge /runtime/ops; \
     cp /usr/local/LICENSE /runtime/app/licenses/Node-LICENSE; \
     for file in /usr/share/doc/libc6/copyright /usr/share/doc/libgcc-s1/copyright \
         /usr/share/doc/libstdc++6/copyright /usr/share/doc/libatomic1/copyright \
@@ -93,3 +95,5 @@ ARG SEER_RELEASE_ID
 ENV SEER_RELEASE_ID=${SEER_RELEASE_ID}
 COPY --from=gateway /app/gateway.mjs /ops/gateway.mjs
 COPY --chmod=644 deploy/edge.mjs deploy/health.mjs /edge/
+# Run as the final non-root user in scratch. Imports must not open listeners.
+RUN --network=none ["/usr/local/bin/node", "--input-type=module", "-e", "await import('/edge/health.mjs'); await import('/edge/edge.mjs')"]

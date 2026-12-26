@@ -11,7 +11,7 @@ import { URI } from "otpauth";
 import { Pool } from "pg";
 import "tsx/esm";
 import { listeners } from "./edge.mjs";
-import { discovery, probe, ready } from "./health.mjs";
+import { discovery, failureReason, probe, ready } from "./health.mjs";
 
 const { testDatabase } = await import("../tests/support/postgres.ts");
 const { registerUser } = await import("../tests/support/fixtures.ts");
@@ -26,6 +26,29 @@ async function bind(server) {
   await once(server, "listening");
   return server.address().port;
 }
+
+test("health diagnostics expose only the failure category or HTTP status", async (t) => {
+  const origin = "https://id.example.test";
+  const server = createServer((_req, res) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(body);
+  });
+  t.after(() => server.close());
+  let status = 503;
+  let body = "private response";
+  const port = await bind(server);
+  const check = reason => assert.rejects(ready(origin, origin, port, { proof: "test" }),
+    error => failureReason(error) === reason);
+  await check("http-503");
+  status = 404;
+  await check("http-404");
+  status = 200;
+  await check("response");
+  body = JSON.stringify({ status: "ready", issuerFingerprint: "invalid" });
+  await check("identity");
+  assert.equal(failureReason(Object.assign(new Error("private path"), { code: "EACCES" })), "mount");
+  assert.equal(failureReason(new Error("private error")), "config");
+});
 
 test("fresh database, isolated jobs, first admin seal and verified mTLS readiness", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "seer-deploy-"));
@@ -145,7 +168,9 @@ test("fresh database, isolated jobs, first admin seal and verified mTLS readines
   const env = { BETTER_AUTH_URL: origin, SEER_SERVICE_ORIGIN: service };
   assert.throws(() => listeners(name => name === "ops.ca" ? material["service.ca"] : material[name], env, port));
   const ports = {};
+  let opsConnections = 0;
   for (const { listener, edge } of listeners(name => material[name], env, port)) {
+    if (edge === "ops") listener.on("secureConnection", () => opsConnections++);
     sockets.push(listener);
     ports[edge] = await bind(listener);
   }
@@ -162,8 +187,12 @@ test("fresh database, isolated jobs, first admin seal and verified mTLS readines
   await discovery(origin, ports.private, await client("private"));
   await ready(origin, service, port, { proof: settings.serviceIngressKey });
   await ready(origin, service, ports.ops, await client("ops"));
+  assert.equal(opsConnections, 1);
   await assert.rejects(ready(origin, service, ports.ops, { ca }));
   await assert.rejects(ready(origin, service, ports.ops, await client("service")));
+  assert.equal(opsConnections, 1);
+  await ready(origin, service, ports.ops, await client("ops"));
+  assert.equal(opsConnections, 2);
   await assert.rejects(probe(origin, ports.public, "/internal/health/ready", { ca }));
   await keys.query("DELETE FROM jwks");
   assert.notEqual(ensure().status, 0);
