@@ -1,6 +1,6 @@
 # SEER Authority
 
-[中文](README.zh-CN.md) · [Documentation](https://seeridia.github.io/seer-authority-oss/en/) · [SDKs](https://github.com/Seeridia/seer-sdk) · [Releases](https://github.com/Seeridia/seer-authority-oss/releases)
+[中文](README.zh-CN.md) · [Documentation](https://authority-docs.seeridia.top/en/) · [SDKs](https://github.com/Seeridia/seer-sdk) · [Releases](https://github.com/Seeridia/seer-authority-oss/releases)
 
 **0.1.0 public preview.** Self-hosted OpenID Connect identity provider, account portal and private operator console. Integrate with a standard confidential OIDC client or add a same-origin login to an existing application using SEER SDKs.
 

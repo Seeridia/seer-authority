@@ -7,19 +7,30 @@ description: Check preview artifacts, compatibility, migrations and rollback.
 
 | Project | Version | Distribution boundary |
 | --- | --- | --- |
-| SEER Authority | 0.1.0 | [Authority Releases](https://github.com/Seeridia/seer-authority-oss/releases) is the target channel. Verify actual tags and assets |
-| JavaScript SDK | 0.1.0 | Candidate archives on [SDK Releases](https://github.com/Seeridia/seer-sdk/releases). npm publication pending |
-| Python SDK | 0.1.0 | Source install. PyPI publication unconfirmed |
+| SEER Authority | 0.1.0 | [Authority Releases](https://github.com/Seeridia/seer-authority-oss/releases) · Container images are unpublished. [Build from source](/self-host) |
+| JavaScript SDK | 0.1.0 | All nine JS packages are published on [npm](https://www.npmjs.com/package/@seeridia/authority/v/0.1.0). [GitHub Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) provides matching tgz files |
+| Python SDK | 0.1.0 | Published on [PyPI](https://pypi.org/project/seer-authority/0.1.0/). `seer-authority[fastapi]==0.1.0` passed a clean install |
 | Site protocol | HTTP v1 | Matching preview versions. Cross-version compatibility unverified |
 
-Both repositories use Apache-2.0. Source paths, target versions and expected filenames do not establish publication. No public image, stable support window or exhaustive stack coverage has been verified. Check individual entries in the [interoperability matrix](/quickstarts). Type checks and examples alone cannot establish end-to-end compatibility.
+Both repositories use Apache-2.0. The public preview covers selected stacks. The [two-app demo](/start) and [native Spring Security OIDC](/oidc) passed local Playwright tests with a real Authority instance. SDK tests covered two-user isolation in Next.js and Nuxt production builds and simulated sign-in for four UI pairs plus Vue + FastAPI. See the [interoperability matrix](/quickstarts) for the scope of each test.
 
-## Pack candidates from source
+## Download and verify the SDK
 
-In a separate SDK checkout, inspect the revision and workspaces, then run the following with Node.js 24. Check `dist/SHA256SUMS` and actual filenames. Replace the guide's Release URLs with local tgz paths. No repository symlink is needed.
+The SDK Release has **13 assets** covering nine JS packages, `seer-blog-lab-0.1.0.tgz`, a Python wheel, a Python source archive and `SHA256SUMS`. Download them to an empty directory from the release page or use GitHub CLI to fetch and check all 12 archives. Run the following from the parent directory of your app.
 
 ```bash
-git clone https://github.com/Seeridia/seer-sdk.git
+gh release download v0.1.0 --repo Seeridia/seer-sdk --dir seer-sdk/dist
+(cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)
+```
+
+After verification, select “Local tgz” in the [stack picker](/quickstarts) and run the generated command in the app root. If your npm registry lacks a pinned version, select “GitHub Release” to install the matching archives directly. Keep the core and adapters on the same version.
+
+## Pack from source
+
+For a local build, use Node.js 24 and check out the matching SDK tag in a separate directory. This produces JS and Blog archives. Keep the local and downloaded manifests separate.
+
+```bash
+git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-sdk.git
 cd seer-sdk
 npm ci --ignore-scripts
 npm run pack

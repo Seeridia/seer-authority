@@ -3,7 +3,7 @@ title: SDK and sessions
 description: Find package entry points, persistence options and local identity hooks.
 ---
 
-Use **Node.js 24+, ESM and matching 0.1.0 packages**. [Choose an install command](/quickstarts). npm publication is pending. Install local archives or verified GitHub Release assets.
+Use **Node.js 24+, ESM and matching 0.1.0 packages**. All nine JS packages are published on npm. In the [stack picker](/quickstarts), choose exact npm versions, GitHub Release or local tgz files. Install the browser core and all required adapters together. Import names stay the same across sources.
 
 ## Package map
 
@@ -17,16 +17,33 @@ Use **Node.js 24+, ESM and matching 0.1.0 packages**. [Choose an install command
 | `@seeridia/authority-next` | App Router `/server` and `/client` |
 | `@seeridia/authority-nuxt` | Nuxt module, Nitro `/server` and Vue `/client` |
 | `@seeridia/authority-admission` | Server-only enhanced admission over mutual TLS |
-| `@seeridia/create-authority` | Preview CLI name. Check the release files and command help first |
-| `seer-authority` | Python 3.11+ source package, imported as `seer_authority` |
+| `@seeridia/create-authority` | Local project setup, diagnostics and demo launcher |
+| `seer-authority` | Python 3.11+ backend for Starlette and FastAPI, imported as `seer_authority` |
+
+## Python and FastAPI
+
+Install the [PyPI release](https://pypi.org/project/seer-authority/0.1.0/) in a fresh Python 3.11+ virtual environment. Keep the quotes around the extra to prevent shell expansion. Check the installation with the interpreter that will run your app.
+
+```bash
+python -m pip install 'seer-authority[fastapi]==0.1.0' uvicorn
+python -m pip check
+python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"
+```
+
+Expect `0.1.0`. Choose FastAPI in the [stack picker](/quickstarts), set `SEER_SQLITE_PATH` and mount the same-origin routes. Install the frontend JS packages. The Python backend needs no Node.js server package.
 
 ## Setup and diagnostics
 
-Install the CLI next to a [packed SDK checkout](/releases). `init` previews by default. Review the changes before adding `--write` to create files. Replace any npm package names suggested by the preview with [matching archives](/quickstarts). Set the four server variables below before running diagnostics. `doctor --offline` checks configuration. Drop `--offline` to read public discovery metadata and check the anonymous session endpoint. Test an actual login separately.
+Install the CLI from npm in the app root. To use the [GitHub Release archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.1.0/seeridia-create-authority-0.1.0.tgz), replace the package name and version with its URL. `init` previews by default. Review the changes before adding `--write` to create files. Install [matching dependencies](/quickstarts).
 
 ```bash
-npm install -D ../seer-sdk/dist/seeridia-create-authority-0.1.0.tgz
+npm install -D --save-exact @seeridia/create-authority@0.1.0
 npx create-authority init --framework express
+```
+
+Set the four server variables below before running diagnostics. `doctor --offline` checks configuration. Drop `--offline` to read public discovery metadata and check the anonymous session endpoint. Test an actual login separately.
+
+```bash
 npx create-authority doctor --offline
 ```
 

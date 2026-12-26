@@ -1,6 +1,6 @@
 # SEER Authority
 
-[中文文档](https://seeridia.github.io/seer-authority-oss/) · [SDK 源码](https://github.com/Seeridia/seer-sdk) · [版本与镜像](https://github.com/Seeridia/seer-authority-oss/releases) · [English](README.md)
+[中文文档](https://authority-docs.seeridia.top/) · [SDK 源码](https://github.com/Seeridia/seer-sdk) · [版本与镜像](https://github.com/Seeridia/seer-authority-oss/releases) · [English](README.md)
 
 0.1 公开预览包含自托管身份中心、个人账户安全、独立管理控制台，以及可在其他网站内使用的同源登录组件。支持密码、通行密钥、TOTP 和 GitHub 首次无邮箱注册。网站自行判断用户能否访问业务资源。
 

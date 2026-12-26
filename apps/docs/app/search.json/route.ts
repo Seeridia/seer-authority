@@ -1,5 +1,5 @@
 import { languages, slugs, type SearchItem } from "@/lib/navigation";
-import { frontends, backends, matrix, backend, frontend } from "@/lib/examples";
+import { frontends, backends, matrix, backend, frontend, install, pythonInstall } from "@/lib/examples";
 import { readPage } from "@/lib/source";
 
 export const dynamic = "force-static";
@@ -10,14 +10,16 @@ export function GET() {
     for (const slug of slugs) {
       const { title, description, structuredData } = readPage(lang, slug);
       if (slug === "quickstarts") {
-        for (const { front, back, status } of matrix) {
+        for (const pair of matrix) {
+          const { front, back, status } = pair;
           const heading = frontends[front] + " + " + backends[back];
           // Index identifiers from the snippets, including optional account mapping.
           const source = status === "protocol" ? "" : [
             frontend(front, lang, back), ...backend(back, back !== "fastapi", true),
           ].map(([, snippet]) => snippet).join(" ");
           const identifiers = source.match(/@seeridia\/[\w/-]+|\b(?:SEER_\w+|SITE_DB_PATH|[A-Za-z]+[A-Z][a-zA-Z]+)\b/g);
-          const body = [front, back, ...new Set(identifiers ?? [])].join(" ");
+          const packages = status === "protocol" ? "" : install(pair, "npm", true);
+          const body = [front, back, ...new Set(identifiers ?? []), packages, back === "fastapi" ? "PyPI " + pythonInstall : ""].join(" ");
           entries.push({ lang, slug, title, heading, body, id: "selected-guide",
             query: "?" + new URLSearchParams({ frontend: front, backend: back }) });
         }

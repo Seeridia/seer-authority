@@ -8,17 +8,17 @@ export const backends = {
 type Front = keyof typeof frontends;
 type Back = keyof typeof backends;
 
-export type Pair = { front: Front; back: Back; status: "anonymous" | "simulated" | "protocol" };
+export type Pair = { front: Front; back: Back; status: "lab" | "build" | "simulated" | "anonymous" | "protocol" };
 // Explicit rows only. A component and an adapter alone do not prove a pair works.
 export const matrix: Pair[] = [
-  { front: "react", back: "express", status: "anonymous" },
-  { front: "browser", back: "node", status: "anonymous" },
-  { front: "react", back: "next", status: "anonymous" },
+  { front: "react", back: "express", status: "simulated" },
+  { front: "browser", back: "node", status: "lab" },
+  { front: "react", back: "next", status: "build" },
   { front: "vue", back: "fastapi", status: "simulated" },
-  { front: "vue", back: "nuxt", status: "anonymous" },
-  { front: "svelte", back: "fastify", status: "anonymous" },
-  { front: "browser", back: "hono", status: "anonymous" },
-  { front: "vue", back: "express", status: "protocol" },
+  { front: "vue", back: "nuxt", status: "build" },
+  { front: "svelte", back: "fastify", status: "simulated" },
+  { front: "browser", back: "hono", status: "simulated" },
+  { front: "vue", back: "express", status: "simulated" },
   { front: "react", back: "fastapi", status: "anonymous" },
   { front: "svelte", back: "express", status: "protocol" },
 ];
@@ -30,16 +30,27 @@ export const tested = {
   nuxt: "Nuxt 4.7.1", hono: "Hono 4.13.28", fastify: "Fastify 5.12.10", fastapi: "FastAPI 0.168.5",
 };
 
-export function install({ front, back }: Pair, release: boolean, enhanced = false) {
+const sources = ["npm", "release", "local"] as const;
+export type PackageSource = typeof sources[number];
+export const defaultPackageSource: PackageSource = "npm";
+export const packageSources = [defaultPackageSource, ...sources.filter((source) => source !== defaultPackageSource)];
+export const pythonInstall = `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
+
+export function install({ front, back }: Pair, source: PackageSource, enhanced = false) {
   const packages = ["authority"];
   if (front !== "browser") packages.push("authority-" + front);
   if (back !== "fastapi") packages.push("authority-server");
-  if (enhanced) packages.push("authority-admission");
+  if (enhanced && back !== "fastapi") packages.push("authority-admission");
   if (back === "next" || back === "nuxt") packages.push("authority-" + back);
-  const path = release ? sdk + "/releases/download/v" + version : "../seer-sdk/dist";
-  const deps = { express: " express@5", fastify: " fastify@5", hono: " hono@4 @hono/node-server", node: "", next: "", nuxt: "", fastapi: "" };
-  const args = packages.map((name) => path + "/seeridia-" + name + "-" + version + ".tgz");
-  return "npm install" + (back === "fastapi" ? "" : " pg") + deps[back] + " \\\n  " + args.join(" \\\n  ");
+  const path = source === "release" ? sdk + "/releases/download/v" + version : "../seer-sdk/dist";
+  const deps = {
+    express: " express@5.3.0", fastify: " fastify@5.12.10", hono: " hono@4.13.28 @hono/node-server@2.2.0",
+    node: "", next: "", nuxt: "", fastapi: "",
+  };
+  const args = packages.map((name) => source === "npm"
+    ? `@seeridia/${name}@${version}`
+    : `${path}/seeridia-${name}-${version}.tgz`);
+  return "npm install --save-exact" + (back === "fastapi" ? "" : " pg@8.23.1") + deps[back] + " \\\n  " + args.join(" \\\n  ");
 }
 
 type Part = [title: string, code: string];

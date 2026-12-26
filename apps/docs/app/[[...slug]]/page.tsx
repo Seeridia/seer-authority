@@ -49,7 +49,12 @@ export default async function Page({ params }: { params: Params }) {
     {path ? <Article lang={lang} path={path} pages={pages} sidebar={sidebar}/> : <Home lang={lang} pages={pages}/>}
     <footer className="container">
       <span>SEER Authority v{version}</span>
-      <a href={authority}>Authority</a><a href={sdk}>SDK</a><span>Apache-2.0</span>
+      <a href={authority}>Authority</a><a href={sdk}>SDK</a>
+      {process.env.NODE_ENV === "production" ? <>
+        <a href={prefix + "/licenses/LICENSE"}>Apache-2.0</a>
+        <a href={prefix + "/licenses/NOTICE"}>NOTICE</a>
+        <a href={prefix + "/licenses/THIRD-PARTY.txt"}>{zh ? "第三方许可" : "Third-party licenses"}</a>
+      </> : <span>Apache-2.0</span>}
     </footer>
   </>;
 }

@@ -20,7 +20,7 @@ npx playwright install chromium
 npm run demo:sso
 ```
 
-The launcher fetches browser, server and Blog archives from the SDK Release and checks them against `tests/support/sdk.sha256`. The current candidates are `seeridia-authority-0.1.0.tgz`, `seeridia-authority-server-0.1.0.tgz` and `seer-blog-lab-0.1.0.tgz`. Follow the manifest for your revision. **Preview assets may be unavailable**. If matching candidates are available locally, put them in the adjacent `seer-sdk/dist` and run this from the Authority checkout.
+The launcher fetches `seeridia-authority-0.1.0.tgz`, `seeridia-authority-server-0.1.0.tgz` and `seer-blog-lab-0.1.0.tgz` from the published [SDK Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) and checks each against `tests/support/sdk.sha256`. If you already [downloaded the archives](/releases), put them in the adjacent `seer-sdk/dist` and run this from the Authority checkout.
 
 ```bash
 SEER_SDK_PACKAGES="$(cd ../seer-sdk/dist && pwd)" npm run demo:sso
@@ -38,11 +38,17 @@ For missing assets or mismatches check [release status](/releases) and both revi
 
 Open Blog (app A), then Notes (app B) in the same browser. Look for reuse of the issuer login and a separate site session in each app. A new client can still require consent. Sign out of A and confirm its protected API returns `401`. Check B and the issuer separately.
 
+Both apps passed local Playwright tests with a real Authority instance, temporary PostgreSQL and a simulated GitHub provider. The suite covers popup and redirect sign-in, PKCE, cancellation, draft isolation, admin access denial and local sign-out. To repeat the automated run after installing dependencies, run this from the Authority root.
+
+```bash
+npm run build && npm run test:sso
+```
+
 External identity providers, mail delivery, DNS, certificates, persistence and disaster recovery require additional checks on your infrastructure.
 
 ## Find working examples
 
-In the [SDK checkout](https://github.com/Seeridia/seer-sdk), see `examples/blog` for the demo site, `examples/fastapi` for Python, and `examples/next` and `examples/nuxt` for full-stack routes. The frontend entries are in `examples/html`, `examples/react`, `examples/vue` and `examples/svelte`. These are preview paths. Check your revision and provide persistent production storage.
+In the [SDK v0.1.0 examples](https://github.com/Seeridia/seer-sdk/tree/v0.1.0/examples), see `blog` for the demo site, `fastapi` for Python, and `next` and `nuxt` for full-stack routes. The frontend entries are in `html`, `react`, `vue` and `svelte`. Provide persistent storage in production.
 
 For static hosting, proxy same-origin `/auth/*` to a trusted backend. These confidential-client guides require a backend. Never put a client secret in browser code.
 

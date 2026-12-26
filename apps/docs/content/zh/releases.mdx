@@ -7,19 +7,30 @@ description: 核对预览版交付状态、兼容范围、迁移和回退步骤�
 
 | 项目 | 版本 | 可用性边界 |
 | --- | --- | --- |
-| SEER Authority | 0.1.0 | [中心 Releases](https://github.com/Seeridia/seer-authority-oss/releases) 为目标渠道，按实际标签和附件核验 |
-| JavaScript SDK | 0.1.0 | [SDK Releases](https://github.com/Seeridia/seer-sdk/releases) 的候选 tgz，npm 发布待完成 |
-| Python SDK | 0.1.0 | 按源码安装，PyPI 发布未确认 |
+| SEER Authority | 0.1.0 | [中心 Releases](https://github.com/Seeridia/seer-authority-oss/releases) · 容器镜像尚未发布，按[自托管指南](/self-host)从源码构建 |
+| JavaScript SDK | 0.1.0 | 9 个 JS 包均已在 [npm](https://www.npmjs.com/package/@seeridia/authority/v/0.1.0) 发布。[GitHub Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) 提供同版 tgz |
+| Python SDK | 0.1.0 | [PyPI](https://pypi.org/project/seer-authority/0.1.0/) 已发布，`seer-authority[fastapi]==0.1.0` 已通过全新环境安装 |
 | 站内协议 | HTTP v1 | 中心与 SDK 同版本预览，跨版本兼容性尚未验证 |
 
-两个仓库使用 Apache-2.0。文档中的源码入口、版本目标和预期附件名不代表已发布。未验证公开容器镜像、稳定版支持期限或全部前后端组合。打开[互操作矩阵](/quickstarts)查看单个组合。仅有类型或示例无法证明端到端通过。
+两个仓库均采用 Apache-2.0。公开预览不保证所有技术栈互通。[双应用演示](/start)和 [Spring Security 原生 OIDC](/oidc) 已在本机用真实中心通过 Playwright。SDK 的 Next.js 与 Nuxt 生产构建测了双用户会话隔离，四组 UI 和 Vue + FastAPI 测了模拟登录。具体范围见[互操作矩阵](/quickstarts)。
 
-## 使用源码候选包
+## 下载和校验 SDK
 
-在单独的 SDK 源码目录，检查版本和工作区，使用 Node.js 24 运行下列命令。核对 `dist/SHA256SUMS` 和实际文件名，再用本地 tgz 路径替换教程里的 Release URL。无需把 SDK 仓库链接到应用。
+SDK Release 共 **13 个附件**，包括 9 个 JS 包、`seer-blog-lab-0.1.0.tgz`、Python wheel、Python 源码包和 `SHA256SUMS`。可从发布页下载到空目录，也可用 GitHub CLI 一次下载并校验全部 12 个归档。在应用的上级目录执行以下命令。
 
 ```bash
-git clone https://github.com/Seeridia/seer-sdk.git
+gh release download v0.1.0 --repo Seeridia/seer-sdk --dir seer-sdk/dist
+(cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)
+```
+
+校验通过后，在[选择器](/quickstarts)选「本地 tgz」，回到应用根目录运行生成的命令。若所用 npm registry 缺少某个精确版本，可直接选「GitHub Release」安装同版归档。不要混用不同版本的核心和适配器。
+
+## 从源码打包
+
+如需自行打包，在独立目录用 Node.js 24 检出同版 SDK 标签。该命令生成 JS 与 Blog 归档，和下载发行附件二选一，避免混用校验清单。
+
+```bash
+git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-sdk.git
 cd seer-sdk
 npm ci --ignore-scripts
 npm run pack

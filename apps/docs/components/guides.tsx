@@ -2,32 +2,37 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, RotateCcw } from "lucide-react";
-import { sdk, url, type Lang } from "@/lib/navigation";
-import { backend, backends, frontend, frontends, install, matrix, tested, type Pair } from "@/lib/examples";
+import { sdk, url, version, type Lang } from "@/lib/navigation";
+import {
+  backend, backends, defaultPackageSource, frontend, frontends, install,
+  matrix, packageSources, pythonInstall, tested, type PackageSource, type Pair,
+} from "@/lib/examples";
 import { CopyButton } from "./controls";
 import { Code } from "./code";
 
-const initial = { frontend: "", backend: "", status: "", pair: "", identity: "", access: "", packages: "" };
-type Filters = typeof initial;
+const options = { frontend: "", backend: "", status: "", pair: "", identity: "", access: "" };
+type Filters = typeof options & { packages: PackageSource };
+const initial: Filters = { ...options, packages: defaultPackageSource };
 const key = (p: Pair) => p.front + "-" + p.back;
 const matches = (s: Filters) => matrix.filter((p) => (!s.frontend || p.front === s.frontend)
-  && (!s.backend || p.back === s.backend) && (!s.status || p.status === s.status));
+  && (!s.backend || p.back === s.backend)
+  && (s.status === "preview" ? p.status !== "protocol" : !s.status || p.status === s.status));
 
 function parseFilters() {
   const params = new URLSearchParams(location.search);
-  const allowed: Record<keyof Filters, string[]> = {
-    frontend: Object.keys(frontends), backend: Object.keys(backends), status: [...new Set(matrix.map((p) => p.status))],
-    pair: matrix.map(key), identity: ["existing"], access: ["enhanced"], packages: ["release"],
+  const allowed: Record<keyof typeof options, string[]> = {
+    frontend: Object.keys(frontends), backend: Object.keys(backends), status: ["preview", ...matrix.map((p) => p.status)],
+    pair: matrix.map(key), identity: ["existing"], access: ["enhanced"],
   };
-  const state = { ...initial };
-  for (const name of Object.keys(allowed) as (keyof Filters)[]) {
+  const state = { ...initial, packages: packageSources.find((s) => s === params.get("packages")) ?? defaultPackageSource };
+  for (const name of Object.keys(allowed) as (keyof typeof options)[]) {
     const value = params.get(name);
     if (value && allowed[name].includes(value)) state[name] = value;
   }
   return state;
 }
 
-function encode(state: Filters) {
+function encode(state: Partial<Filters>) {
   const params = new URLSearchParams();
   for (const [field, value] of Object.entries(state)) if (value) params.set(field, value);
   return params.size ? "?" + params : "";
@@ -57,16 +62,26 @@ export function Quickstart({ lang }: { lang: Lang }) {
     history.replaceState(history.state, "", location.pathname + encode(next));
     setFilters(next);
   }
+  function reset() {
+    history.replaceState(history.state, "", location.pathname);
+    setFilters(initial);
+  }
   const rows = matches(filters);
   const pair = rows.find((p) => key(p) === filters.pair) ?? rows[0];
   const statuses = {
-    anonymous: zh ? "已测匿名访问" : "Anonymous tested",
-    simulated: zh ? "已测模拟登录" : "Test issuer login",
+    preview: zh ? "有预览教程" : "Preview guides",
+    lab: zh ? "真实中心示例" : "Local issuer demo",
+    build: zh ? "双用户生产构建" : "Two-user build",
+    simulated: zh ? "模拟登录" : "Simulated login",
+    anonymous: zh ? "仅匿名访问" : "Anonymous only",
     protocol: zh ? "仅协议参考" : "Protocol only",
   };
-  const share = { ...filters, pair: pair ? key(pair) : "" };
+  const share: Partial<Filters> = { ...filters, pair: pair ? key(pair) : "" };
   if (!pair || pair.status === "protocol" || pair.back === "fastapi") share.access = "";
-  if (!pair || pair.status === "protocol") share.identity = share.packages = "";
+  if (!pair || pair.status === "protocol") {
+    share.identity = "";
+    delete share.packages;
+  }
   const labels = [
     ["frontend", zh ? "前端" : "Frontend", frontends],
     ["backend", zh ? "后端" : "Backend", backends],
@@ -76,12 +91,12 @@ export function Quickstart({ lang }: { lang: Lang }) {
     <div className="picker">
       <div className="picker-head">
         <strong>{zh ? "互操作矩阵" : "Interoperability"}</strong>
-        <button type="button" onClick={() => change(initial)}><RotateCcw size={14}/>{zh ? "重置" : "Reset"}</button>
+        <button type="button" onClick={reset}><RotateCcw size={14}/>{zh ? "重置" : "Reset"}</button>
       </div>
       <div className="fields">
         {labels.map(([name, label, options]) => <label key={name}>{label}
           <select value={filters[name]} onChange={(e) => change({ [name]: e.target.value })}>
-            <option value="">{zh ? "全部" : "All"}</option>
+            <option value="">{name === "status" ? (zh ? "全部收录组合" : "All listed pairs") : (zh ? "全部" : "All")}</option>
             {Object.entries(options).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
         </label>)}
@@ -108,6 +123,62 @@ export function Quickstart({ lang }: { lang: Lang }) {
   </>;
 }
 
+function Evidence({ pair, lang }: { pair: Pair; lang: Lang }) {
+  const zh = lang === "zh";
+  const python = pair.back === "fastapi";
+  const example = pair.status === "build" ? pair.back : pair.front === "browser" ? "html" : pair.front;
+  const tree = sdk + "/tree/v" + version;
+  const summary = {
+    lab: zh ? "Blog 和 Notes 已在本机通过真实中心联调。下方 Node.js 示例另用通用适配器，仅测了匿名访问。" :
+      "Blog and Notes passed against a real local Authority instance. The generic Node.js adapter below was checked for anonymous access only.",
+    build: zh ? "SDK 的生产构建已验证双用户会话隔离，登录使用模拟身份中心。" :
+      "The SDK production build passed two-user session isolation checks with a simulated issuer.",
+    simulated: zh ? "SDK 示例已通过模拟身份中心的浏览器登录测试。接入自己的中心后仍需验收。" :
+      "The SDK example passed browser sign-in with a simulated issuer. Repeat the checks with your own issuer.",
+    anonymous: zh ? "仅验证了匿名页面和受保护接口，登录流程尚未联测。" :
+      "Only anonymous rendering and the protected endpoint were checked. Sign-in for this pair remains untested.",
+    protocol: "",
+  };
+  return <>
+    <p className="notice">v{version} {zh ? "公开预览" : "public preview"} · {summary[pair.status]}</p>
+    <details className="evidence">
+      <summary>{zh ? "验证范围与源码" : "Test scope and source"} · {tested[pair.front]} + {tested[pair.back]}</summary>
+      {pair.status === "lab" && <p>
+        <a href={url(lang, "start")}>{zh ? "双应用演示" : "Two-app demo"}</a>
+        {zh ? "使用浏览器核心和 Fetch 服务端核心，GitHub 登录由本地模拟。Playwright 覆盖弹窗、整页跳转、取消、草稿隔离和本站退出。" :
+          " uses the browser and Fetch server cores with a local GitHub simulation. Playwright covered popup and redirect flows, cancellation, draft isolation and local sign-out."}
+      </p>}
+      {pair.status === "build" && <p>
+        <a href={sdk + "/blob/v" + version + "/scripts/frameworks.mjs"}>frameworks.mjs</a> · <a href={sdk + "/blob/v" + version + "/scripts/ssr-fixture.mjs"}>ssr-fixture.mjs</a>
+        {zh ? " 在临时 PostgreSQL 上核对两个用户的 /api/me 与 /auth/session，A 退出后 B 保持登录。" :
+          " checked /api/me and /auth/session for two users with temporary PostgreSQL. B stayed signed in after A signed out. "}
+        {pair.back === "next"
+          ? (zh ? "Next.js 还检查了登录后的服务端 HTML 不包含另一用户的数据。" : "Next.js also checked signed-in SSR HTML for cross-user data leaks.")
+          : (zh ? "Nuxt 检查匿名首屏和客户端水合，未验证登录后的服务端 HTML。" : "Nuxt checked anonymous HTML and hydration. Signed-in SSR HTML remains unverified.")}
+      </p>}
+      {pair.status === "simulated" && (python ? <p>
+        <a href={tree + "/tests/interop"}>tests/interop</a>
+        {zh ? " 用临时存储验证整页与弹窗登录、会话重放保护、退出、拒绝、取消和迟到回调。" :
+          " used temporary storage to test redirect and popup sign-in, replay protection, logout, denial, cancellation and late callbacks."}
+      </p> : <p>
+        <a href={sdk + "/blob/v" + version + "/tests/ui.test.mjs"}>tests/ui.test.mjs</a>
+        {zh ? " 验证弹窗登录、保留草稿、受保护接口、本站退出和待审核状态。" :
+          " covered popup sign-in, draft preservation, protected API access, local sign-out and pending review."}
+      </p>)}
+      {(pair.status === "anonymous" || pair.status === "lab") && <p>
+        {zh ? "本页默认示例在 Chrome 中渲染。未登录时 /auth/session 返回 200 anonymous 与 private, no-store，/api/me 返回 401。运行环境为 " :
+          "Chrome rendered the default snippets. Signed out, /auth/session returned 200 anonymous with private, no-store and /api/me returned 401. Runtime was "}
+        {python ? "Python 3.12.14" : tested.node}{zh ? "。" : "."}
+      </p>}
+      <p>{zh ? "已有用户表、增强准入和多副本部署需单独验证。" : "Test account mapping, enhanced admission and replica deployments separately."}</p>
+      <p><a href={tree + "/examples/" + example}>examples/{example}</a>
+        {python && <> · <a href={tree + "/examples/fastapi"}>examples/fastapi</a></>}
+        {pair.status !== "build" && !python && <> · <a href={sdk + "/blob/v" + version + "/packages/server/examples/" + pair.back + ".mjs"}>packages/server/examples/{pair.back}.mjs</a></>}
+      </p>
+    </details>
+  </>;
+}
+
 function Steps({ pair, lang, filters, change }: {
   pair: Pair; lang: Lang; filters: Filters; change: (patch: Partial<Filters>) => void;
 }) {
@@ -115,22 +186,10 @@ function Steps({ pair, lang, filters, change }: {
   const python = pair.back === "fastapi";
   const enhanced = !python && filters.access === "enhanced";
   const fullstack = pair.back === "next" || pair.back === "nuxt";
-  const release = filters.packages === "release";
+  const sources = { release: "GitHub Release", npm: zh ? "npm 精确版本" : "npm exact version", local: zh ? "本地 tgz" : "Local tgz" };
   const [name, code] = frontend(pair.front, lang, pair.back);
-  const example = fullstack ? pair.back : pair.front === "browser" ? "html" : pair.front;
   return <>
-    <p className="notice">{zh ? "0.1.0 预览教程，尚未核实此组合与真实中心的端到端登录。npm 发布待完成。" : "Preview 0.1.0. Login against a real issuer is unverified. npm publication is pending."}</p>
-    <details className="evidence">
-      <summary>{zh ? "验证范围与源码" : "Test scope and source"} · {tested[pair.front]} + {tested[pair.back]}</summary>
-      <p>{zh ? "Chrome 已渲染默认示例。未登录时 /auth/session 返回 200 anonymous 且禁止缓存，/api/me 返回 401。运行环境为 " : "Chrome rendered the default snippets. When signed out, /auth/session returned 200 anonymous with no-store and /api/me returned 401. Runtime was "}
-        {python ? "Python 3.12.14" : tested.node}{zh ? "。" : "."}</p>
-      {pair.status === "simulated" && <p>{zh ? "另在 SDK 的 tests/interop 中使用模拟身份中心验证了整页和弹窗登录、退出、拒绝、取消和迟到回调。该测试使用临时存储。" : "The separate SDK tests/interop suite used a synthetic issuer and temporary storage to verify redirects, popup sign-in, logout, denial, cancellation and a late callback."}</p>}
-      <p>{zh ? "尚未核验此教程的持久化登录、已有用户表、增强准入、多副本或服务端登录态渲染。" : "Persistent login, identity mapping, enhanced admission, replicas and signed-in SSR remain unverified for these snippets."}</p>
-      <p><a href={sdk}>{zh ? "SDK 预览源码" : "SDK preview source"}</a> · <code>examples/{example}</code>
-        {python && <> · <code>examples/fastapi</code></>}
-        {!fullstack && !python && <> · <code>packages/server/examples/{pair.back}.mjs</code></>}
-      </p>
-    </details>
+    <Evidence pair={pair} lang={lang}/>
     <div className="options">
       <label><input type="checkbox" checked={filters.identity === "existing"} onChange={(e) => change({ identity: e.target.checked ? "existing" : "" })}/>
         {zh ? "已有用户表" : "Existing users"}</label>
@@ -154,16 +213,28 @@ SEER_CERT_FILE=/run/secrets/client.crt
 SEER_KEY_FILE=/run/secrets/client.key
 SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code>
     <h4>{zh ? "2. 安装同版依赖" : "2. Install matching dependencies"}</h4>
-    <div className="options">
-      <label><input type="radio" name="source" checked={!release} onChange={() => change({ packages: "" })}/>{zh ? "本地打包" : "Local archives"}</label>
-      <label><input type="radio" name="source" checked={release} onChange={() => change({ packages: "release" })}/>{zh ? "Release 候选地址" : "Candidate Release URLs"}</label>
+    <div className="options sources" role="radiogroup" aria-label={zh ? "JavaScript 安装来源" : "JavaScript source"}>
+      {packageSources.map((source) => <label key={source}>
+        <input type="radio" name="source" value={source} checked={filters.packages === source} onChange={() => change({ packages: source })}/>
+        {sources[source]}{source === defaultPackageSource && <small aria-hidden="true">{zh ? "首选" : "Preferred"}</small>}
+      </label>)}
     </div>
-    {release ? <p>{zh ? "先核对 " : "Check the "}<a href={sdk + "/releases"}>GitHub Releases</a>{zh ? " 中是否有以下附件。地址是发布目标，缺少附件请切换到本地打包。" : " assets before use. These are target URLs. Use local archives if missing."}</p> :
-      <p>{zh ? "先按" : "First follow "}<a href={url(lang, "releases")}>{zh ? "源码打包步骤" : "source packaging"}</a>{zh ? "生成相邻目录 ../seer-sdk/dist 的 tgz。下列命令在应用根目录执行。" : " to populate ../seer-sdk/dist next to the application. Run the command from the app root."}</p>}
-    <Code lang={lang} title="Shell">{install(pair, release, enhanced)}</Code>
+    {filters.packages === "release" && <p>
+      <a href={sdk + "/releases/tag/v" + version}>SDK v{version}</a>
+      {zh ? " 已发布。用同一条命令安装所需归档。使用本地文件前可先" : " is published. Install all required archives together. For local copies, first "}
+      <a href={url(lang, "releases")}>{zh ? "核对 SHA256SUMS" : "verify SHA256SUMS"}</a>{zh ? "。" : "."}
+    </p>}
+    {filters.packages === "npm" && <p>
+      {zh ? `9 个 JS 包均已在 npm 发布。下方命令将所选 SDK 包固定到 ${version}，只安装当前组合需要的依赖。` :
+        `All nine JS packages are published on npm at ${version}. This command pins only the packages needed for your stack.`}
+    </p>}
+    {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<a href={url(lang, "releases")}>{zh ? "下载或打包步骤" : "download or pack steps"}</a>{zh ? "将归档放到相邻的 ../seer-sdk/dist。下列命令在应用根目录执行。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
+    <Code lang={lang} title="JavaScript · npm" wrap>{install(pair, filters.packages, enhanced)}</Code>
     {python ? <>
-      <p>{zh ? "后端使用 Python 3.11+ 和相邻的 SDK 源码。在隔离环境中安装。为 SQLite 预先创建私有可写目录。" : "Use Python 3.11+ and the adjacent SDK checkout in an isolated environment. Create a private writable directory for SQLite."}</p>
-      <Code lang={lang} title="Shell">{"python -m pip install '../seer-sdk/python[fastapi]' uvicorn"}</Code>
+      <p>{zh ? "在 Python 3.11+ 虚拟环境中从 " : "In a Python 3.11+ virtual environment, install the backend from "}
+        <a href={"https://pypi.org/project/seer-authority/" + version + "/"}>PyPI</a>
+        {zh ? " 安装后端。为 SQLite 预先创建私有可写目录。" : ". Create a private writable directory for SQLite."}</p>
+      <Code lang={lang} title="Python · PyPI" wrap>{pythonInstall}</Code>
     </> : <p>{zh ? "新数据库先执行" : "Run the "}<a href={url(lang, "sdk")}>{zh ? "持久存储初始化" : "store setup"}</a>{zh ? "中的 store.setup()。先挂载认证路由，再注册解析表单的全局中间件。" : " with store.setup() before starting. Mount auth before global form parsers."}</p>}
     <h4>{zh ? "3. 挂载后端和受保护接口" : "3. Mount the backend and protected API"}</h4>
     {filters.identity && <p>{zh ? "本例假设业务库里有 site_identity(issuer, subject, active) 绑定表，前两列组成唯一键。按已有表结构调整查询，事先用可信流程绑定测试用户。" : "This example assumes a site_identity(issuer, subject, active) table in your app database, uniquely keyed by the first two columns. Adapt the query and link a test account through a trusted process first."}</p>}

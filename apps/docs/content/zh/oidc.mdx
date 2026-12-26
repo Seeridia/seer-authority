@@ -45,6 +45,30 @@ JS
 
 回调只消费一次。验证 `state`，按发现元数据核对授权响应的 `iss`。使用相同的回调地址、`code_verifier` 和授权码换取令牌。让库校验签名、签发方、受众、有效期和 `nonce`。如果读取 UserInfo，校验 `sub` 一致。用 `(issuer, sub)` 查找本地用户，单独检查业务权限。
 
+## Spring Security 原生登录实测
+
+[中心仓库的 Spring 示例](https://github.com/Seeridia/seer-authority-oss/tree/main/examples/standard-oidc) 已在本机用 Playwright 和真实中心通过整页登录测试。示例使用 Spring Boot 3.5.16、Spring Security 6.5.11 和 Servlet 会话，无需安装 SEER SDK。
+
+以非 root 用户在中心仓库根目录执行。准备 Node.js 24、JDK 21（含 `keytool`）、Maven 3.9+ 和 OpenSSL 3。首次构建需要访问 Maven Central。
+
+```bash
+npm ci --ignore-scripts
+npx playwright install chromium
+npm run build
+npm run test:standard
+```
+
+测试创建临时 PostgreSQL、HTTPS 入口与测试客户端。匿名访问 `/me` 返回 `401`。授权后检查 `state`、`nonce`、S256、响应 `iss`、发现、换码、JWKS 和 UserInfo。刷新后核对身份，执行本站 POST 退出，再次访问 `/me` 应返回 `401`。
+
+接入自己的测试中心时，登记机密 Web 客户端和精确回调 `https://blog.example.com/login/oauth2/code/seer`。只向 Java 服务注入 `SEER_APP_URL=https://blog.example.com`、完整 `SEER_ISSUER`、`SEER_CLIENT_ID` 和 `SEER_CLIENT_SECRET`。保留 `withPkce()`、`openid profile` 与 `client_secret_basic`。在示例目录执行以下命令，通过配置好的 HTTPS 入口访问 `127.0.0.1:8080` 上的服务。
+
+```bash
+mvn -B package
+java -jar target/standard-oidc.jar
+```
+
+此示例使用单实例内存会话。本站退出后中心可能仍有会话。弹窗、跨站统一退出和多副本均未覆盖。
+
 ## 确认兼容性
 
 依次测试同意、拒绝、重新登录、无邮箱账号和过期返回。记录库及版本与通过的场景。标准支持范围以当前实例的发现文档和实测为准，预览版未声明 OpenID 认证。

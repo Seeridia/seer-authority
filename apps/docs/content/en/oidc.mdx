@@ -45,6 +45,30 @@ Have your OIDC library bind `state`, `nonce`, PKCE and the callback URI to each 
 
 Consume the callback once. Validate `state` and check response `iss` according to discovery. Exchange the code with the same redirect URI and the original `code_verifier`. Have the library verify the signature, issuer, audience, expiry and `nonce`. Match UserInfo `sub` to the verified identity. Map the local account by `(issuer, sub)` and check application privileges separately.
 
+## Tested native Spring Security login
+
+The [Spring example in Authority](https://github.com/Seeridia/seer-authority-oss/tree/main/examples/standard-oidc) passed a local Playwright redirect test against a real Authority instance. It uses Spring Boot 3.5.16, Spring Security 6.5.11 and Servlet sessions without a SEER SDK.
+
+Run as a non-root user at the Authority repository root. Prepare Node.js 24, JDK 21 with `keytool`, Maven 3.9+ and OpenSSL 3. The first build needs Maven Central.
+
+```bash
+npm ci --ignore-scripts
+npx playwright install chromium
+npm run build
+npm run test:standard
+```
+
+The test creates temporary PostgreSQL, HTTPS endpoints and a test client. It checks `401` from `/me` before login, then verifies consent, `state`, `nonce`, S256, response `iss`, discovery, code exchange, JWKS and UserInfo. It checks identity after reload and expects `401` again after local POST sign-out.
+
+For your own test issuer, register a confidential Web client with the exact callback `https://blog.example.com/login/oauth2/code/seer`. Supply `SEER_APP_URL=https://blog.example.com`, the complete `SEER_ISSUER`, `SEER_CLIENT_ID` and `SEER_CLIENT_SECRET` only to the Java service. Keep `withPkce()`, `openid profile` and `client_secret_basic`. From the example directory, run the following and route your HTTPS origin to the service on `127.0.0.1:8080`.
+
+```bash
+mvn -B package
+java -jar target/standard-oidc.jar
+```
+
+The example uses a single in-memory session store. Local sign-out can leave the issuer session active. Popups, global sign-out and multi-replica deployments are outside this test.
+
 ## Check interoperability
 
 Exercise consent, denial, reauthentication, a user without email and an expired callback. Record library versions and scenarios passed. Consult the deployed metadata for capabilities. This preview makes no OpenID certification claim.
