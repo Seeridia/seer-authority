@@ -229,7 +229,17 @@ function Integration({ item, issuer }: { item: Client; issuer: string }) {
   );
 }
 
-function ClientView({ item, apps, groups }: { item: Client; apps: Apps; groups?: Group[] }) {
+function ClientView({
+  item,
+  apps,
+  groups,
+  refreshing,
+}: {
+  item: Client;
+  apps: Apps;
+  groups?: Group[];
+  refreshing: boolean;
+}) {
   const { confirm } = useAdmin();
   const [task, show] = useState<"edit" | "policy" | "receipt">();
   const close = () => show(undefined);
@@ -295,14 +305,18 @@ function ClientView({ item, apps, groups }: { item: Client; apps: Apps; groups?:
         {item.application && (editable || item.enabled) && (
           <div className="adm-pair">
             {editable && (
-              <Button variant="outline" disabled={!ready} onClick={() => show("edit")}>
+              <Button
+                variant="outline"
+                disabled={refreshing || !ready}
+                onClick={() => show("edit")}
+              >
                 <PenLine data-icon="inline-start" />
                 编辑资料
               </Button>
             )}
             <Button
               variant={item.enabled ? "outline" : "default"}
-              disabled={!item.canEnable && !item.enabled}
+              disabled={refreshing || (!item.canEnable && !item.enabled)}
               onClick={toggle}
             >
               {item.enabled ? "停用应用" : "启用应用"}
@@ -319,7 +333,7 @@ function ClientView({ item, apps, groups }: { item: Client; apps: Apps; groups?:
                 <button
                   className="adm-link"
                   type="button"
-                  disabled={!ready}
+                  disabled={refreshing || !ready}
                   onClick={() => show("edit")}
                 >
                   编辑配置
@@ -390,7 +404,7 @@ function ClientView({ item, apps, groups }: { item: Client; apps: Apps; groups?:
             {editable && (
               <Button
                 variant="outline"
-                disabled={pending || item.requiresReadback}
+                disabled={refreshing || pending || item.requiresReadback}
                 onClick={rotate}
               >
                 <RefreshCw data-icon="inline-start" />
@@ -679,6 +693,7 @@ export function ApplicationList({ clientId }: { clientId?: string }) {
         <ClientPage item={item}>
           <ClientView
             key={`${item.id}.${item.version}`}
+            refreshing={apps.refreshing}
             item={item}
             groups={groups.data?.items}
             apps={apps.data}

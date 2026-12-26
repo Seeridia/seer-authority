@@ -630,6 +630,20 @@ async function main() {
           await page.locator("#app-name").fill(name);
           await button(page, "核对配置").click();
           await capture(page, `confirm-client-${width}`);
+          // The policy snapshot can refresh the heading before the versioned client arrives.
+          // Hold the client response to exercise that order on both layouts.
+          let release!: () => void;
+          const pending = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          await page.route(
+            `${origin}/api/v1/admin/clients`,
+            async (route) => {
+              await pending;
+              await route.continue();
+            },
+            { times: 1 },
+          );
           const change = page.waitForResponse(
             (r) =>
               r.url().endsWith(`/admin/clients/${changedId}`) && r.request().method() === "PATCH",
@@ -638,9 +652,17 @@ async function main() {
           const updated = await change;
           assert.equal(updated.status(), 200);
           assert.deepEqual(updated.request().postDataJSON(), { name });
-          await page.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
+          let blocked: boolean;
+          try {
+            await page.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
+            blocked = await button(page, "编辑配置").isDisabled();
+          } finally {
+            release();
+          }
           assert.equal(await page.locator("#one-time").count(), 0);
           await button(page, "编辑配置").click();
+          assert.equal(await page.locator("#app-name").inputValue(), name);
+          assert.ok(blocked, "editor must not reopen with an outdated client version");
         }
         if (process.argv.includes("--verify-window")) {
           // Use real, previously unused time steps. Keep the wait out of the

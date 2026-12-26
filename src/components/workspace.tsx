@@ -110,6 +110,7 @@ export function useResource<T>(path: string | null, refresh = 0, readBody?: stri
   return {
     // Preserve the invoking element and its sheet only while revalidating the same resource.
     data: state?.path === resource ? state.data : undefined,
+    refreshing: state?.path === resource && state.key !== key,
     error: state?.key === key ? state.error : undefined,
     retry,
   };
