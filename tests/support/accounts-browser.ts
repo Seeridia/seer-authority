@@ -475,13 +475,21 @@ async function credentialBrowser(
     const first = (await credentials())[0];
     assert.ok(first?.isResidentCredential);
     assert.equal(first.rpId, new URL(lab.origin).hostname);
-    phase("passkey authentication");
-    await navigate(page, "首页");
+    phase("sign out before passkey authentication");
+    // The menu button is server-rendered. Wait for the new page's client effect
+    // before clicking it, so a slow hydration cannot swallow the click.
+    const [apps] = await Promise.all([
+      page.waitForResponse((r) => r.url() === `${lab.origin}/api/v1/me/apps`),
+      navigate(page, "首页"),
+    ]);
+    assert.equal(apps.status(), 200);
+    await overview(page, lab);
     await button(page, "打开导航").click();
-    await button(page, "退出").click();
+    await page.getByRole("dialog").getByRole("button", { name: "退出", exact: true }).click();
     await button(page, "退出当前设备").click();
     await page.waitForURL(`${lab.origin}/sign-in`);
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me/sessions")).status), 403);
+    phase("passkey authentication");
     await submit("使用通行密钥", "passkey/login", 200);
     await overview(page, lab);
     const devices = await page.evaluate(
