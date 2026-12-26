@@ -1,0 +1,124 @@
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Tx } from "../access/eligibility";
+import { oauthClient } from "../db/auth-schema";
+import { auditEvent as log } from "../db/schema";
+
+// This is a personal history, never a projection of the administrator log.
+// In particular, request IDs, raw reasons, actor IDs, and network metadata stay private.
+const summaries = {
+  login: ["登录账户", "登录 SEER Authority"],
+  signout: ["退出登录", "已结束当前设备的登录会话"],
+  "session.revoke-self": ["退出设备", "已结束所选设备的登录会话"],
+  "session.revoke-all": ["退出所有设备", "所有设备都需要重新登录"],
+  "account.register": ["创建账户", "已建立 SEER 账户"],
+  "account.recovery": ["恢复账户", "已开始重新设置验证器"],
+  "profile.update": ["编辑个人资料", "已更新个人资料"],
+  "email.request": ["申请验证邮箱", "需要通过邮件确认新地址"],
+  "email.confirm": ["验证邮箱", "已确认账户邮箱"],
+  "email.cancel": ["取消邮箱变更", "账户邮箱未更改"],
+  "password.reset": ["重置密码", "通过邮件重置登录密码"],
+  "password.change": ["设置密码", "已更新登录密码"],
+  "github.link": ["关联 GitHub", "已添加 GitHub 登录方式"],
+  "github.unlink": ["解除 GitHub 关联", "已移除 GitHub 登录方式"],
+  "passkey.add": ["添加通行密钥", "可以使用新的通行密钥登录"],
+  "passkey.remove": ["移除通行密钥", "已移除一枚通行密钥"],
+  "factor.activate": ["启用双重验证", "已配置验证器"],
+  "factor.codes": ["更新恢复码", "原来的恢复码已失效"],
+  "consent.allow": ["允许应用访问", "同意应用访问账户资料"],
+  "consent.decline": ["拒绝应用访问", "未向应用授予权限"],
+  "consent.withdraw": ["撤回应用授权", "应用需要重新申请授权"],
+} as const;
+
+const filter = z.strictObject({
+  result: z.enum(["allowed", "denied"]).optional(),
+  method: z.enum(["github", "passkey", "password"]).optional(),
+  before: z.uuid().optional(),
+});
+const methods = {
+  github: { allowed: "使用 GitHub 登录", denied: "GitHub 验证未通过" },
+  passkey: { allowed: "使用通行密钥登录", denied: "通行密钥验证未通过" },
+  password: { allowed: "使用密码登录", denied: "密码验证未通过" },
+};
+const kinds = Object.keys(summaries);
+const applications = ["consent.allow", "consent.decline", "consent.withdraw"];
+export async function accountActivity(tx: Tx, owner: string, params: URLSearchParams) {
+  const parsed = filter.safeParse(Object.fromEntries(params));
+  if (!parsed.success || new Set(params.keys()).size !== params.size) return;
+  const { result, method, before } = parsed.data;
+  const time = new Date(Date.now() - 30 * 86400_000);
+  const selected = and(
+    or(eq(log.actor, owner), and(eq(log.action, "login"), eq(log.target, owner))),
+    inArray(log.action, kinds),
+    result ? eq(log.decision, result) : inArray(log.decision, ["allowed", "denied"]),
+    gte(log.at, time),
+    method ? and(eq(log.action, "login"), eq(log.resource, method)) : undefined,
+  );
+  // Compare the native timestamp in Postgres. JS Date loses fractional microseconds.
+  if (before) {
+    const [cursor] = await tx
+      .select({ id: log.id })
+      .from(log)
+      .where(and(selected, eq(log.id, before)));
+    if (!cursor) return;
+  }
+  const rows = await tx
+    .select({
+      id: log.id,
+      action: log.action,
+      decision: log.decision,
+      resource: log.resource,
+      createdAt: log.at,
+      app: oauthClient.name,
+    })
+    .from(log)
+    .leftJoin(
+      oauthClient,
+      and(inArray(log.action, applications), eq(log.target, oauthClient.clientId)),
+    )
+    .where(
+      and(
+        selected,
+        before
+          ? sql`(${log.at},${log.id}) < (select at,id from audit_event where id=${before})`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(log.at), desc(log.id))
+    .limit(21);
+  const items = rows.slice(0, 20).map(({ id, action, decision, resource, createdAt, app }) => {
+    const [label, description] = summaries[action as keyof typeof summaries];
+    const method =
+      action === "login" && resource && Object.hasOwn(methods, resource)
+        ? (resource as keyof typeof methods)
+        : null;
+    let title: string = label;
+    if (action === "login") {
+      title = method
+        ? methods[method][decision === "denied" ? "denied" : "allowed"]
+        : decision === "denied"
+          ? "登录验证未通过"
+          : label;
+    }
+    if (app)
+      title =
+        action === "consent.withdraw"
+          ? `撤回 ${app} 的授权`
+          : action === "consent.allow"
+            ? `允许 ${app} 访问`
+            : `拒绝 ${app} 访问`;
+    return {
+      id,
+      action,
+      title,
+      description:
+        decision === "denied" && action === "login"
+          ? "如果这次尝试与你无关，请检查登录方式和在线设备。"
+          : description,
+      decision,
+      method,
+      createdAt,
+    };
+  });
+  return { items, next: rows.length > 20 ? items.at(-1)?.id : null };
+}

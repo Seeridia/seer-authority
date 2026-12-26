@@ -1,0 +1,63 @@
+---
+title: 登录组件
+description: 预览交互状态，复制原生、React、Vue 或 Svelte 示例。
+---
+
+登录界面可以放在站内。密码、验证码和通行密钥交互留在可信身份中心。先挂载[同源后端](/quickstarts)，并在网站入口导入 `@seeridia/authority/style.css`。
+
+## 选择组件与状态
+
+<ComponentDemo />
+
+## 定制样式
+
+在宿主容器上覆盖变量。示例选择能与白色文字搭配的蓝色，并保留明显的键盘焦点。
+
+```css
+.article-actions {
+  --seer-accent: #2155d8;
+  --seer-accent-text: #fff;
+  --seer-focus: #3678ff;
+  --seer-radius: .65rem;
+  --seer-gap: .75rem;
+  --seer-surface: Canvas;
+  --seer-text: CanvasText;
+}
+```
+
+React 的 `SignInCard` 可传 `title` 与 `footer`，Vue 使用 `header` 和 `footer` 插槽，Svelte 使用对应 snippet。`UserMenu` 展示用户并退出本应用。使用自定义触发器时保留真实按钮和可见焦点。
+
+## 完全自定义
+
+若使用浏览器核心，自己订阅状态。以下模块导出清理函数供页面卸载时调用。使用 `textContent` 显示用户字段，避免把资料解释为 HTML。
+
+```js
+import { createAuth } from '@seeridia/authority'
+
+export function attach(button, status) {
+  const auth = createAuth()
+  const update = ({ status: state, user, phase }) => {
+    status.textContent = user?.displayName ?? phase
+    button.disabled = ['loading', 'authenticated'].includes(state)
+      || ['checking', 'cancelling', 'redirecting'].includes(phase)
+    button.textContent = phase === 'waiting' ? '取消' : '登录'
+  }
+  const click = () => {
+    if (auth.getSnapshot().phase === 'waiting') return auth.cancel()
+    auth.signIn({ mode: 'popup', returnTo: '/articles' })
+  }
+  const stop = auth.subscribe(update)
+  button.addEventListener('click', click)
+  update(auth.getSnapshot())
+  void auth.getSession()
+  return () => {
+    button.removeEventListener('click', click)
+    stop()
+    auth.dispose()
+  }
+}
+```
+
+## 可访问性检查
+
+用 Tab 和 Enter 完成登录、取消与重试。将结果放在 `role="status"` 区域，关闭窗口后让焦点回到触发器。弹窗被阻止时提供整页登录。遇到 `unconfirmed` 重新读取会话。仅在服务端确认成功后显示已登录内容。

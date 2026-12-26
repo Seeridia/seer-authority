@@ -1,0 +1,36 @@
+---
+title: Troubleshooting
+description: Diagnose login, session and deployment failures by symptom or error code.
+---
+
+Record the step, time, package versions, HTTP status and a redacted reference. Exclude cookies, authorization codes, raw callback URLs, tokens and request bodies from shared logs.
+
+## Install fails
+
+For `E404` or `ETARGET`, check [release status](/releases). Match filenames and versions to actual GitHub assets. Install the browser core, framework and required server packages **in one invocation**. Build from SDK source when assets are absent. Check resolution with `npm ls @seeridia/authority`.
+
+## Discovery or exchange fails
+
+- `invalid_request` or redirect mismatch. Compare scheme, hostname, port and exact path with registration. Check `state`, `nonce`, `openid` and PKCE S256.
+- `invalid_client`. Check the ID and secret reference for this environment and use `client_secret_basic`. Reload server configuration after rotation and restart login.
+- `issuer mismatch`. Distinguish the site URL, full issuer and discovery endpoint. Run the [discovery check](/oidc), compare path and trailing slash, verify the certificate and response `iss`. Keep validation enabled.
+
+## Same-origin endpoints return 400 or 403
+
+For `invalid_origin` compare the browser Origin with `SEER_APP_URL`. Never forge Origin at the proxy. For a FastAPI `400 invalid_request` on session reads, check the trusted proxy's Host, scheme and path. The app must see the public HTTPS URL. A signed-out request to `/auth/session` should return `200` and `anonymous`.
+
+## Still anonymous after return
+
+Inspect the number of Set-Cookie headers on the callback or complete response, then the next `/auth/session` status and origin. Check for proxy cookie folding, shared caches and replicas using different stores. For `401 unauthorized` sign in again and verify in a fresh browser profile.
+
+## Popup blocked or waiting
+
+Trigger sign-in directly from a click. Use a redirect on `blocked`. For `202 pending`, check same-origin messaging and polling in the opener. Start a new transaction after `attempt_expired` or `cancelled`. On `unconfirmed` reread the session before repeating an action.
+
+## Access denied or under review
+
+For `403 access_denied` check browser Origin, account mapping, group membership, admission and resource ownership. For `403 review` keep the enrollment reference and contact an administrator. Retest with both authorized and unauthorized accounts.
+
+## Verification unavailable
+
+For `503 verification_unavailable` check issuer DNS and TLS from the backend, clock synchronization, key discovery and store connectivity. Check service identity and certificates for enhanced admission. Compare live and ready probes and inspect migration exit status. After recovery test discovery, full authorization and the protected API. Keep access closed while verification is unavailable.

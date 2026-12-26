@@ -1,0 +1,58 @@
+---
+title: Administration
+description: Bootstrap an administrator, register clients and verify access changes.
+---
+
+## First administrator
+
+After [single-host setup](/self-host), verify the target user ID, verified email, password and two-factor status. Keep at least two valid recovery codes. Set `SEER_BOOTSTRAP_USER_ID` in a controlled shell. Run the following from the Authority repository root with Docker access.
+
+```bash
+: "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+bootstrap_admin() {
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
+    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" \
+    -e SEER_BOOTSTRAP_FILE=/bootstrap/first-admin \
+    job bootstrap:admin "$1"
+}
+bootstrap_admin issue
+```
+
+Expect `issued`. Within ten minutes, pipe a JSON object with `password`, `code` and `backupCode` into `bootstrap_admin complete` in the same shell. Keep values out of arguments, tickets and logs. Success returns `completed`, consumes one recovery code and seals first-admin bootstrap. Check the role and audit history before acting on an uncertain outcome.
+
+Visit `/admin` through the private listener with the required client certificate. Verify access for the administrator and denial for a regular account. Rehearse alternate administrator and recovery paths.
+
+## Register a client
+
+Use independent registrations per environment. Enter values like the following in the admin interface. Supply an exact HTTPS callback without query parameters, fragments, wildcards or duplicate slashes.
+
+```json
+{
+  "application": "demo-blog",
+  "environment": "staging",
+  "name": "Demo Blog",
+  "redirectUris": ["https://blog.example.com/auth/callback"],
+  "scopes": ["openid", "profile"]
+}
+```
+
+Check approvals, redirect URI and permissions. Request `openid` and add `profile` for display names. Request `email` only when needed and consented to. Handle accounts without email. Recheck registration on environment changes.
+
+## Deliver and rotate credentials
+
+If the operation requires delivery, use its UUID and a new private file on the controlled host. This example writes to the restricted `deploy/.state/bootstrap/` mount.
+
+```bash
+: "${OPERATION_ID:?set the approved operation UUID}"
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
+  job client:credentials issue "$OPERATION_ID" "/bootstrap/$OPERATION_ID"
+```
+
+Verify the operation and transfer the secret directly to the application server's secret store. On an uncertain outcome use `reconcile` with the same operation ID and path before any further issuance. Plan the client rollout and rollback boundary before rotation. Verify a fresh session and rejection of old credentials afterward.
+
+## Enrollment and revocation
+
+- Link accounts by `issuer + subject`. Email can change or be absent. Avoid automatic merges.
+- Assign minimum group and application privileges. Show only a reference during review. Start a new login after approval.
+- After removing a group or application grant, test new logins, existing sessions and protected APIs independently. Expire or destroy local sessions. See [enhanced admission](/reference) for continuous checks.
+- Review the actor, time, target and result by operation ID. Redact sensitive details in reports.

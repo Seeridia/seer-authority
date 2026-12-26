@@ -1,0 +1,53 @@
+---
+title: Local demo
+description: Run a real issuer and an isolated database on loopback, then follow a single sign-on flow.
+---
+
+Use **Node.js 24, npm, OpenSSL 3** and Chrome or Playwright Chromium. The demo uses synthetic identities and a temporary database. Start with a disposable development environment.
+
+## Run the demo
+
+Obtain preview source containing `demo:sso` from the [Authority repository](https://github.com/Seeridia/seer-authority-oss). Skip the clone and directory change if you already have the source.
+
+```bash
+git clone https://github.com/Seeridia/seer-authority-oss.git
+cd seer-authority-oss
+node --version
+openssl version
+npm ci --ignore-scripts
+# Only if Chrome is unavailable
+npx playwright install chromium
+npm run demo:sso
+```
+
+The launcher fetches browser, server and Blog archives from the SDK Release and checks them against `tests/support/sdk.sha256`. The current candidates are `seeridia-authority-0.1.0.tgz`, `seeridia-authority-server-0.1.0.tgz` and `seer-blog-lab-0.1.0.tgz`. Follow the manifest for your revision. **Preview assets may be unavailable**. If matching candidates are available locally, put them in the adjacent `seer-sdk/dist` and run this from the Authority checkout.
+
+```bash
+SEER_SDK_PACKAGES="$(cd ../seer-sdk/dist && pwd)" npm run demo:sso
+```
+
+For missing assets or mismatches check [release status](/releases) and both revisions. Keep integrity verification enabled. Only the browser launched by the demo is connected. GitHub login is simulated locally. Use the prefilled identity and close the demo browser to trigger cleanup.
+
+## Follow one request
+
+1. The site posts to its own `/auth/login`. Its backend for frontend (BFF) records a one-time transaction and redirects the browser to Authority.
+2. Authority authenticates the user, requests consent and sends a short-lived code back to the site. The backend exchanges that code.
+3. The backend validates the identity and establishes a site session. The browser reads `/auth/session`. Each business endpoint checks access independently.
+
+## Check single sign-on
+
+Open Blog (app A), then Notes (app B) in the same browser. Look for reuse of the issuer login and a separate site session in each app. A new client can still require consent. Sign out of A and confirm its protected API returns `401`. Check B and the issuer separately.
+
+External identity providers, mail delivery, DNS, certificates, persistence and disaster recovery require additional checks on your infrastructure.
+
+## Find working examples
+
+In the [SDK checkout](https://github.com/Seeridia/seer-sdk), see `examples/blog` for the demo site, `examples/fastapi` for Python, and `examples/next` and `examples/nuxt` for full-stack routes. The frontend entries are in `examples/html`, `examples/react`, `examples/vue` and `examples/svelte`. These are preview paths. Check your revision and provide persistent production storage.
+
+For static hosting, proxy same-origin `/auth/*` to a trusted backend. These confidential-client guides require a backend. Never put a client secret in browser code.
+
+## Pick a next step
+
+- If you have an issuer, [choose your stack](/quickstarts).
+- For a persistent instance, follow [self-hosting](/self-host).
+- With an existing login library, configure [standard OIDC](/oidc).

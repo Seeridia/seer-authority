@@ -1,0 +1,63 @@
+---
+title: Sign-in components
+description: Preview interaction states and copy browser, React, Vue or Svelte examples.
+---
+
+Place the trigger on your site. Keep passwords, codes and passkey prompts on the trusted identity provider. Mount a [same-origin backend](/quickstarts) first and import `@seeridia/authority/style.css` at the application entry.
+
+## Pick a component and state
+
+<ComponentDemo />
+
+## Customize styles
+
+Scope overrides to the host container. This example uses a blue accent with white text and a distinct focus ring.
+
+```css
+.article-actions {
+  --seer-accent: #2155d8;
+  --seer-accent-text: #fff;
+  --seer-focus: #3678ff;
+  --seer-radius: .65rem;
+  --seer-gap: .75rem;
+  --seer-surface: Canvas;
+  --seer-text: CanvasText;
+}
+```
+
+Pass `title` and `footer` to React's `SignInCard`. Use `header` and `footer` slots in Vue and snippets in Svelte. `UserMenu` displays the current user and signs out of this app. Keep native buttons and visible focus in custom triggers.
+
+## Build a custom trigger
+
+Subscribe to the browser core and call the returned cleanup function on unmount. Use `textContent` to render profile data as text.
+
+```js
+import { createAuth } from '@seeridia/authority'
+
+export function attach(button, status) {
+  const auth = createAuth()
+  const update = ({ status: state, user, phase }) => {
+    status.textContent = user?.displayName ?? phase
+    button.disabled = ['loading', 'authenticated'].includes(state)
+      || ['checking', 'cancelling', 'redirecting'].includes(phase)
+    button.textContent = phase === 'waiting' ? 'Cancel' : 'Sign in'
+  }
+  const click = () => {
+    if (auth.getSnapshot().phase === 'waiting') return auth.cancel()
+    auth.signIn({ mode: 'popup', returnTo: '/articles' })
+  }
+  const stop = auth.subscribe(update)
+  button.addEventListener('click', click)
+  update(auth.getSnapshot())
+  void auth.getSession()
+  return () => {
+    button.removeEventListener('click', click)
+    stop()
+    auth.dispose()
+  }
+}
+```
+
+## Accessibility checks
+
+Use Tab and Enter to sign in, cancel and retry. Announce changes with `role="status"` and return focus to the trigger after the popup closes. Offer a redirect if the popup is blocked. Recheck the session on `unconfirmed`. Display private content only after server confirmation.

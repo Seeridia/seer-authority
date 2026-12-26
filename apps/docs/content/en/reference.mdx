@@ -1,0 +1,59 @@
+---
+title: Protocol and errors
+description: Look up HTTP v1, popup handoff and enhanced admission boundaries.
+---
+
+These endpoints belong to the **same origin as the application**, under `/auth` by default. Each POST requires the browser's exact site `Origin`. Encode fields as `application/x-www-form-urlencoded`. Keep responses private and uncached. [Issuer discovery](/oidc) describes the separate OIDC endpoints.
+
+## Site HTTP v1
+
+| Request | Input and result |
+| --- | --- |
+| GET `/auth/session` | `200` with anonymous or authenticated |
+| POST `/auth/login` | Optional local `returnTo`, `method` (github or passkey) and `attempt`. Redirects with `303` |
+| GET `/auth/callback` | Validates the transaction and exchanges the code. Returns to a local path or wakes the opener |
+| POST `/auth/complete` | Form field `attempt` polls and claims the result |
+| POST `/auth/cancel` | Form field `attempt` cancels the transaction, `204` on success. See the host session race below |
+| POST `/auth/logout` | Clears the application session, `204` |
+
+Use a plain form for full-page sign-in. Omit `attempt` for this mode.
+
+```html
+<form method="post" action="/auth/login">
+  <input type="hidden" name="returnTo" value="/articles">
+  <button type="submit">Sign in</button>
+</form>
+```
+
+## Session data
+
+Anonymous `GET /auth/session` returns `{"status":"anonymous"}`. In the authenticated response, `username`, `email` and `avatarUrl` are optional.
+
+```json
+{
+  "status": "authenticated",
+  "user": { "id": "user_demo_01", "displayName": "River" }
+}
+```
+
+The server session includes `issuer`, `subject`, `user` and Unix milliseconds in `expiresAt`. Only the public user belongs in browser JSON. Keep internal subjects, tokens and raw session credentials private.
+
+## Popup handoff
+
+1. Create a fresh 32-character lowercase hexadecimal `attempt`. The callback sends only `{"type":"ready"}` on a BroadcastChannel named `seer.auth.` followed by that attempt.
+2. The opener posts to complete, with polling as a fallback. Wait on `202 pending`. On `200 authenticated` the server sets a cookie. Read session again.
+3. `403 review` returns an enrollment `reference` without a session. Cancellation, expiry, duplicate claims and late callbacks cannot revive a transaction. A message alone never proves sign-in.
+
+## Host sessions and cancellation
+
+The JS server revokes the previous site session when a new login starts. If the host owns sessions, persist the full `StoredSession` including the popup binding `loginAttempt`. Keep these fields server-side.
+
+Concurrent `/auth/complete` and `/auth/cancel` requests can race. The new session may be committed before the cancellation request carries the new cookie. For `409 already_committed`, let completion settle and re-read `/auth/session`. A custom protocol client can retry cancellation with the same `attempt` and current cookies, then verify the session again. If the browser SDK shows `unconfirmed`, call `getSession()` before reporting cancellation.
+
+## Denial and outages
+
+API guards return `{ "error": "code" }`. `401 unauthorized` means a valid session is missing. `403 access_denied` means policy rejected access. `503 verification_unavailable` means verification failed. Login can also return `invalid_request`, `attempt_expired` or `cancelled`. See [troubleshooting](/troubleshooting) before starting again.
+
+## Enhanced admission
+
+Continuous checks require extra infrastructure. Use `createAdmission` from `@seeridia/authority-admission` for server-side `exchange`, `check` and `release`. Register the service identity and configure its dedicated origin, client certificate, private key and CA. Pass the adapter to `createAuth({ store, admission })` on a controlled network. Use Authority's `docs/contracts/access.openapi.yaml`. Never expose these internal endpoints to the browser. Deny access on failed verification. Installing the base SDK alone does not enable real-time revocation. Select enhanced admission in the [guide](/quickstarts). Revoke the test account and retry the protected API. If using `drainNotices(invalidate)`, make local invalidation idempotent and durable before acknowledging each notice. Keep online checks enabled.

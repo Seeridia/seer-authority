@@ -1,0 +1,58 @@
+---
+title: 管理与应用登记
+description: 引导首位管理员，分环境登记客户端，检查授权与撤权。
+---
+
+## 首位管理员
+
+完成[单机部署](/self-host)后，在受控环境核对目标用户 ID、邮箱验证、密码和双因素状态。至少保留两枚有效恢复码。通过安全输入设置当前 shell 的 `SEER_BOOTSTRAP_USER_ID`。以下命令从中心仓库根目录运行，要求具有 Docker 权限。
+
+```bash
+: "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+bootstrap_admin() {
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
+    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" \
+    -e SEER_BOOTSTRAP_FILE=/bootstrap/first-admin \
+    job bootstrap:admin "$1"
+}
+bootstrap_admin issue
+```
+
+确认输出 `issued`。在 10 分钟内将含 `password`、`code` 和 `backupCode` 的 JSON 对象通过受控管道送到同一 shell 的 `bootstrap_admin complete`。不要放入命令行、工单或日志。成功返回 `completed`，消费一次恢复码并封存首管引导。若结果不明，先检查实际角色与审计记录。
+
+从拥有管理客户端证书的私有入口访问 `/admin`。确认管理员可用，普通用户被拒。演练备用管理员和恢复渠道。
+
+## 登记客户端
+
+为每个部署环境使用独立的应用登记。下面是填写示例。使用准确的 HTTPS 路径，不能含查询、片段、通配符或重复斜杠。
+
+```json
+{
+  "application": "demo-blog",
+  "environment": "staging",
+  "name": "Demo Blog",
+  "redirectUris": ["https://blog.example.com/auth/callback"],
+  "scopes": ["openid", "profile"]
+}
+```
+
+在管理端创建应用，核对审批要求、回调和权限。`openid` 必需，展示名称时再加 `profile`。只有业务确实需要且用户同意时请求 `email`。用户可能没有邮箱。环境变更应重新核对登记信息。
+
+## 交付和轮换凭据
+
+若操作状态要求交付，使用控制台的操作 UUID，在受控主机上准备一个尚不存在的私有文件。以下示例将文件写入受限的 `deploy/.state/bootstrap/` 挂载目录。
+
+```bash
+: "${OPERATION_ID:?set the approved operation UUID}"
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
+  job client:credentials issue "$OPERATION_ID" "/bootstrap/$OPERATION_ID"
+```
+
+核对操作状态，把密钥直接送入应用的服务端密钥存储。结果不明时按相同操作 ID 和文件路径使用 `reconcile` 核对，避免重复签发。轮换前确认客户端更新顺序和回退点，切换后用新会话验证，并检查旧凭据失效。
+
+## 绑定、审核与撤权
+
+- 通过 `issuer + subject` 关联业务身份。邮箱可缺失或改变，不能据此自动合并账号。
+- 按最小权限分配组和应用策略。登记待审核时仅展示参考号。审批后由用户重新发起登录。
+- 撤销组或应用准入后，分别测试新登录、已存会话和受保护接口。普通站点需自行过期或销毁本地会话。持续复核见[增强准入](/reference)。
+- 按操作 ID 查看操作者、时间、目标和结果。安全报告仅附脱敏信息。

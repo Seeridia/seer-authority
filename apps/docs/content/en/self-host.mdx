@@ -1,0 +1,90 @@
+---
+title: Self-host Authority
+description: Build a single-host instance and verify the gateway, database and first administrator.
+---
+
+For the v0.1.0 preview, use an unprivileged Unix account, Node.js 24, OpenSSL 3, Docker and Compose v2. Replace the synthetic domains with HTTPS origins you control. Check [release status](/releases) and choose a reviewed revision.
+
+## Initialize and start
+
+Start in a clean directory. Supply a canonical HTTPS origin without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
+
+```bash
+git clone https://github.com/Seeridia/seer-authority-oss.git
+cd seer-authority-oss
+node deploy/setup.mjs --origin https://id.example.com
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
+```
+
+Confirm a healthy `db`, successful exits for `migrate`, `grants` and `keys` in order, and healthy `web` and `edge` services. Preserve volumes and diagnose failed migrations before retrying. Never reinitialize an existing database to fix a failed migration.
+
+## Verify the gateway
+
+Initial certificates are lab-only. These commands assume the example hostnames and ports above. `--connect-to` preserves expected SNI and Host. `--cacert` trusts the lab CA for this invocation only.
+
+```bash
+curl -fsS --cacert deploy/.state/authority/tls.ca \
+  --connect-to id.example.com:443:127.0.0.1:8443 \
+  https://id.example.com/api/auth/.well-known/openid-configuration
+
+curl -fsS --cacert deploy/.state/authority/tls.ca \
+  --cert deploy/.state/clients/ops-client.crt \
+  --key deploy/.state/clients/ops-client.key \
+  --connect-to access.id.example.com:443:127.0.0.1:9444 \
+  https://access.id.example.com/internal/health/ready
+```
+
+`/internal/health/live` checks liveness. `ready` also exercises database and signing capabilities. Expect issuer `https://id.example.com/api/auth` in discovery. Inspect each readiness result.
+
+## Reverse proxy and TLS
+
+| Loopback port | Listener | Reachability |
+| --- | --- | --- |
+| 8443 | public | Public HTTPS proxy |
+| 8444 | private | Restricted administration with client certificates |
+| 9443 | service | Internal services over mutual TLS |
+| 9444 | ops | Operational probes over mutual TLS |
+
+Route public traffic only to 8443. Configure trusted certificates, correct SNI and a fixed Host. If TLS terminates at the proxy, verify TLS again to the gateway and strip untrusted forwarding headers. Keep the other ports private. Replace lab credentials and test certificate renewal and callbacks before opening traffic.
+
+## Mail and first administrator
+
+Email verification needs working SMTP. Set `SEER_SMTP_HOST` and `SEER_SMTP_PORT` in deployment configuration. Supply `SEER_SMTP_USER` and `SEER_SMTP_PASSWORD` as restricted files of the same names under `deploy/.state/web/`. Use implicit TLS, default port 465. Check connectivity and authentication, recreate the services, then test delivery to a test account. The first command sends no mail.
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T mail
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recreate web edge
+```
+
+For optional GitHub sign-in, register `https://id.example.com/api/v1/identity/github/callback` with the provider. Mount `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as restricted files under `deploy/.state/web/` and recreate web and edge. Each relying application separately registers its own `/auth/callback`.
+
+Create a dedicated account, verify its email, set a password, enable two-factor authentication and save recovery codes. Registration grants no administrative role. Complete [administrator bootstrap](/manage) and check access with an independent regular account.
+
+## Rehearse backup and recovery
+
+Set `BACKUP_DIR` to a private directory on encrypted storage outside the checkout. Run this from the repository root with a new file name. Proceed only after a successful exit and a nonempty PostgreSQL archive.
+
+```bash
+(
+  umask 077
+  set -C
+  : "${BACKUP_DIR:?set a private directory outside the checkout}"
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T backup > "$BACKUP_DIR/authority.dump" &&
+    test -s "$BACKUP_DIR/authority.dump"
+)
+```
+
+On a **new isolated host**, restore matching configuration, keys and certificates, restrict outbound traffic and start with an empty volume. Start the database to provision roles, restore before any migrations, then start the same application revision.
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --wait db &&
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T restore < "${BACKUP_DIR:?}/authority.dump" &&
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+```
+
+Check migration history, permissions and test data, then readiness, signing and callbacks. Keep sensitive archives out of version control and build contexts. Verify this procedure on your own infrastructure.
+
+## Before serving users
+
+Back up the database, key material and configuration with encryption. Rehearse recovery, login, API access, sign-out and certificate renewal in isolation. Multi-replica operation needs separate testing of shared storage, concurrent consumption, migration locking and revocation. See [upgrades and rollback](/releases).

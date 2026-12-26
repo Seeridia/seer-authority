@@ -1,0 +1,90 @@
+---
+title: 自托管身份中心
+description: 从源码部署单机实例，检查网关、数据库与首位管理员。
+---
+
+以下针对 v0.1.0 预览源码。需要非 root 的 Unix 用户、Node.js 24、OpenSSL 3、Docker 和 Compose v2。示例使用合成域名，替换为自己控制的 HTTPS 地址。确认[发行状态](/releases)后选择已审查的代码版本。
+
+## 初始化并启动
+
+从干净目录执行。`--origin` 只接受规范化 HTTPS 源，不含路径或尾斜杠。服务入口默认使用 `access.` 加公开主机名。初始化会生成 `deploy/.env` 和私有的 `deploy/.state/`，已有配置时会拒绝覆盖。
+
+```bash
+git clone https://github.com/Seeridia/seer-authority-oss.git
+cd seer-authority-oss
+node deploy/setup.mjs --origin https://id.example.com
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
+```
+
+检查 `db` 健康、`migrate`、`grants`、`keys` 依次以 0 退出，`web` 与 `edge` 通过健康检查。若迁移失败，保留数据卷并检查原因。不要用重新初始化修复既有数据库。
+
+## 验证网关
+
+初始证书仅用于隔离环境。以下命令适用于上述未改动的域名和端口。`--connect-to` 保留预期 SNI 与 Host，`--cacert` 只对本次调用信任实验 CA。
+
+```bash
+curl -fsS --cacert deploy/.state/authority/tls.ca \
+  --connect-to id.example.com:443:127.0.0.1:8443 \
+  https://id.example.com/api/auth/.well-known/openid-configuration
+
+curl -fsS --cacert deploy/.state/authority/tls.ca \
+  --cert deploy/.state/clients/ops-client.crt \
+  --key deploy/.state/clients/ops-client.key \
+  --connect-to access.id.example.com:443:127.0.0.1:9444 \
+  https://access.id.example.com/internal/health/ready
+```
+
+`/internal/health/live` 检查进程，`ready` 还会检查数据库与签名能力。发现文档中的 issuer 应为 `https://id.example.com/api/auth`。逐项核对就绪返回的检查结果。
+
+## 反向代理与 TLS
+
+| 回环端口 | 入口 | 暴露范围 |
+| --- | --- | --- |
+| 8443 | public | 对外 HTTPS 代理 |
+| 8444 | private | 受控管理网络与客户端证书 |
+| 9443 | service | 内部服务，双向 TLS |
+| 9444 | ops | 运维探针，双向 TLS |
+
+公开流量只转到 8443。配置可信证书链、正确的 SNI 与固定 Host。若反代终止 TLS，重新验证到网关的 TLS 并清理不受信任的转发头。保持其他端口私有。替换实验凭据、测试续期并验证回调后再开放流量。
+
+## 邮件与首管
+
+普通邮箱验证需要可用的 SMTP。按部署模板配置 `SEER_SMTP_HOST`、`SEER_SMTP_PORT`，通过 `deploy/.state/web/` 下同名受限文件提供 `SEER_SMTP_USER` 和 `SEER_SMTP_PASSWORD`。使用隐式 TLS，默认端口为 465。先验证连接和认证，再加载配置并用测试账号检查收件。第一条命令不会发送邮件。
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T mail
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recreate web edge
+```
+
+若使用 GitHub 登录，在提供方单独登记 `https://id.example.com/api/v1/identity/github/callback`。通过 `deploy/.state/web/` 下的 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET` 受限文件注入凭据，重建 web 和 edge。业务应用回到自己站点的 `/auth/callback`，两处登记各自独立。
+
+注册并验证专用管理员邮箱，设置密码、双因素认证和恢复码。首位注册者不会自动成为管理员。按[管理员引导](/manage)完成一次性授权，再用独立普通账号验证权限隔离。
+
+## 备份与恢复演练
+
+将 `BACKUP_DIR` 设为仓库之外、加密存储上的受限目录，在其中生成 PostgreSQL 自定义格式备份。以下命令从仓库根目录执行，示例文件名必须未占用。只有命令成功退出且结果非空时，才进入恢复演练。
+
+```bash
+(
+  umask 077
+  set -C
+  : "${BACKUP_DIR:?set a private directory outside the checkout}"
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T backup > "$BACKUP_DIR/authority.dump" &&
+    test -s "$BACKUP_DIR/authority.dump"
+)
+```
+
+在**隔离的新主机**恢复对应的配置、密钥及证书，限制外连并使用空数据卷。在下列步骤前不要对空库运行迁移。先启动数据库以创建角色，再导入备份，最后启动相同版本的服务。
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --wait db &&
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T restore < "${BACKUP_DIR:?}/authority.dump" &&
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+```
+
+核对迁移历史、授权和测试账号数据，再检查就绪、签名和回调。备份包含敏感数据，不要放入仓库或构建上下文。此流程须在自己的环境预演。
+
+## 上线检查
+
+对数据卷、密钥与配置分别加密备份。在隔离环境演练恢复、登录、受保护 API、退出与证书更新。单机通过不能证明多副本可用。扩容前另行验证共享存储、并发消费、迁移互斥与撤权。参见[升级与回退](/releases)。

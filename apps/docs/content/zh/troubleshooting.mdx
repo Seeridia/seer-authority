@@ -1,0 +1,36 @@
+---
+title: 故障排查
+description: 从错误码或浏览器症状定位登录、会话与部署问题。
+---
+
+先记录发生阶段、时间、包版本、HTTP 状态和脱敏参考号。避免导出包含 Cookie、授权码、原始回调 URL、令牌或请求体的日志。
+
+## 包无法安装
+
+出现 `E404` 或 `ETARGET` 时，先看[发行状态](/releases)。核对 GitHub Release 中的实际文件名和版本。把浏览器核心、框架及所需服务端包放在**同一次安装**。尚无附件时使用 SDK 源码打包。运行 `npm ls @seeridia/authority` 排查跨版本解析。
+
+## 发现或换码失败
+
+- `invalid_request` 或回调不匹配。核对实际请求的协议、主机、端口和完整路径，再对照客户端登记。确保授权请求带有 `state`、`nonce`、`openid` 和 PKCE S256。
+- `invalid_client`。核对当前环境的 ID 和密钥引用，使用 `client_secret_basic`。轮换后重新加载服务端配置，重开登录。
+- `issuer mismatch`。区分站点 URL、完整 issuer 和发现文档地址。按[发现检查](/oidc)核对路径、尾斜杠、可信证书和响应 `iss`，保留校验。
+
+## 同源接口返回 400 或 403
+
+`invalid_origin` 时比较浏览器发送的 Origin 和 `SEER_APP_URL`，不要在反代层伪造 Origin。若 FastAPI 在读取会话时就返回 `400 invalid_request`，核对受信代理传入的 Host、协议和路径。确认应用能看到对外的 HTTPS 地址。重新访问 `/auth/session`，未登录应返回 `200` 和 `anonymous`。
+
+## 回来后仍是匿名
+
+在浏览器网络面板检查回调或 complete 的 Set-Cookie 数量、后续 `/auth/session` 状态和同源路径。确认代理没有合并 Cookie 或缓存响应。确认所有实例共享持久存储。`401 unauthorized` 时重新登录，并在无痕窗口验证。
+
+## 弹窗被阻止或一直等待
+
+从点击事件直接触发登录。`blocked` 时改用整页模式。`202 pending` 时等待原窗口查询，检查同源通道与轮询。`attempt_expired` 或 `cancelled` 后创建新事务。`unconfirmed` 时先重读会话，避免重复操作。
+
+## 拒绝或待审核
+
+`403 access_denied` 时检查浏览器 Origin、账号绑定、组、准入策略和资源所有者。`403 review` 表示待审核，保留参考号并联系管理员。核对后用有权和无权两个账号分别重试。
+
+## 验证或部署不可用
+
+`503 verification_unavailable` 时检查后端到 issuer 的 DNS、TLS、系统时钟、密钥发现和存储连接。启用增强准入时再查服务身份和证书。对自托管实例区分 live 与 ready，检查迁移退出码。恢复后重新测试发现、完整授权和受保护接口。无法验证期间保持拒绝。

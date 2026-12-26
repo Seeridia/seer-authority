@@ -1,0 +1,268 @@
+openapi: 3.1.0
+info:
+  title: SEER Authority 内部准入复核
+  version: 0.3.0
+  description: |
+    已在隔离环境验证，尚未完成生产验收。仅允许已登记的服务端客户端。
+    服务身份决定客户端和用途。请求中不允许自行指定账号、用户组和管理身份。
+    所有返回均使用 Cache-Control private, no-store。不得记录请求体或凭据。
+servers:
+  - url: https://authority.internal.example/internal/v1/access
+    description: 文档示例。实际地址由受控服务网络配置
+security:
+  - serviceIdentity: []
+    serviceCertificate: []
+paths:
+  /exchange:
+    post:
+      operationId: exchangeAccess
+      summary: 用本次已验证的 OIDC 登录结果换取唯一准入记录
+      description: |
+        调用方先完成授权码兑换和 OIDC 验证。中心再次验证 ID Token，
+        确认受众、主体、会话、nonce 与最新准入状态属于同一授权事务。
+        同一登录结果只能成功一次。未知结果不重放，重新开始登录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [idToken]
+              properties:
+                idToken:
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+                  writeOnly: true
+                  description: 仅用于此次复核的 ID Token，不作为通用 API 凭据
+      responses:
+        '201':
+          description: 已建立准入记录。调用方将其与本地会话关联
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admission'
+              example:
+                accessId: acc_example001
+                expiresAt: '2026-12-24T04:00:00Z'
+                maxAgeSeconds: 0
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '409':
+          description: 登录结果已经使用，需重新登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/Throttled'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /check:
+    post:
+      operationId: checkAccess
+      summary: 复核当前服务名下的准入记录
+      description: |
+        仅 200 且结构、记录 ID、到期时间均有效才允许继续。
+        maxAgeSeconds 只约束同一次读者会话的普通读取。从发起复核时按单调时钟计时，
+        以 expiresAt 和复用时限中较早者为准。已失效或更新的拒绝优先于迟到的允许。
+        管理操作与写请求必须在线检查，不能使用缓存放行。
+      requestBody:
+        $ref: '#/components/requestBodies/Reference'
+      responses:
+        '200':
+          description: 本次允许访问，应用仍需检查本地权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admission'
+              example:
+                accessId: acc_example001
+                expiresAt: '2026-12-24T04:00:00Z'
+                maxAgeSeconds: 0
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '429':
+          $ref: '#/components/responses/Throttled'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /release:
+    post:
+      operationId: releaseAccess
+      summary: 应用本地退出时释放本服务所属的准入记录
+      description: 重复释放、记录不存在或不属于调用方时均返回 204，不更改其他服务的记录。
+      requestBody:
+        $ref: '#/components/requestBodies/Reference'
+      responses:
+        '204':
+          description: 已处理，不返回记录信息
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/Throttled'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /notices:
+    post:
+      operationId: processRevocation
+      summary: 按服务身份领取或确认已撤销的准入引用
+      description: |
+        最多一次领取 25 条。先幂等清理本地访问，再用本次租约确认。
+        重复确认、非本服务的引用和过期租约统一返回 204，不改变其他租约。
+        任何通知均不得替代在线检查。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action]
+                  properties:
+                    action: {type: string, const: claim}
+                - type: object
+                  additionalProperties: false
+                  required: [action, id, lease]
+                  properties:
+                    action: {type: string, const: ack}
+                    id: {type: string, format: uuid}
+                    lease: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 待处理的撤权事件
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 25
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, accessId, lease]
+                      properties:
+                        id: {type: string, format: uuid}
+                        lease: {type: string, format: uuid}
+                        accessId:
+                          $ref: '#/components/schemas/AccessId'
+        '204':
+          description: 确认已处理
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    serviceCertificate:
+      type: mutualTLS
+      description: 9443 入口要求受服务 CA 信任的客户端证书，每个用途独立。运维与私网证书无效。
+    serviceIdentity:
+      type: http
+      scheme: bearer
+      description: 受控 TLS 网络中的每客户端独立服务凭据。与 OIDC 客户端密钥及用户令牌分离
+  requestBodies:
+    Reference:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [accessId]
+            properties:
+              accessId:
+                $ref: '#/components/schemas/AccessId'
+          example:
+            accessId: acc_example001
+  schemas:
+    AccessId:
+      type: string
+      pattern: '^acc_[a-zA-Z0-9_-]{8,96}$'
+      description: 无业务含义的随机记录标识。单独持有它没有访问权
+    Admission:
+      type: object
+      additionalProperties: false
+      required: [accessId, expiresAt, maxAgeSeconds]
+      properties:
+        accessId:
+          $ref: '#/components/schemas/AccessId'
+        expiresAt:
+          type: string
+          format: date-time
+          description: 绝对失效时间，使用 UTC
+        maxAgeSeconds:
+          type: integer
+          minimum: 0
+          maximum: 60
+          description: 从请求发起计时，仅供同一读者会话普通读取复用，不超过绝对到期。管理用途固定为零
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [code, requestId]
+      properties:
+        code:
+          type: string
+          enum: [invalid_request, service_unauthorized, access_denied, login_used, rate_limited, unavailable]
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+  responses:
+    Invalid:
+      description: 输入格式错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: 服务身份无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Denied:
+      description: 无有效准入。向调用方隐藏账号状态和跨客户端记录是否存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            code: access_denied
+            requestId: req_example001
+    Throttled:
+      description: 限频，不能据此放行
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: 无法复核，不可放行
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'

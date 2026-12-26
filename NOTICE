@@ -1,0 +1,49 @@
+SEER Authority
+Copyright 2026 SEER contributors
+
+The project's original code, documentation and examples are distributed
+under the Apache License 2.0 (LICENSE). Third-party materials retain their
+own terms. No affiliation or endorsement is implied.
+
+Brand and artwork
+
+The SEER name and project-supplied flower mark identify SEER Authority.
+The eight geometric backgrounds are Figma designs commissioned for this
+project. This notice makes no separate grant of trademark rights or rights
+to reuse the artwork as standalone assets. Use your own authorized assets
+when branding a different service. Keep attribution and legal notices.
+
+To rebrand, replace public/visuals/flower.svg (UI mask), brand-header.png
+(email header in the same directory) and apps/docs/public/mark.svg (docs
+header and favicon). Replace public/visuals/a.png through h.png for the
+eight themes. Keep the filenames and proportions, check the color pairs in
+src/app/visuals.css and review the email rendering, which also uses a.png.
+Update visible product names and rebuild both images and the static site.
+
+GitHub's mark in public/visuals/github.svg identifies the sign-in provider.
+Its path matches the 24-unit Simple Icons 3.13.0 GitHub glyph scaled to 18
+units with rounded coordinates. This is a geometry reference, not a claim
+about the original export. Simple Icons publishes its contributions under
+CC0-1.0. GitHub retains its trademark rights. Keep provider branding
+distinct from your service identity and follow GitHub's brand guidelines.
+https://github.com/simple-icons/simple-icons/blob/3.13.0/icons/github.svg
+https://github.com/simple-icons/simple-icons/blob/3.13.0/LICENSE.md
+https://brand.github.com/foundations/logo
+
+Third-party notices
+
+Adapted shadcn/ui components retain the MIT notice in
+src/components/ui/SHADCN-LICENSE.md. Hugeicons packages include MIT notices.
+Lucide includes ISC and Feather MIT notices. The application uses Google
+Sans Flex, Noto Sans SC and Geist Mono. The documentation uses Manrope and
+JetBrains Mono. Each font is supplied by its @fontsource-variable package
+under the SIL Open Font License 1.1. Retain the individual copyright and
+license texts, including any reserved font names, when redistributing fonts.
+
+The release and jobs images contain LICENSE, NOTICE and THIRD-PARTY.txt in
+/app/licenses/. The static export carries these files in licenses/ under
+the site's base path. THIRD-PARTY.txt includes installed package versions,
+declared licenses and available notices from the corresponding installation.
+To reproduce offline after npm ci --ignore-scripts, run
+node scripts/licenses.mjs images at the repository root or run
+npm run build in apps/docs after installing its own locked dependencies.

@@ -1,0 +1,255 @@
+/* Standalone defaults live inside the widget. A host may supply its own semantic tokens. */
+:host {
+  display: block;
+}
+.seer-login {
+  -webkit-font-smoothing: antialiased;
+  --login-card: var(--card, #fff);
+  --login-primary: var(--primary, #1e53b0);
+  --login-fg: var(--foreground, #121317);
+  --login-muted: var(--muted-foreground, #505b6d);
+  --login-border: var(--border, #dfe6e3);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  width: 100%;
+  min-width: 0;
+  background: var(--login-card);
+  color: var(--login-fg);
+  border: 1px solid var(--login-border);
+  border-radius: 20px;
+  font: 400 14px / 22px var(--font-sans, "PingFang SC", "Microsoft YaHei", sans-serif);
+  overflow-wrap: anywhere;
+  text-align: center;
+  container-type: inline-size;
+}
+.seer-login *,
+.seer-login *::before {
+  box-sizing: border-box;
+}
+.seer-login[data-thin="true"] {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.seer-login .seer-brand {
+  --flower: 48.953px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5.286px;
+  white-space: nowrap;
+  color: var(--brand-foreground, var(--login-fg));
+  font: 500 14.709px / 1 var(--font-brand, system-ui, sans-serif);
+}
+.seer-login .seer-brand[data-size="mark"] {
+  --flower: 29px;
+}
+.seer-login .seer-brand::before,
+.seer-login .github-mark {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: var(--flower);
+  height: var(--flower);
+  background: var(--brand, var(--login-primary));
+  mask: url("/embed/flower.svg") center / contain no-repeat;
+}
+.seer-login .github-mark {
+  --flower: 18px;
+  background: currentColor;
+  mask-image: url("/embed/github.svg");
+}
+.seer-login strong,
+.seer-login p {
+  margin: 0;
+}
+.seer-login strong {
+  font-weight: 500;
+}
+.seer-login p,
+.seer-login .seer-person div > span {
+  color: var(--login-muted);
+}
+.seer-message,
+.seer-person div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seer-message strong,
+.seer-blocked {
+  font-size: 18px;
+  line-height: 28px;
+}
+.seer-login svg,
+.blog-action svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+  flex: none;
+}
+.seer-login [data-slot="button"],
+.blog-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  gap: 8px;
+  width: 100%;
+  font: 500 15px / 22px var(--font-sans, "PingFang SC", "Microsoft YaHei", sans-serif);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--primary-foreground, #fff);
+  background: var(--primary, #1e53b0);
+  transition: background-color 150ms;
+  text-decoration: none;
+}
+.seer-login [data-slot="button"]:hover,
+.blog-action:hover {
+  background: var(--primary-hover, #1b4898);
+}
+.seer-login [data-variant="outline"],
+.blog-action[data-variant="outline"] {
+  border-color: var(--input, #8994a9);
+  color: var(--foreground, #121317);
+  background: var(--card, #fff);
+}
+.seer-login [data-variant="outline"]:hover,
+.blog-action[data-variant="outline"]:hover {
+  border-color: var(--ring, #4578c9);
+  background: var(--subtle, #fafbfa);
+}
+.seer-login[data-thin="true"] [data-variant="outline"] {
+  min-height: 46px;
+  padding-block: 6px;
+  border-color: var(--login-border);
+}
+.seer-login [data-variant="link"] {
+  width: auto;
+  min-height: 24px;
+  padding: 0;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  background: transparent;
+  color: var(--login-primary);
+}
+:where(.seer-login) [data-variant="link"] svg {
+  width: 16px;
+  height: 16px;
+}
+.seer-login [data-variant="link"].seer-muted {
+  color: var(--login-muted);
+}
+.seer-login [data-variant="link"]:hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.seer-login button:focus-visible,
+.blog-action:focus-visible {
+  outline: 3px solid var(--ring, #4578c9);
+  outline-offset: 3px;
+}
+.seer-login [data-slot="button"]:disabled,
+.blog-action:disabled {
+  color: var(--disabled-foreground, #546460);
+  background: var(--disabled, #e8edeb);
+  cursor: default;
+}
+.seer-person,
+.seer-signed,
+.seer-blocked {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-weight: 500;
+}
+.seer-signed svg {
+  width: 20px;
+  height: 20px;
+  color: var(--success, #30674f);
+}
+.seer-blocked svg {
+  width: 22px;
+  height: 22px;
+  color: var(--login-primary);
+}
+.seer-person {
+  background: var(--surface, #f5f7f6);
+  border-radius: 14px;
+  padding: 12px;
+  gap: 12px;
+}
+.seer-person div {
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  line-height: 20px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.seer-person strong {
+  font-size: 16px;
+  line-height: 24px;
+}
+.seer-person svg {
+  color: var(--login-primary);
+}
+.seer-initial {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--info-soft, #eef5ff);
+  color: var(--info, #235fab);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font-weight: 500;
+}
+.seer-symbol {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--info-soft, #eef5ff);
+  color: var(--info, #235fab);
+}
+.seer-symbol svg {
+  width: 24px;
+  height: 24px;
+}
+@container (max-width: 205px) {
+  .seer-login [data-slot="button"] {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  .seer-login .seer-brand {
+    font-size: 13px;
+    --flower: 36px;
+  }
+  .seer-person {
+    flex-wrap: wrap;
+    padding: 8px;
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .seer-loading {
+    animation: seer-spin 1s linear infinite;
+  }
+  @keyframes seer-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

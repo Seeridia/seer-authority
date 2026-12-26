@@ -1,0 +1,240 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/google-sans-flex/wght.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+@import "./visuals.css";
+@import "./workspace.css";
+@import "./shell.css";
+@import "./auth.css";
+
+/* Base UI exposes data-orientation on tabs and separators. */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+@custom-variant dark (&:where(.dark, .dark *));
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-brand: var(--brand);
+  --color-brand-wash: var(--brand-wash);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-placeholder: var(--placeholder);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+  --color-scrim: var(--scrim);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-on-art: var(--on-art);
+  --color-art-glass: var(--art-glass);
+  --color-white: var(--white);
+  --color-dark-ink: var(--dark-ink);
+  --color-focus-soft: var(--focus-soft);
+  --color-underline: var(--underline);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-focus-halo: var(--focus-halo);
+  --color-surface-fade: var(--surface-fade);
+  --color-surface-clear: var(--surface-clear);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+  @keyframes caret-blink {
+    0%,
+    70%,
+    100% {
+      opacity: 1;
+    }
+    20%,
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font: 400 14px / 22px var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  ::selection {
+    color: var(--accent-foreground);
+    background: var(--brand-wash);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* biome-ignore lint/complexity/noImportantStyles: honor reduced motion over all component utilities */
+      transition-duration: 0s !important;
+      /* biome-ignore lint/complexity/noImportantStyles: honor reduced motion over all component utilities */
+      animation-duration: 0.01ms !important;
+      /* biome-ignore lint/complexity/noImportantStyles: honor reduced motion over all component utilities */
+      animation-iteration-count: 1 !important;
+      /* biome-ignore lint/complexity/noImportantStyles: honor reduced motion over all component utilities */
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.seer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--flower) * 0.108);
+  color: var(--brand-foreground);
+  white-space: nowrap;
+  font: 500 calc(var(--flower) * 0.30047) / 1 var(--font-brand);
+  vertical-align: middle;
+}
+.seer-brand[data-size="full"] {
+  --flower: 92.316px;
+}
+.seer-brand[data-size="header"] {
+  --flower: 61.544px;
+}
+.seer-brand[data-size="compact"] {
+  --flower: 53.21px;
+}
+.seer-brand[data-size="mark"] {
+  --flower: 42px;
+}
+.seer-brand::before,
+.github-mark {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: var(--flower);
+  height: var(--flower);
+  background: var(--brand);
+  mask: url("/visuals/flower.svg") center / contain no-repeat;
+}
+.github-mark {
+  --flower: 18px;
+  background: currentColor;
+  mask-image: url("/visuals/github.svg");
+}
+.seer-theme-button,
+.workspace-actions > [data-slot="button"] {
+  color: var(--muted-foreground);
+}
+.seer-theme-button svg,
+.workspace-actions > [data-slot="button"] svg {
+  width: 19px;
+  height: 19px;
+}
+.seer-theme-button .sun,
+.dark .seer-theme-button .moon {
+  display: none;
+}
+.dark .seer-theme-button .sun {
+  display: block;
+}
+[data-slot="dialog-content"],
+[data-slot="sheet-content"] {
+  box-shadow: var(--shadow-dialog);
+  background: var(--popover);
+}
+[data-slot="dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  background: var(--scrim);
+}
+[data-slot="dialog-content"] {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+[data-slot="input-otp-container"] {
+  width: 100%;
+}
+[data-slot="input-otp-group"] {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+}
+[data-slot="input-otp-slot"] {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  font: 500 22px / 1 var(--font-mono);
+}
+[data-slot="input-otp-slot"][data-active="true"] {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 4px var(--focus-halo);
+}
+@media (max-width: 600px) {
+  [data-slot="input-otp-group"] {
+    gap: 6px;
+  }
+  [data-slot="input-otp-slot"] {
+    height: 46px;
+  }
+  [data-slot="input"],
+  [data-slot="input-group-control"],
+  [data-slot="native-select"] {
+    font-size: 16px;
+  }
+}

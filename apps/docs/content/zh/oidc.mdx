@@ -1,0 +1,52 @@
+---
+title: 标准 OIDC 客户端
+description: 复用已有服务端认证库，按发现文档配置授权码流程。
+---
+
+适用于能安全保存客户端密钥的 Web 后端。纯静态前端应先增加站点后端，或使用[SDK 接入路径](/quickstarts)。使用独立测试应用和固定 HTTPS 回调，先由管理员[登记客户端](/manage)。
+
+## 校验发现地址
+
+将示例替换为管理员提供的完整 issuer。下方 Node.js 检查只读取公开元数据，成功只代表发现阶段通过。
+
+```bash
+SEER_ISSUER=https://id.example.com/api/auth node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+const issuer = process.env.SEER_ISSUER
+const url = issuer.replace(/\/$/, '') + '/.well-known/openid-configuration'
+const response = await fetch(url, { redirect: 'error' })
+assert.equal(response.status, 200)
+const doc = await response.json()
+assert.equal(doc.issuer, issuer)
+assert.ok(doc.response_types_supported.includes('code'))
+assert.ok(doc.code_challenge_methods_supported.includes('S256'))
+assert.ok(doc.token_endpoint_auth_methods_supported.includes('client_secret_basic'))
+for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
+  assert.equal(new URL(doc[key]).protocol, 'https:')
+}
+console.log('Discovery OK')
+JS
+```
+
+## 填写客户端配置
+
+| 设置 | 值 |
+| --- | --- |
+| Issuer | `https://id.example.com/api/auth`，保留路径 |
+| Redirect URI | `https://blog.example.com/auth/callback`，替换为认证库实际路由 |
+| 授权与响应 | `authorization_code`、`code` |
+| PKCE | `S256`，每次生成新 verifier |
+| Client authentication | `client_secret_basic`，仅在服务端换码 |
+| Scope | 先用 `openid`，按登记范围增加 `profile` 和 `email` |
+
+## 走完授权和回调
+
+让成熟的 OIDC 库为每次事务绑定 `state`、`nonce`、PKCE 和回调 URI。让库读取发现文档中的端点和公钥。禁用库默认添加但中心不接受的参数，例如未登记的 scope。
+
+回调只消费一次。验证 `state`，按发现元数据核对授权响应的 `iss`。使用相同的回调地址、`code_verifier` 和授权码换取令牌。让库校验签名、签发方、受众、有效期和 `nonce`。如果读取 UserInfo，校验 `sub` 一致。用 `(issuer, sub)` 查找本地用户，单独检查业务权限。
+
+## 确认兼容性
+
+依次测试同意、拒绝、重新登录、无邮箱账号和过期返回。记录库及版本与通过的场景。标准支持范围以当前实例的发现文档和实测为准，预览版未声明 OpenID 认证。
+
+协议依据见 [OIDC Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig)、[OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)、[RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html) 和 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html)。

@@ -1,0 +1,127 @@
+name: Publish tagged images
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: image-publish-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/verify.yml
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: write
+      contents: read
+    outputs:
+      web: ${{ steps.web.outputs.digest }}
+      jobs: ${{ steps.jobs.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify product version
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          echo "BUILD_ID=${GITHUB_SHA:0:24}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: web
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: ops/Dockerfile
+          target: release
+          platforms: linux/amd64
+          build-args: SEER_RELEASE_ID=${{ env.BUILD_ID }}
+          push: true
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/Seeridia/seer-authority-oss
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+          tags: ghcr.io/seeridia/seer-authority-oss:${{ github.ref_name }}
+      - id: jobs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: ops/Dockerfile
+          target: jobs
+          platforms: linux/amd64
+          build-args: SEER_RELEASE_ID=${{ env.BUILD_ID }}
+          push: true
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/Seeridia/seer-authority-oss
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+          tags: ghcr.io/seeridia/seer-authority-oss-jobs:${{ github.ref_name }}
+      - name: Export the published images for offline use
+        env:
+          WEB: ${{ steps.web.outputs.digest }}
+          JOBS: ${{ steps.jobs.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir bundle
+          cd bundle
+          export_image() {
+            local image="ghcr.io/seeridia/seer-authority-oss$1" digest=$2
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker pull --platform linux/amd64 "$image@$digest"
+            docker tag "$image@$digest" "$image:$GITHUB_REF_NAME"
+            test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image:$GITHUB_REF_NAME")" = "$GITHUB_SHA"
+          }
+          export_image "" "$WEB"
+          export_image "-jobs" "$JOBS"
+          web="ghcr.io/seeridia/seer-authority-oss:$GITHUB_REF_NAME"
+          jobs="ghcr.io/seeridia/seer-authority-oss-jobs:$GITHUB_REF_NAME"
+          docker save "$web" "$jobs" | gzip -1 > seer-authority-linux-amd64.tar.gz
+          printf 'SEER_IMAGE=%s\nSEER_JOBS_IMAGE=%s\n' "$web" "$jobs" > offline.env
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: release-bundle
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: release-bundle
+      - name: Test loading both images without registry credentials
+        run: |
+          set -euo pipefail
+          docker load --input seer-authority-linux-amd64.tar.gz
+          for suffix in "" "-jobs"; do
+            image="ghcr.io/seeridia/seer-authority-oss$suffix:$GITHUB_REF_NAME"
+            docker run --rm --network=none --entrypoint node "$image" -e 'if (process.getuid() === 0) process.exit(1); console.log(process.version)'
+          done
+      - name: Record immutable image references
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WEB: ${{ needs.build.outputs.web }}
+          JOBS: ${{ needs.build.outputs.jobs }}
+        run: |
+          set -euo pipefail
+          [[ "$WEB" =~ ^sha256:[0-9a-f]{64}$ && "$JOBS" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'SEER_IMAGE=ghcr.io/seeridia/seer-authority-oss@%s\nSEER_JOBS_IMAGE=ghcr.io/seeridia/seer-authority-oss-jobs@%s\n' "$WEB" "$JOBS" > images.env
+          sha256sum images.env offline.env seer-authority-linux-amd64.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "SEER Authority $GITHUB_REF_NAME" --notes "Public preview for linux/amd64. Download the archive and both env files, verify SHA256SUMS, then use docker load and offline.env. Registry digests are in images.env. See docs/self-host.md before deploying." images.env offline.env seer-authority-linux-amd64.tar.gz SHA256SUMS

@@ -1,0 +1,32 @@
+---
+title: Choose your stack
+description: Select a frontend, backend and session model for a focused integration guide.
+---
+
+<Quickstart />
+
+## Route requests through one origin
+
+For split deployments, send `/auth/` and the protected `/api/` to the site backend. Keep the remaining routes on your frontend. Add this location to an existing HTTPS Nginx site and adjust the listening port. Preserve paths, the browser Origin and each Set-Cookie field. Disable shared caching and avoid logging callback queries. This example uses the default HTTPS port.
+
+```nginx
+location ~ ^/(auth|api)/ {
+    proxy_pass http://127.0.0.1:4100;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_cache off;
+    access_log off;
+}
+```
+
+A full-stack server can own all routes. Configure a fixed external origin such as `https://blog.example.com`. Never derive callback URLs from arbitrary request headers.
+
+## Verify login and access
+
+1. Visit `/auth/session` before login. Expect `anonymous` and a JSON `401` from a protected API.
+2. Sign in as test account A. Confirm the return path or refreshed main window, `Cache-Control: private, no-store` and the absence of browser-visible client secrets.
+3. Create a private draft. Using a separate browser profile, request that draft as account B. Expect `403` or a resource-hiding `404`. Scope database queries by the mapped identity, ignoring any author ID supplied by the browser.
+4. Cancel a popup and deliver its late callback. Check that no new session appears. Block popups and try a redirect. Sign out of this site and check for `401` again.
+
+If authorization fails early, check [registration](/manage). If the page shows a login but access fails, [diagnose the error](/troubleshooting).

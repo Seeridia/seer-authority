@@ -1,0 +1,32 @@
+---
+title: 接入路径选择器
+description: 选择前端、后端与接入方式，获取对应的安装命令、代码和检查步骤。
+---
+
+<Quickstart />
+
+## 配置同源代理
+
+前后端分开运行时，把 `/auth/` 和受保护的 `/api/` 送到同一站点后端，其他路径由前端处理。例如在已有的 HTTPS Nginx 站点内加入下面的规则。按实际监听地址调整端口，保留完整路径、浏览器的 Origin 和每条 Set-Cookie。关闭公共缓存，避免记录完整回调查询串。以下示例使用默认 HTTPS 端口。
+
+```nginx
+location ~ ^/(auth|api)/ {
+    proxy_pass http://127.0.0.1:4100;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_cache off;
+    access_log off;
+}
+```
+
+全栈应用可直接由同一个服务器处理上述路由。对外站点固定为 `https://blog.example.com`，不要根据任意请求头推断回调地址。
+
+## 验收登录和权限
+
+1. 未登录时打开 `/auth/session`，应见 `anonymous`。访问受保护的接口，确认返回 `401` JSON。
+2. 用测试账号 A 登录，确认返回原页面或在原窗口刷新会话。检查响应的 `Cache-Control: private, no-store`，确认浏览器未收到客户端密钥。
+3. 新建仅 A 可读的草稿。换独立浏览器配置使用 B 访问同一资源，必须返回 `403` 或隐藏资源的 `404`。服务端应按已关联的身份限制查询，不能信任浏览器传来的作者 ID。
+4. 取消弹窗后再让旧回调到达，确认没有新会话。禁用弹窗再试整页登录。退出本站后重新访问受保护接口，应该恢复 `401`。
+
+如在回调前失败，先核对[应用登记](/manage)。若已有登录界面但仍被拒，按[错误码排查](/troubleshooting)检查会话、账号映射与准入。

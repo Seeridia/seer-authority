@@ -1,0 +1,197 @@
+name: seer-authority
+
+x-postgres: &postgres postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+x-origins: &origins
+  BETTER_AUTH_URL: ${BETTER_AUTH_URL:?run setup}
+  SEER_SERVICE_ORIGIN: ${SEER_SERVICE_ORIGIN:?run setup}
+x-mail: &mail
+  SEER_SMTP_HOST: ${SEER_SMTP_HOST:-}
+  SEER_SMTP_PORT: ${SEER_SMTP_PORT:-}
+x-isolated: &isolated
+  user: "${SEER_UID:?run setup}:${SEER_GID:?run setup}"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+x-job: &job
+  <<: *isolated
+  image: ${SEER_JOBS_IMAGE:-seer-authority-jobs:local}
+  pull_policy: never
+  networks: [storage]
+  environment: *origins
+  depends_on:
+    db:
+      condition: service_healthy
+x-pg-client: &pg-client
+  <<: *isolated
+  image: *postgres
+  networks: [storage]
+  entrypoint: ["/bin/sh", "-ec", 'PGPASSWORD=$$(cat /run/password); export PGPASSWORD; exec "$$@"', "pg-client"]
+  environment:
+    PGHOST: db
+    PGDATABASE: authority
+    PGCONNECT_TIMEOUT: "5"
+x-auth-secret: &auth-secret ./.state/web/BETTER_AUTH_SECRET:/run/secrets/BETTER_AUTH_SECRET:ro
+x-health: &health
+  interval: 15s
+  timeout: 10s
+  start_period: 30s
+  start_interval: 3s
+  retries: 5
+
+services:
+  db:
+    image: *postgres
+    entrypoint: ["/bin/sh", "/opt/seer/postgres.sh"]
+    environment:
+      POSTGRES_USER: seer_root
+      POSTGRES_DB: authority
+      POSTGRES_PASSWORD_FILE: /run/seed/db/password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    networks: [storage]
+    tmpfs:
+      - /run/seed:size=1m,mode=0755,noexec,nosuid,nodev
+      - /docker-entrypoint-initdb.d:size=1m,mode=0755,noexec,nosuid,nodev
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./.state/db:/run/source:ro
+      - ./postgres.sh:/opt/seer/postgres.sh:ro
+      - ./roles.sql:/opt/seer/roles.sql:ro
+    healthcheck:
+      # The temporary initdb server only listens on a Unix socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, seer_migrate, -d, authority]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *job
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile
+      target: jobs
+    command: [db:migrate]
+    volumes:
+      - ./.state/migrate:/run/secrets:ro
+
+  grants:
+    <<: *pg-client
+    command: [psql, -X, -q, -v, ON_ERROR_STOP=1, -U, seer_migrate, -f, /opt/seer/grants.sql]
+    volumes:
+      - ./.state/db/migrate:/run/password:ro
+      - ../ops/grants.sql:/opt/seer/grants.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  keys:
+    <<: *job
+    command: [ops:keys, ensure]
+    volumes:
+      - ./.state/keys/DATABASE_URL:/run/secrets/DATABASE_URL:ro
+      - *auth-secret
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+
+  web:
+    <<: *isolated
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile
+      target: release
+    image: ${SEER_IMAGE:-seer-authority:local}
+    pull_policy: never
+    networks: [default, storage]
+    environment:
+      <<: [*origins, *mail]
+      SEER_ALLOWED_CALLBACKS: ${SEER_ALLOWED_CALLBACKS:-}
+    volumes:
+      - ./.state/web:/run/secrets:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=128m,mode=1777
+    ports:
+      - "127.0.0.1:${SEER_PUBLIC_PORT:-8443}:8443"
+      - "127.0.0.1:${SEER_PRIVATE_PORT:-8444}:8444"
+      - "127.0.0.1:${SEER_SERVICE_PORT:-9443}:9443"
+      - "127.0.0.1:${SEER_OPS_PORT:-9444}:9444"
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *health
+      test: [CMD, node, /edge/health.mjs, web]
+    restart: unless-stopped
+
+  edge:
+    <<: *isolated
+    image: ${SEER_IMAGE:-seer-authority:local}
+    pull_policy: never
+    entrypoint: [node, /edge/edge.mjs]
+    environment: *origins
+    network_mode: service:web
+    depends_on:
+      web:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - ./.state/edge:/run/secrets:ro
+    healthcheck:
+      <<: *health
+      test: [CMD, node, /edge/health.mjs, edge]
+    restart: unless-stopped
+
+  job:
+    <<: *job
+    profiles: [tools]
+    environment:
+      <<: *origins
+      SEER_BOOTSTRAP_FILE: /bootstrap/first-admin
+    volumes:
+      - ./.state/operator/DATABASE_URL:/run/secrets/DATABASE_URL:ro
+      - *auth-secret
+      - ./.state/bootstrap:/bootstrap
+
+  mail:
+    <<: *job
+    profiles: [tools]
+    networks: [default, storage]
+    environment:
+      <<: [*origins, *mail]
+    command: [mail:verify]
+    volumes:
+      - ./.state/mail/DATABASE_URL:/run/secrets/DATABASE_URL:ro
+      - *auth-secret
+      - type: bind
+        source: ./.state/web/SEER_SMTP_USER
+        target: /run/secrets/SEER_SMTP_USER
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./.state/web/SEER_SMTP_PASSWORD
+        target: /run/secrets/SEER_SMTP_PASSWORD
+        read_only: true
+        bind: { create_host_path: false }
+
+  backup:
+    <<: *pg-client
+    profiles: [tools]
+    command: [pg_dump, -U, seer_backup, --format=custom, --no-acl, --no-owner]
+    volumes:
+      - ./.state/db/backup:/run/password:ro
+
+  restore:
+    <<: *pg-client
+    profiles: [tools]
+    command: [pg_restore, -U, seer_migrate, -d, authority, --single-transaction, --no-owner, --no-acl, --exit-on-error]
+    volumes:
+      - ./.state/db/migrate:/run/password:ro
+
+networks:
+  storage:
+    internal: true
+volumes:
+  pg: {}

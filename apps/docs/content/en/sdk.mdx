@@ -1,0 +1,91 @@
+---
+title: SDK and sessions
+description: Find package entry points, persistence options and local identity hooks.
+---
+
+Use **Node.js 24+, ESM and matching 0.1.0 packages**. [Choose an install command](/quickstarts). npm publication is pending. Install local archives or verified GitHub Release assets.
+
+## Package map
+
+| Package | Purpose |
+| --- | --- |
+| `@seeridia/authority` | Browser createAuth, mountSignIn, defineSignIn and `/style.css` |
+| `@seeridia/authority-react` | React components, AuthProvider and useSession |
+| `@seeridia/authority-vue` | Vue 3 components and SeerAuth plugin |
+| `@seeridia/authority-svelte` | Svelte 5 components and readable store |
+| `@seeridia/authority-server` | Fetch core, `/node`, `/express`, `/fastify` and `/hono` |
+| `@seeridia/authority-next` | App Router `/server` and `/client` |
+| `@seeridia/authority-nuxt` | Nuxt module, Nitro `/server` and Vue `/client` |
+| `@seeridia/authority-admission` | Server-only enhanced admission over mutual TLS |
+| `@seeridia/create-authority` | Preview CLI name. Check the release files and command help first |
+| `seer-authority` | Python 3.11+ source package, imported as `seer_authority` |
+
+## Setup and diagnostics
+
+Install the CLI next to a [packed SDK checkout](/releases). `init` previews by default. Review the changes before adding `--write` to create files. Replace any npm package names suggested by the preview with [matching archives](/quickstarts). Set the four server variables below before running diagnostics. `doctor --offline` checks configuration. Drop `--offline` to read public discovery metadata and check the anonymous session endpoint. Test an actual login separately.
+
+```bash
+npm install -D ../seer-sdk/dist/seeridia-create-authority-0.1.0.tgz
+npx create-authority init --framework express
+npx create-authority doctor --offline
+```
+
+## Browser and backend
+
+Browser `createAuth({ basePath: '/auth' })` exposes `getSession()`, `signIn()`, `signOut()`, `cancel()`, `subscribe()` and `dispose()`. Use the public profile for display. See [components](/components).
+
+Server `createAuth` reads `SEER_ISSUER`, `SEER_CLIENT_ID`, `SEER_CLIENT_SECRET` and `SEER_APP_URL` by default. If changing `basePath` from `/auth`, update the browser, proxy, route mount and callback together. Use `scopes` for registered fields. Configure a separate stable `publicIdSecret` if public IDs must survive client secret rotation.
+
+## Durable storage
+
+Provision an application PostgreSQL database. Inject `DATABASE_URL` securely. After installing `pg` and the server package, save this module as `setup-store.mjs` and run `node setup-store.mjs` once with a role that can create the required table.
+
+```js
+import { Pool } from 'pg'
+import { createPostgresStore } from '@seeridia/authority-server'
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+try {
+  const store = createPostgresStore(pool)
+  await store.setup()
+  await store.prune()
+} finally {
+  await pool.end()
+}
+```
+
+Reuse a pool at runtime and schedule expired row cleanup. Alternatively, `createRedisStore(client)` expects a client supporting `sendCommand`. All replicas must share the transaction store. Production rejects `createMemoryStore()`. Reserve it for local single-process tests.
+
+## Protect a Fetch endpoint
+
+Pass the original `/auth/*` Request to `auth.handle(request)` and preserve its response. Pages can use `getSession(request)`. Use `guard(request)` for protected APIs. Mount this function in an existing Fetch router.
+
+```js
+export async function me(request, auth) {
+  const session = await auth.guard(request)
+  if (session instanceof Response) return session
+  return Response.json({ user: session.user }, {
+    headers: { 'Cache-Control': 'private, no-store' }
+  })
+}
+```
+
+## Map existing users
+
+Create a unique key on `issuer` and `subject` and establish links in a trusted enrollment flow. Pass these hooks to the JS server's `createAuth`. Implement `identities.find(issuer, subject)` in the application to return a mapping with an `active` flag.
+
+```js
+export function policy(identities) {
+  return {
+    async resolveUser({ issuer, subject, user }) {
+      const account = await identities.find(issuer, subject)
+      return account?.active ? user : null
+    },
+    async authorize({ issuer, subject }) {
+      return (await identities.find(issuer, subject))?.active === true
+    }
+  }
+}
+```
+
+`resolveUser` may return a public user, `null` or `{ status: 'review', reference }`. `authorize` runs at sign-in and subsequent reads. Enforce resource permissions in each API. If the host owns sessions, implement `createSession`, `readSession` and `destroySession` together. Revoke a prepared session via `discard` on cancellation or failure. Maintain one session issuer per site.

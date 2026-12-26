@@ -1,0 +1,52 @@
+---
+title: Standard OIDC
+description: Connect an existing server-side library using discovery and the authorization code flow.
+---
+
+Use a confidential web client that can keep credentials on a server. A static frontend needs a backend. See [SDK guides](/quickstarts) for options. [Register a test client](/manage) with one fixed HTTPS callback before continuing.
+
+## Validate discovery
+
+Replace the synthetic issuer with the exact value from the administrator. This Node.js check reads public metadata and proves discovery only.
+
+```bash
+SEER_ISSUER=https://id.example.com/api/auth node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+const issuer = process.env.SEER_ISSUER
+const url = issuer.replace(/\/$/, '') + '/.well-known/openid-configuration'
+const response = await fetch(url, { redirect: 'error' })
+assert.equal(response.status, 200)
+const doc = await response.json()
+assert.equal(doc.issuer, issuer)
+assert.ok(doc.response_types_supported.includes('code'))
+assert.ok(doc.code_challenge_methods_supported.includes('S256'))
+assert.ok(doc.token_endpoint_auth_methods_supported.includes('client_secret_basic'))
+for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
+  assert.equal(new URL(doc[key]).protocol, 'https:')
+}
+console.log('Discovery OK')
+JS
+```
+
+## Configure the client
+
+| Setting | Value |
+| --- | --- |
+| Issuer | `https://id.example.com/api/auth` including the path |
+| Redirect URI | `https://blog.example.com/auth/callback` or the route your library provides |
+| Grant and response | `authorization_code` and `code` |
+| PKCE | `S256` with a fresh verifier per transaction |
+| Client authentication | `client_secret_basic` on the server |
+| Scope | Begin with `openid` and add registered `profile` and `email` as needed |
+
+## Complete the callback
+
+Have your OIDC library bind `state`, `nonce`, PKCE and the callback URI to each transaction. Use discovery for endpoints and keys. Review extra parameters that your library sends by default, including unregistered scopes.
+
+Consume the callback once. Validate `state` and check response `iss` according to discovery. Exchange the code with the same redirect URI and the original `code_verifier`. Have the library verify the signature, issuer, audience, expiry and `nonce`. Match UserInfo `sub` to the verified identity. Map the local account by `(issuer, sub)` and check application privileges separately.
+
+## Check interoperability
+
+Exercise consent, denial, reauthentication, a user without email and an expired callback. Record library versions and scenarios passed. Consult the deployed metadata for capabilities. This preview makes no OpenID certification claim.
+
+See [OIDC Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig), [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation), [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).

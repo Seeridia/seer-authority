@@ -1,0 +1,91 @@
+---
+title: SDK 与服务端会话
+description: 查找包入口、存储配置和已有用户表的接入方式。
+---
+
+JavaScript 预览版使用 **Node.js 24+、ESM 和 0.1.0 同版包**。[按技术栈选择安装命令](/quickstarts)。包名用于导入，npm 发布待完成，请使用本地候选包，或在确认 GitHub Releases 附件后安装。
+
+## 包与入口
+
+| 包 | 用途 |
+| --- | --- |
+| `@seeridia/authority` | 浏览器 createAuth、mountSignIn、defineSignIn 和 `/style.css` |
+| `@seeridia/authority-react` | React 组件、AuthProvider、useSession |
+| `@seeridia/authority-vue` | Vue 3 组件与 SeerAuth 插件 |
+| `@seeridia/authority-svelte` | Svelte 5 组件与可读 store |
+| `@seeridia/authority-server` | Fetch API 核心、`/node`、`/express`、`/fastify`、`/hono` |
+| `@seeridia/authority-next` | App Router 的 `/server` 和 `/client` |
+| `@seeridia/authority-nuxt` | Nuxt 模块、Nitro `/server` 和 Vue `/client` |
+| `@seeridia/authority-admission` | 仅限服务端，使用双向 TLS 做增强准入 |
+| `@seeridia/create-authority` | 命令行工具的预览包名，先核对发行文件和帮助信息 |
+| `seer-authority` | Python 3.11+ 源码包，导入 `seer_authority` |
+
+## 本地诊断与初始化
+
+在已完成[本地打包](/releases)的 SDK 相邻项目中安装 CLI。`init` 默认只预览，检查后可追加 `--write` 写入新文件。预览输出中的 npm 安装提示须按[接入教程](/quickstarts)替换成同版归档。先在服务端注入下文四个环境变量。`doctor --offline` 只检查配置，去掉 `--offline` 会查询公开发现信息和站点匿名会话，仍需单独测试完整登录。
+
+```bash
+npm install -D ../seer-sdk/dist/seeridia-create-authority-0.1.0.tgz
+npx create-authority init --framework express
+npx create-authority doctor --offline
+```
+
+## 浏览器与后端
+
+浏览器 `createAuth({ basePath: '/auth' })` 支持 `getSession()`、`signIn()`、`signOut()`、`cancel()`、`subscribe()` 与 `dispose()`。只读取用于展示的公开用户资料。见[组件示例](/components)。
+
+服务端 `createAuth` 从 `SEER_ISSUER`、`SEER_CLIENT_ID`、`SEER_CLIENT_SECRET`、`SEER_APP_URL` 读取默认值。`basePath` 默认 `/auth`，修改时必须同时更新浏览器、代理、挂载点和回调。可用 `scopes` 增加已登记字段。若需在轮换客户端密钥后保持公开 ID，单独安全保管稳定的 `publicIdSecret`。
+
+## 持久存储
+
+为站点单独准备 PostgreSQL 数据库并安全注入 `DATABASE_URL`。安装 `pg` 和 server 包后，将下列模块保存为 `setup-store.mjs`，在部署阶段用有建表权限的角色运行一次 `node setup-store.mjs`。
+
+```js
+import { Pool } from 'pg'
+import { createPostgresStore } from '@seeridia/authority-server'
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+try {
+  const store = createPostgresStore(pool)
+  await store.setup()
+  await store.prune()
+} finally {
+  await pool.end()
+}
+```
+
+运行时复用连接池，定期清理过期记录。也可用 `createRedisStore(client)`，要求客户端支持 `sendCommand`。所有副本共享同一事务存储。`createMemoryStore()` 只适合单进程本地测试，生产配置拒绝内存存储。
+
+## 保护 Fetch 接口
+
+将 `/auth/*` 的原始 Request 交给 `auth.handle(request)`，保留完整响应。页面读取用 `getSession(request)`，受保护 API 用 `guard(request)`。下面的函数可直接接入已有 Fetch 路由。
+
+```js
+export async function me(request, auth) {
+  const session = await auth.guard(request)
+  if (session instanceof Response) return session
+  return Response.json({ user: session.user }, {
+    headers: { 'Cache-Control': 'private, no-store' }
+  })
+}
+```
+
+## 关联已有用户
+
+以 `issuer` 与 `subject` 的组合建立唯一索引，先用可信流程绑定。把以下钩子传给 JS 服务端的 `createAuth`。示例需要站点提供 `identities.find(issuer, subject)` 并返回含 `active` 的绑定记录。
+
+```js
+export function policy(identities) {
+  return {
+    async resolveUser({ issuer, subject, user }) {
+      const account = await identities.find(issuer, subject)
+      return account?.active ? user : null
+    },
+    async authorize({ issuer, subject }) {
+      return (await identities.find(issuer, subject))?.active === true
+    }
+  }
+}
+```
+
+`resolveUser` 可返回公开用户、`null` 或待审核的 `{ status: 'review', reference }`。`authorize` 在登录及后续读取时检查。资源级权限仍由业务接口判断。保留宿主会话时，成套实现 `createSession`、`readSession`、`destroySession`，准备失败或发生取消时通过 `discard` 撤销新会话。一次接入只保留一个站点会话签发方。

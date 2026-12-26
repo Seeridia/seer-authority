@@ -1,0 +1,59 @@
+---
+title: 协议与错误码
+description: 对照站内 HTTP v1、弹窗时序和增强准入边界。
+---
+
+下列接口部署在业务站点的 **同一源**，默认前缀 `/auth`。每个 POST 都要求浏览器发送与站点精确匹配的 `Origin`。字段使用 `application/x-www-form-urlencoded`。响应禁止共享缓存。OIDC 端点由[身份中心的发现文档](/oidc)提供。
+
+## 站内 HTTP v1
+
+| 请求 | 输入和结果 |
+| --- | --- |
+| GET `/auth/session` | `200`，返回 anonymous 或 authenticated |
+| POST `/auth/login` | 可选站内路径 `returnTo`、`method`（github 或 passkey）和 `attempt`，`303` 跳转授权 |
+| GET `/auth/callback` | 校验事务并换码，成功后整页返回站内路径，或唤醒弹窗发起页 |
+| POST `/auth/complete` | 表单携带 `attempt`，轮询和领取结果 |
+| POST `/auth/cancel` | 表单携带 `attempt`，成功 `204`，宿主会话并发例外见下文 |
+| POST `/auth/logout` | 清除应用会话，成功 `204` |
+
+最小整页登录表单不依赖前端框架。省略 `attempt` 即走整页登录。
+
+```html
+<form method="post" action="/auth/login">
+  <input type="hidden" name="returnTo" value="/articles">
+  <button type="submit">登录</button>
+</form>
+```
+
+## 会话数据
+
+`GET /auth/session` 未登录时响应 `{"status":"anonymous"}`。登录态示例如下，`username`、`email` 和 `avatarUrl` 均可缺失。
+
+```json
+{
+  "status": "authenticated",
+  "user": { "id": "user_demo_01", "displayName": "River" }
+}
+```
+
+后端会话包含 `issuer`、`subject`、`user` 和 Unix 毫秒时间戳 `expiresAt`。浏览器只需要公开的 `user`，不应收到内部主体、令牌或会话凭据明文。
+
+## 弹窗交接
+
+1. 发起页为本次登录生成 32 位小写十六进制 `attempt`。弹窗回调向 `seer.auth.` 加 attempt 组成的 BroadcastChannel 仅发送 `{"type":"ready"}`。
+2. 原窗口通过 POST complete 领取。没有频道消息时仍可轮询。`202 pending` 表示继续等待，`200 authenticated` 设置会话 Cookie，随后重读 session。
+3. `403 review` 带 `reference`，仅表示登记待审核，不能发放会话。取消、过期、重复领取或迟到回调不能复活事务。消息本身不能证明登录。
+
+## 宿主会话与取消
+
+JS 服务端在开始新登录时撤销旧站点会话。若宿主自行管理会话，完整保存 `StoredSession`，包括弹窗绑定的 `loginAttempt`。这些字段只保留在服务端。
+
+当 `/auth/complete` 和 `/auth/cancel` 并发时，新会话可能已提交，但取消请求还没有携带新 Cookie。遇到 `409 already_committed`，等待领取请求结束，重读 `/auth/session`。自建协议客户端可用相同的 `attempt` 和当前 Cookie 重试取消，再读会话确认结果。浏览器 SDK 显示 `unconfirmed` 时先调用 `getSession()`，不要直接提示已取消。
+
+## 拒绝与不可用
+
+业务守卫返回 `{ "error": "code" }`。`401 unauthorized` 表示缺少有效会话，`403 access_denied` 表示被策略拒绝，`503 verification_unavailable` 表示无法完成验证。登录流程还可能返回 `invalid_request`、`attempt_expired` 或 `cancelled`。按[故障排查](/troubleshooting)重新建立事务。
+
+## 增强准入
+
+普通 OIDC 登录和持续准入检查有不同部署要求。JS 服务端可用 `@seeridia/authority-admission` 的 `createAdmission` 实现 `exchange`、`check`、`release`。在中心登记服务身份并配置独立服务入口、客户端证书、私钥与 CA。将适配器传给 `createAuth({ store, admission })`，只在受控网络发起请求。依据中心仓库 `docs/contracts/access.openapi.yaml` 对接，禁止让浏览器直连内部接口。拒绝或检查失败时停止授予访问。只安装 SDK 不会自动启用实时撤权。按[接入教程](/quickstarts)勾选增强准入，撤销测试账号权限后重试受保护接口。若消费通知，用 `drainNotices(invalidate)` 做幂等的本地失效，持久化成功后再确认，保留在线检查。

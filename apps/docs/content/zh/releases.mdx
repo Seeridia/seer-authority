@@ -1,0 +1,45 @@
+---
+title: 版本与升级
+description: 核对预览版交付状态、兼容范围、迁移和回退步骤。
+---
+
+## v0.1.0 公开预览
+
+| 项目 | 版本 | 可用性边界 |
+| --- | --- | --- |
+| SEER Authority | 0.1.0 | [中心 Releases](https://github.com/Seeridia/seer-authority-oss/releases) 为目标渠道，按实际标签和附件核验 |
+| JavaScript SDK | 0.1.0 | [SDK Releases](https://github.com/Seeridia/seer-sdk/releases) 的候选 tgz，npm 发布待完成 |
+| Python SDK | 0.1.0 | 按源码安装，PyPI 发布未确认 |
+| 站内协议 | HTTP v1 | 中心与 SDK 同版本预览，跨版本兼容性尚未验证 |
+
+两个仓库使用 Apache-2.0。文档中的源码入口、版本目标和预期附件名不代表已发布。未验证公开容器镜像、稳定版支持期限或全部前后端组合。打开[互操作矩阵](/quickstarts)查看单个组合。仅有类型或示例无法证明端到端通过。
+
+## 使用源码候选包
+
+在单独的 SDK 源码目录，检查版本和工作区，使用 Node.js 24 运行下列命令。核对 `dist/SHA256SUMS` 和实际文件名，再用本地 tgz 路径替换教程里的 Release URL。无需把 SDK 仓库链接到应用。
+
+```bash
+git clone https://github.com/Seeridia/seer-sdk.git
+cd seer-sdk
+npm ci --ignore-scripts
+npm run pack
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+上述校验命令使用 `shasum`。若使用 GNU 工具，可在 `dist` 内运行 `sha256sum -c SHA256SUMS`。同目录清单可用于检查本地文件完整性。下载发行物时另行核对受信发布记录。中心演示还要求三个归档与中心源码中的 `tests/support/sdk.sha256` 严格匹配。
+
+## 升级前
+
+记录中心、各 SDK、协议、镜像或源代码版本及制品摘要。备份 PostgreSQL、部署配置、证书和密钥，隔离保管。将备份恢复到隔离实例，检查可读性、签名能力和授权。核对迁移是否可逆并确定停写窗口。未验证从其他数据库结构直接升级。
+
+## 迁移和回退
+
+1. 在预演环境固定目标版本，保留原 issuer、回调和应用身份。按版本说明运行一次迁移，再启动服务。
+2. 检查 ready、发现、同意、拒绝、退出和两个用户的资源隔离。客户端依赖按同一版本一起更新。先小范围验证，再切换其余流量。
+3. 若失败，停止新写入。仅在确认新结构兼容旧程序时回退程序。否则从已验证备份成套恢复数据库、配置与密钥，再做完整检查。明确恢复点之后的数据处理方案。
+
+更换 issuer 会改变身份索引。先建立经过审核的 `(issuer, subject)` 映射，核对资源归属并保留冲突处理记录。禁止仅凭邮箱自动迁移。
+
+## 安全反馈
+
+报告前查阅相应仓库的安全策略和私密报告入口。没有可用私密入口时先向维护者询问安全渠道。公开议题仅保留脱敏症状。

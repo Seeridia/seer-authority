@@ -1,0 +1,333 @@
+"use client";
+
+import { CircleHelp, Fingerprint } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { AuthField } from "./auth-fields";
+import { CredentialProof, Issue, postIdentity, problem } from "./identity-ui";
+import { credentialPrompt } from "./login-methods";
+import { Detail, GithubMark, Task, TaskActions, Tile } from "./portal/common";
+import type { Profile } from "./portal/sections";
+import { Button } from "./ui/button";
+import { Field, FieldLabel } from "./ui/field";
+import { Input } from "./ui/input";
+import { Spinner } from "./ui/spinner";
+
+export type PublicKeyInfo = { id: string; name: string; created?: string };
+type Props = {
+  provider: "github" | "passkey" | "email" | "password";
+  profile: Profile;
+  keys: PublicKeyInfo[];
+  addKey: boolean;
+  back: () => void;
+};
+
+function VerifyGithub({ available, close }: { available: boolean; close: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  async function verify() {
+    if (busy) return;
+    setBusy(true);
+    const result = await postIdentity("github/start", {});
+    if (result.ok && result.data.location) window.location.assign(result.data.location);
+    else {
+      setIssue(problem(result.status));
+      setBusy(false);
+    }
+  }
+  return (
+    <Task
+      title="重新确认身份"
+      close={close}
+      busy={busy}
+      description={
+        available
+          ? "请使用已关联的 GitHub 账户重新登录，再于 5 分钟内返回安全设置完成操作。"
+          : "GitHub 登录暂时不可用，请稍后重试或联系管理员。"
+      }
+    >
+      <Issue message={issue} />
+      {available && (
+        <Button onClick={verify} disabled={busy}>
+          {busy ? <Spinner /> : <GithubMark />}使用 GitHub 重新登录
+        </Button>
+      )}
+    </Task>
+  );
+}
+
+function KeyFields() {
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Tile>
+          <Fingerprint />
+        </Tile>
+        <Detail title="在当前设备上创建" detail="请使用你信任的个人设备。" />
+      </div>
+      <Field>
+        <FieldLabel htmlFor="key-name">密钥名称</FieldLabel>
+        <Input
+          id="key-name"
+          name="name"
+          required
+          maxLength={40}
+          autoComplete="off"
+          defaultValue="通行密钥"
+          placeholder="例如，个人电脑"
+        />
+      </Field>
+      <details className="ac-key-help">
+        <summary className="ac-link">
+          <CircleHelp aria-hidden="true" />
+          设备无法使用通行密钥
+        </summary>
+        <p>请使用支持通行密钥的浏览器，先在设备上设置屏幕锁。也可以在另一台受信任的设备上添加。</p>
+      </details>
+    </>
+  );
+}
+
+export function Credentials({ provider, profile, keys, addKey, back }: Props) {
+  const [selection, select] = useState<PublicKeyInfo>();
+  const [manage, setManage] = useState(provider === "passkey" && !!keys.length && !addKey);
+  const [issue, setIssue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [check, setCheck] = useState(false);
+  const [unknown, setUnknown] = useState(false);
+  const passwordless = !profile.password;
+  const remove = (provider === "github" && profile.github) || !!selection;
+  const title = {
+    email: profile.email ? "更换邮箱" : "添加联系邮箱",
+    password: passwordless ? "设置登录密码" : "修改密码",
+    github: profile.github ? "解除 GitHub 关联" : "绑定 GitHub",
+    passkey: selection ? "移除通行密钥" : "添加通行密钥",
+  }[provider];
+  const description = {
+    email: profile.changing
+      ? "重新申请后，先前的确认链接将失效。请检查填写的地址。"
+      : profile.email
+        ? "申请后将退出其他设备并暂停新的应用授权。新邮箱确认前，原邮箱依然有效。"
+        : "用于接收安全提醒。请使用你能收取确认邮件的地址。",
+    password: passwordless
+      ? `设置后请重新登录。你可以使用 ${profile.username ?? "用户名"} 和密码，也可以继续使用 GitHub。`
+      : "修改密码后，所有设备都需要重新登录。",
+    github: profile.github
+      ? "解除后不能再通过 GitHub 登录，仍可使用密码登录。"
+      : "授权完成后，可以使用这个 GitHub 账户登录。",
+    passkey: selection
+      ? `移除后，将无法使用“${selection.name}”登录。`
+      : "按设备提示使用面容、指纹或锁屏密码。SEER 不会读取这些信息。",
+  }[provider];
+  const label = {
+    email: "发送确认邮件",
+    password: passwordless ? "保存密码" : "保存新密码",
+    github: profile.github ? "解除绑定" : "前往 GitHub 授权",
+    passkey: selection ? "确认移除" : "在设备上继续",
+  }[provider];
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || check || unknown) return;
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    if (provider === "password") {
+      if (data.newPassword !== data.confirmation) {
+        setIssue("两次输入的密码不一致，请检查后重试。");
+        form.querySelector<HTMLInputElement>("#confirm-password")?.focus();
+        return;
+      }
+      if (data.newPassword === data.password) {
+        setIssue("请使用与当前密码不同的新密码。");
+        return;
+      }
+      delete data.confirmation;
+    }
+    if (provider === "passkey" && !selection && !String(data.name).trim()) {
+      setIssue("请输入密钥名称。");
+      return;
+    }
+    setBusy(true);
+    setIssue("");
+    try {
+      if (provider === "passkey" && !selection) {
+        const message = await credentialPrompt("register", data);
+        if (message) setIssue(message);
+        return;
+      }
+      const action = {
+        github: profile.github ? "github/unlink" : "github/start",
+        passkey: "passkey/remove",
+        password: "change-password",
+        email: "change-email",
+      }[provider];
+      const result = await postIdentity(action, {
+        ...data,
+        ...(action === "github/start" && { link: true }),
+        ...(selection && { id: selection.id }),
+      });
+      if (!result.ok) {
+        if (passwordless && result.status === 403) setCheck(true);
+        else {
+          setIssue(problem(result.status));
+          setUnknown(!result.status || result.status >= 500);
+        }
+      } else if (provider === "email") setSent(true);
+      else if (provider === "password") window.location.replace("/sign-in");
+      else if (remove) window.location.replace("/account/security");
+      else if (result.data.location) window.location.assign(result.data.location);
+      else setIssue(problem(0));
+    } catch {
+      setIssue(problem(0));
+      setUnknown(true);
+    } finally {
+      for (const input of form.querySelectorAll<HTMLInputElement>("input")) {
+        if (input.name !== "email" && input.name !== "name") input.value = "";
+      }
+      setBusy(false);
+    }
+  }
+
+  if (sent)
+    return (
+      <Task
+        title="请查看新邮箱"
+        description="如果地址可用，确认链接将在 15 分钟内有效。等待确认期间，应用授权会暂停。确认后请重新登录。"
+        close={() => location.replace("/account/security")}
+      >
+        <Button onClick={() => location.replace("/account/security")}>返回登录与安全</Button>
+      </Task>
+    );
+  if (manage)
+    return (
+      <Task
+        title="通行密钥"
+        description="查看已添加的通行密钥，或在另一台设备上添加备用密钥。"
+        close={back}
+      >
+        <ul className="ac-keys">
+          {keys.map((key) => (
+            <li key={key.id}>
+              <Tile>
+                <Fingerprint />
+              </Tile>
+              <Detail title={<bdi>{key.name}</bdi>} detail={key.created} />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  select(key);
+                  setManage(false);
+                }}
+              >
+                移除
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {keys.length < 10 ? (
+          <Button onClick={() => setManage(false)}>添加通行密钥</Button>
+        ) : (
+          <p>已有 10 枚通行密钥，移除一枚后才可继续添加。</p>
+        )}
+      </Task>
+    );
+  if (selection && (!profile.password || !profile.confirmed))
+    return (
+      <Task
+        title="请先补全登录方式"
+        description="移除密钥前，请确认邮箱并设置密码，避免失去账户访问权限。"
+        close={back}
+      >
+        <Button
+          nativeButton={false}
+          render={
+            <a href={profile.confirmed ? "/account/security?edit=password" : "/account/profile"} />
+          }
+        >
+          {profile.confirmed ? "设置密码" : "查看联系邮箱"}
+        </Button>
+      </Task>
+    );
+  if (provider === "passkey" && !selection && keys.length >= 10)
+    return (
+      <Task title="通行密钥已达上限" close={back} description="一位用户最多可添加 10 枚通行密钥。">
+        <Button onClick={() => setManage(true)}>管理通行密钥</Button>
+      </Task>
+    );
+  if (passwordless && (!profile.recentGithub || check)) {
+    return <VerifyGithub available={profile.githubAvailable && profile.github} close={back} />;
+  }
+  return (
+    <Task title={title} description={description} close={back} busy={busy}>
+      <form method="post" onSubmit={submit}>
+        {provider === "email" && (
+          <AuthField
+            id="next-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={254}
+            label={profile.email ? "新邮箱地址" : "邮箱地址"}
+            hint="确认后才会成为你的联系邮箱。"
+            placeholder="输入邮箱地址"
+          />
+        )}
+        {provider === "passkey" && !selection && <KeyFields />}
+        <div className={passwordless && !profile.mfa ? "sr-only" : "contents"}>
+          <CredentialProof
+            mfa={profile.mfa}
+            passwordless={passwordless}
+            recentGithub={profile.recentGithub}
+          />
+        </div>
+        {provider === "password" && (
+          <>
+            <AuthField
+              id="new-password"
+              name="newPassword"
+              type="password"
+              label="新密码"
+              required
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={128}
+              placeholder="输入 12–128 位密码"
+              hint="请使用没有在其他地方用过的长密码。"
+            />
+            <AuthField
+              id="confirm-password"
+              name="confirmation"
+              type="password"
+              label="确认新密码"
+              required
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={128}
+              placeholder="再次输入新密码"
+            />
+          </>
+        )}
+        {(provider === "passkey" || provider === "github") && <p>更改后，其他设备需要重新登录。</p>}
+        <Issue message={issue} />
+        {passwordless && provider === "passkey" && issue && (
+          <Button type="button" variant="link" onClick={() => setCheck(true)}>
+            重新验证 GitHub 身份
+          </Button>
+        )}
+        {unknown ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => location.replace("/account/security")}
+          >
+            刷新安全设置
+          </Button>
+        ) : (
+          <TaskActions cancel={back} busy={busy} label={label} destructive={remove} />
+        )}
+      </form>
+    </Task>
+  );
+}

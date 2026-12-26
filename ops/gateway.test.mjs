@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { classify, edgeSettings, matchingRelease, proxyClient, upstream } from "./gateway.mjs";
+
+test("release confirmation requires the same build on both sides of the gateway", () => {
+  const id = "af67".repeat(6);
+  assert.equal(matchingRelease(id, id), true);
+  for (const other of [undefined, "", [id], id + ", " + id, "b".repeat(24)]) {
+    assert.equal(matchingRelease(id, other), false);
+    assert.equal(matchingRelease(other, id), false);
+  }
+  for (const invalid of [undefined, "", "latest", "g".repeat(24), "a".repeat(40)])
+    assert.equal(matchingRelease(invalid, invalid), false);
+  assert.equal(upstream("public", "id.example.test", "192.0.2.1", { "x-seer-release": id }, undefined, "page")["x-seer-release"], undefined);
+});
+
+test("confirmation preference is scoped to the private management endpoint", () => {
+  const confirmation = "recent." + "a".repeat(43);
+  const forward = (edge, route, value = confirmation) =>
+    upstream(edge, "id.example", "203.0.113.8", { "x-seer-confirm": value }, "proof", route)["x-seer-confirm"];
+  assert.equal(forward("private", "admin"), confirmation);
+  assert.equal(forward("private", "admin", "recent"), undefined);
+  assert.equal(forward("private", "admin", confirmation + ", " + confirmation), undefined);
+  assert.equal(forward("private", "admin", "other"), undefined);
+  assert.equal(forward("private", "account"), undefined);
+  assert.equal(forward("public", "admin"), undefined);
+  assert.equal(forward("service", "service"), undefined);
+});
+
+test("only the isolated test origins can opt into direct browser TLS", () => {
+  const lab = {
+    BETTER_AUTH_URL: "https://authority.test:8443",
+    SEER_SERVICE_ORIGIN: "https://access.authority.test:9443",
+    SEER_EDGE_PROXY: "lab-direct",
+  };
+  assert.equal(edgeSettings(lab).proxy, false);
+  assert.throws(() => edgeSettings({ ...lab, SEER_EDGE_PROXY: undefined }));
+  assert.throws(() => edgeSettings({ ...lab, BETTER_AUTH_URL: "https://id.example" }));
+  assert.throws(() => edgeSettings({ ...lab, SEER_SERVICE_ORIGIN: "https://access.example" }));
+  const live = {
+    BETTER_AUTH_URL: "https://id.example",
+    SEER_SERVICE_ORIGIN: "https://access.example:9443",
+    SEER_EDGE_PROXY: "traefik-mtls",
+    SEER_ACCESS_BIND: "172.19.0.2",
+  };
+  assert.deepEqual(edgeSettings(live), { proxy: true, bind: "172.19.0.2" });
+  for (const mode of ["lab-direct", "off", "", undefined])
+    assert.throws(() => edgeSettings({ ...live, SEER_EDGE_PROXY: mode }));
+  for (const bind of [undefined, "", "0.0.0.0", "::", "not-an-address"])
+    assert.throws(() => edgeSettings({ ...live, SEER_ACCESS_BIND: bind }));
+});
+
+test("mTLS proxy uses the first untrusted peer from the right", () => {
+  const peer = proxyClient(["192.0.2.0/24", "2001:db8:10::/48"]);
+  assert.equal(peer("198.51.100.9, 203.0.113.4"), "203.0.113.4");
+  assert.equal(peer("198.51.100.9, 203.0.113.4, 192.0.2.12"), "203.0.113.4");
+  assert.equal(peer("2001:db8::4, 2001:db8:10::2, 192.0.2.13"), "2001:db8::4");
+  assert.equal(peer("192.0.2.12"), "192.0.2.12");
+  for (const invalid of [undefined, "", "a, b", "unknown, 192.0.2.1", "fe80::1%en0", "1".repeat(2049)]) {
+    assert.equal(peer(invalid), undefined);
+  }
+  for (const entries of [["0.0.0.0/0"], ["::/0"], ["192.0.2.1/90"], ["unknown"], {}]) {
+    assert.throws(() => proxyClient(entries));
+  }
+});
+
+test("browser input cannot provide the internal proofs or override the client", () => {
+  const input = {
+    "x-seer-client-ip": "192.0.2.10",
+    "x-seer-service-ingress": "outside",
+    "x-seer-private-ingress": "outside",
+    "x-forwarded-for": "192.0.2.11",
+    "x-real-ip": "192.0.2.12",
+  };
+  const result = upstream("public", "id.example", "203.0.113.1", input, undefined, "page");
+  assert.equal(result["x-seer-client-ip"], "203.0.113.1");
+  assert.equal(result["x-forwarded-for"], "203.0.113.1");
+  assert.equal(result["x-seer-service-ingress"], undefined);
+  assert.equal(result["x-seer-private-ingress"], undefined);
+  assert.equal(result["x-real-ip"], undefined);
+});
+
+test("center routes and theme assets work on both browser entry points", () => {
+  for (const edge of ["public", "private"]) {
+    for (const path of ["/account/overview", "/account/activity", "/account/security?edit=password"])
+      assert.equal(classify(edge, "GET", path), "page");
+    assert.equal(classify(edge, "GET", "/api/v1/me/activity?method=github"), "account");
+    for (const action of ["github/pending", "github/signup", "github/associate", "github/cancel", "cancel-change"]) {
+      const path = `/api/v1/identity/${action}`;
+      assert.equal(classify(edge, "POST", path), "identity");
+      assert.equal(classify(edge, "GET", path), undefined);
+      assert.equal(classify("service", "POST", path), undefined);
+    }
+    for (const name of [...Array.from("abcdefgh", (id) => `${id}.png`), "flower.svg", "github.svg"])
+      assert.equal(classify(edge, "GET", `/visuals/${name}`), "image");
+    for (const path of ["/visuals/i.png", "/visuals/other.svg", "/account/settings-old"])
+      assert.equal(classify(edge, "GET", path), undefined);
+  }
+  assert.equal(classify("public", "GET", "/admin"), undefined);
+  assert.equal(classify("public", "GET", "/api/v1/admin/overview"), undefined);
+});

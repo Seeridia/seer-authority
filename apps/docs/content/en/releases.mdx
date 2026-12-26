@@ -1,0 +1,45 @@
+---
+title: Releases and upgrades
+description: Check preview artifacts, compatibility, migrations and rollback.
+---
+
+## v0.1.0 public preview
+
+| Project | Version | Distribution boundary |
+| --- | --- | --- |
+| SEER Authority | 0.1.0 | [Authority Releases](https://github.com/Seeridia/seer-authority-oss/releases) is the target channel. Verify actual tags and assets |
+| JavaScript SDK | 0.1.0 | Candidate archives on [SDK Releases](https://github.com/Seeridia/seer-sdk/releases). npm publication pending |
+| Python SDK | 0.1.0 | Source install. PyPI publication unconfirmed |
+| Site protocol | HTTP v1 | Matching preview versions. Cross-version compatibility unverified |
+
+Both repositories use Apache-2.0. Source paths, target versions and expected filenames do not establish publication. No public image, stable support window or exhaustive stack coverage has been verified. Check individual entries in the [interoperability matrix](/quickstarts). Type checks and examples alone cannot establish end-to-end compatibility.
+
+## Pack candidates from source
+
+In a separate SDK checkout, inspect the revision and workspaces, then run the following with Node.js 24. Check `dist/SHA256SUMS` and actual filenames. Replace the guide's Release URLs with local tgz paths. No repository symlink is needed.
+
+```bash
+git clone https://github.com/Seeridia/seer-sdk.git
+cd seer-sdk
+npm ci --ignore-scripts
+npm run pack
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+With GNU tools use `sha256sum -c SHA256SUMS` inside `dist`. The adjacent manifest checks local file integrity. Verify downloads separately against a trusted release record. The Authority demo also requires the three pinned archives to match `tests/support/sdk.sha256` in the Authority checkout.
+
+## Before upgrading
+
+Record Authority, SDK, protocol and image or source versions and artifact digests. Back up PostgreSQL, configuration, certificates and keys in protected storage. Restore into an isolated instance and verify readability, signing and authorization. Check migration reversibility and plan a write freeze. Direct migration from a different schema is unverified.
+
+## Migrate and roll back
+
+1. Pin the target revision in staging. Preserve issuer, callback and client identity. Run migrations once per release instructions, then start services.
+2. Verify readiness, discovery, consent, denial, sign-out and two-user isolation. Update clients with matching packages. Start with limited traffic.
+3. On failure, stop new writes. Roll back binaries alone only if schema compatibility is established. Otherwise restore the tested database, configuration and keys together, then repeat checks. Account for data after the restore point.
+
+Changing the issuer changes identity keys. Review `(issuer, subject)` mappings and ownership conflicts before switching. Never auto-migrate accounts by email alone.
+
+## Security reports
+
+Check the relevant repository's security policy and private reporting channel. If unavailable, ask maintainers for a secure channel first. Keep public issues limited to redacted symptoms.

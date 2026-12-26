@@ -1,0 +1,53 @@
+---
+title: 本地体验
+description: 在回环地址上启动真实中心和临时数据库，走完第一次单点登录。
+---
+
+这条路线适合先确认交互。演示中的账号和业务数据都是合成数据。准备 **Node.js 24、npm、OpenSSL 3** 和 Chrome，或者安装 Playwright Chromium。演示使用临时数据库，不能作为长期实例。
+
+## 启动演示
+
+从 [中心仓库](https://github.com/Seeridia/seer-authority-oss) 取得包含 `demo:sso` 的预览源码。以下命令从空目录开始。若已有源码，直接从安装依赖开始。
+
+```bash
+git clone https://github.com/Seeridia/seer-authority-oss.git
+cd seer-authority-oss
+node --version
+openssl version
+npm ci --ignore-scripts
+# 没有 Chrome 时执行
+npx playwright install chromium
+npm run demo:sso
+```
+
+启动器会从 SDK Release 获取浏览器核心、server 与 Blog 三个归档，按 `tests/support/sdk.sha256` 逐个校验。当前候选名为 `seeridia-authority-0.1.0.tgz`、`seeridia-authority-server-0.1.0.tgz` 和 `seer-blog-lab-0.1.0.tgz`，以所用版本的校验清单为准。**预览附件可能尚未发布**。若已有匹配的本地候选包，把它们放在相邻的 `seer-sdk/dist` 中，从中心仓库执行下列命令。
+
+```bash
+SEER_SDK_PACKAGES="$(cd ../seer-sdk/dist && pwd)" npm run demo:sso
+```
+
+如果找不到附件或摘要不匹配，请核对[发行状态](/releases)及两个仓库的版本，保留完整性校验。演示仅在脚本打开的浏览器中有效，GitHub 登录由本地模拟。使用预填的测试身份，关闭演示浏览器以结束并清理临时环境。
+
+## 一次请求经过哪里
+
+1. **网站**向同源的 `/auth/login` 提交表单。站点后端（BFF）生成一次性登录事务，浏览器跳转到身份中心。
+2. **中心**处理身份验证和授权，浏览器带着短时授权码回到站点。只有站点后端与中心交换授权码。
+3. **站点后端**验证身份并建立自己的会话。浏览器再读 `/auth/session`。每个业务接口仍须单独检查访问权。
+
+## 验收单点登录
+
+在同一浏览器中先访问 Blog（应用 A），再打开 Notes（应用 B）。观察第二个应用是否沿用中心登录，同时拥有独立的站点会话。即使中心已登录，新应用仍可能需要授权。退出 A 后确认 A 受保护接口返回 `401`，分别检查 B 和中心的状态。
+
+演示可验证本地流程。外部身份源、邮件送达、域名与证书、持久化和灾备需要在自己的测试环境单独验证。
+
+## 示例在哪里
+
+[SDK 仓库](https://github.com/Seeridia/seer-sdk)的预览源码中，`examples/blog` 是演示网站，`examples/fastapi` 使用 Python，`examples/next` 与 `examples/nuxt` 展示全栈路由。原生、React、Vue、Svelte 入口分别在 `examples/html`、`examples/react`、`examples/vue`、`examples/svelte`。这些路径对应候选源码，请先确认版本。生产环境需要独立的持久化存储。
+
+只有静态托管时，可把同源的 `/auth/*` 反代到可信后端。无法部署后端或代理时，本教程的机密客户端流程不适用。不要把密钥写入浏览器。
+
+## 接下来
+
+- 已有中心，打开[接入路径选择器](/quickstarts)，选择对应前后端。
+- 需要长期实例，按[自托管指南](/self-host)准备独立域名和持久存储。
+- 项目已有认证库，直接配置[标准 OIDC](/oidc)。

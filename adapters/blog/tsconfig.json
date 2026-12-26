@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "incremental": false, "types": ["node"] },
+  "include": ["./*.ts", "./*.tsx", "../../scripts/embed-lab.ts", "../../tests/embed*.test.ts"]
+}
