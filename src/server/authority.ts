@@ -31,6 +31,7 @@ import {
   authorization,
   beforeIssuance,
   beforeVerification,
+  loginBinding,
   postLogin,
   resume,
   userInfoClaims,
@@ -46,6 +47,7 @@ export type Settings = {
   secret: string;
   serviceOrigin?: string;
   portal?: "overview" | "security" | "apps";
+  frameOrigin?: string;
   privateIngressKey?: string;
   serviceIngressKey?: string;
   catalog?: Catalog;
@@ -223,8 +225,7 @@ export function createAuthority(pool: Pool, settings: Settings) {
           const ctx = authorization.getStore();
           if (!ctx) return new Response(null, { status: 403 });
           const session = await auth.api.getSession({ headers: req.headers });
-          if (ctx.nativeChallenge && (session || !ctx.snapshot))
-            return new Response(null, { status: 403 });
+          if (ctx.nativeChallenge && !ctx.snapshot) return new Response(null, { status: 403 });
           if (input.action === "consent" || (input.action === "totp" && !ctx.nativeChallenge)) {
             if (!session) return new Response(null, { status: 403 });
             const allowed =
@@ -235,6 +236,10 @@ export function createAuthority(pool: Pool, settings: Settings) {
           }
           if (input.action !== "login" && !ctx.nativeChallenge) return next.POST(providerReq);
           return providerWrite(db, async ({ tx }) => {
+            const binding = await loginBinding(tx, ctx.id, session?.session.id);
+            if (!binding || (ctx.nativeChallenge && session && !binding.switchFrom))
+              return new Response(null, { status: 403 });
+            ctx.switchFrom = binding.switchFrom;
             if (input.action === "login") {
               // Serialize credential reads with resets. Recheck the original
               // identity after the wait in case its email changed or moved.
@@ -267,6 +272,7 @@ export function createAuthority(pool: Pool, settings: Settings) {
             if (
               result.ok &&
               ctx.snapshot &&
+              !ctx.switchFrom &&
               (input.action === "login" || ctx.authenticatedFactor)
             ) {
               if (session) await logout(tx, scoped, req.headers, session.session);

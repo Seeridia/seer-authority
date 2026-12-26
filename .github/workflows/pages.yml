@@ -20,6 +20,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Read SDK release tags for the reference check
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Seeridia/seer-sdk
+          path: .sdk-releases
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version-file: .node-version
@@ -27,6 +34,9 @@ jobs:
           cache-dependency-path: apps/docs/package-lock.json
       - run: npm ci --ignore-scripts --workspaces=false --no-audit --no-fund
       - run: npm audit --workspaces=false --audit-level=high
+      - run: node scripts/sdk-reference.mjs
+        env:
+          SEER_SDK_DIR: ../../.sdk-releases
       - run: npm run typecheck && npm run build
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm test

@@ -9,7 +9,7 @@ const random = () => randomBytes(32).toString("base64url");
 const handle = (state: string) => createHash("sha256").update(state).digest("base64url");
 const start = z.strictObject({
   method: methods,
-  mode: z.enum(["popup", "page"]),
+  mode: z.enum(["popup", "page", "embedded"]),
   target: z.string().min(1).max(64),
 });
 const query = z.strictObject({ attempt: z.string().regex(/^[\w-]{43}$/) });
@@ -29,10 +29,11 @@ function cookie(req: Request, name: string) {
     .filter((part) => part.startsWith(`${name}=`));
   return matches.length === 1 ? matches[0]?.slice(name.length + 1) : undefined;
 }
-function setCookie(res: Response, name: string, value: string, seconds = 0) {
+function setCookie(res: Response, name: string, value: string, seconds = 0, embedded = false) {
+  const sameSite = embedded ? "None; Partitioned" : "Lax";
   res.headers.append(
     "set-cookie",
-    `${name}=${value}; Secure; HttpOnly; Path=/; SameSite=Lax; Max-Age=${seconds}`,
+    `${name}=${value}; Secure; HttpOnly; Path=/; SameSite=${sameSite}; Max-Age=${seconds}`,
   );
 }
 export async function sameOriginBody(req: Request, origin: string) {
@@ -89,7 +90,8 @@ export async function createSeerAdapter(options: SiteOptions) {
     previous?: string;
     method: Method;
     destination: string;
-    mode: "popup" | "page";
+    mode: "popup" | "page" | "embedded";
+    frame?: string;
     expires: number;
     result: "waiting" | "checking" | "denied" | "failed" | Session;
   };
@@ -132,6 +134,18 @@ export async function createSeerAdapter(options: SiteOptions) {
       if (attempts.get(id) === attempt && attempt.expires > Date.now()) attempt.result = result;
       else if (typeof result === "object") void oidc.release(result);
     }
+    if (attempt.mode === "embedded")
+      return new Response(
+        "<!doctype html><html lang=zh-CN><meta charset=utf-8><title>正在确认登录</title><p>正在确认登录…</p></html>",
+        {
+          headers: {
+            ...noCache,
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy":
+              "default-src 'none'; base-uri 'none'; frame-ancestors 'self'",
+          },
+        },
+      );
     const location =
       attempt.mode === "popup" ? "/embed/complete" : `${attempt.destination}#seer-result=${id}`;
     return new Response(null, { status: 303, headers: { ...noCache, location } });
@@ -165,7 +179,7 @@ export async function createSeerAdapter(options: SiteOptions) {
       for (const id of attempts.keys()) {
         if (!bound(req, id)) continue;
         discard(id);
-        setCookie(res, attemptPrefix + id, "");
+        setCookie(res, attemptPrefix + id, "", 0, !!options.frameOrigin);
       }
       if (session) await oidc.release(session);
       return res;
@@ -181,7 +195,13 @@ export async function createSeerAdapter(options: SiteOptions) {
         (req.headers.get("cookie")?.split(attemptPrefix).length ?? 0) > 8
       )
         return json({ error: "busy" }, 429);
-      const { url, checks } = await oidc.begin(input.data.method);
+      const embedded = input.data.mode === "embedded";
+      if (
+        embedded !== !!options.frameOrigin ||
+        (embedded && !["seer", "switch"].includes(input.data.method))
+      )
+        return json({ error: "invalid" }, 400);
+      const { url, checks } = await oidc.begin(input.data.method, embedded);
       const id = handle(checks.expectedState);
       const binding = random();
       attempts.set(id, {
@@ -191,11 +211,12 @@ export async function createSeerAdapter(options: SiteOptions) {
         previous,
         method: input.data.method,
         mode: input.data.mode,
+        frame: embedded ? url : undefined,
         expires: Date.now() + lifetime,
         result: "waiting",
       });
-      const res = json({ authorize: url, attempt: id });
-      setCookie(res, attemptPrefix + id, binding, lifetime / 1000 + 60);
+      const res = json({ authorize: embedded ? `/embed/frame?attempt=${id}` : url, attempt: id });
+      setCookie(res, attemptPrefix + id, binding, lifetime / 1000 + 60, embedded);
       return res;
     }
     if (path !== "/embed/finish" && path !== "/embed/cancel")
@@ -207,7 +228,7 @@ export async function createSeerAdapter(options: SiteOptions) {
     if (!attempt) return json({ status: "expired" }, 410);
     function finish(status: string, profile?: Session["viewer"]["profile"]) {
       const res = json(profile ? { status, profile } : { status, method: attempt?.method });
-      setCookie(res, attemptPrefix + id, "");
+      setCookie(res, attemptPrefix + id, "", 0, !!options.frameOrigin);
       return res;
     }
     if (
@@ -252,6 +273,23 @@ export async function createSeerAdapter(options: SiteOptions) {
     const url = new URL(req.url);
     if (url.origin !== origin || (req.headers.has("host") && req.headers.get("host") !== url.host))
       return json({ error: "invalid" }, 403);
+    if (url.pathname === "/embed/frame") {
+      const id = url.searchParams.get("attempt") ?? "";
+      if (
+        req.method !== "GET" ||
+        req.headers.get("sec-fetch-dest") !== "iframe" ||
+        req.headers.get("sec-fetch-site") !== "same-origin" ||
+        url.searchParams.size !== 1 ||
+        !query.safeParse({ attempt: id }).success
+      )
+        return json({ error: "invalid" }, 403);
+      const current = bound(req, id);
+      if (!current?.frame || current.expires <= Date.now() || current.result !== "waiting")
+        return json({ error: "expired" }, 410);
+      const location = current.frame;
+      current.frame = undefined;
+      return new Response(null, { status: 303, headers: { ...noCache, location } });
+    }
     if (url.pathname === "/callback")
       return req.method === "GET" ? callback(req, url) : json({ error: "invalid" }, 405);
     if (!/^\/embed\/(start|finish|session|cancel|logout)$/.test(url.pathname)) return null;

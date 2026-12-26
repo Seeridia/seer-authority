@@ -35,7 +35,9 @@ GRANT SELECT, INSERT, UPDATE ON
 TO seer_web;
 GRANT SELECT ON oauth_resource, oauth_client_resource, service_binding, jwks TO seer_web;
 GRANT UPDATE (disabled) ON service_binding TO seer_web;
-GRANT SELECT, INSERT ON audit_event TO seer_web;
+GRANT SELECT, INSERT ON audit_event, published_access TO seer_web;
+GRANT SELECT, INSERT, UPDATE ON access_tests TO seer_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal_preference, portal_favorite, portal_event TO seer_web;
 GRANT SELECT, INSERT, DELETE ON authority_admin TO seer_web;
 GRANT UPDATE (created_at) ON authority_admin TO seer_web;
 

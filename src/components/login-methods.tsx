@@ -21,7 +21,7 @@ export async function credentialPrompt(kind: "register" | "login", data: object)
     const result = await postIdentity(`passkey/${kind}`, { id, response });
     if (!result.ok)
       return result.status === 403 ? "无法验证通行密钥，请重新发起。" : problem(result.status);
-    window.location.replace(kind === "register" ? "/account/security" : result.data.location);
+    if (kind === "login") window.location.replace(result.data.location);
     return "";
   } catch {
     await postIdentity("passkey/cancel", { id });

@@ -49,12 +49,14 @@ function defaults(client?: Client, preset?: AppConfig) {
 }
 
 export function ClientEditor({
+  registered,
   available,
   clients,
   groups,
   client,
   close,
 }: {
+  registered?: (id: string) => void;
   available: AppConfig[];
   clients: Client[];
   groups?: Group[];
@@ -144,7 +146,10 @@ export function ClientEditor({
       accept: client ? "确认变更" : "登记应用",
       back: "返回修改",
       success: client ? "应用配置已更新。" : "客户端已登记，当前停用。",
-      after: close,
+      after: (result) => {
+        close();
+        if (result.clientId) registered?.(result.clientId);
+      },
     });
   }
   return (

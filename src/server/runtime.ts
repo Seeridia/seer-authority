@@ -19,6 +19,7 @@ function initialize() {
     portal: portal as "overview" | "security" | "apps",
     origin,
     secret,
+    frameOrigin: process.env.SEER_FRAME_ORIGIN || undefined,
     privateIngressKey: process.env.SEER_PRIVATE_INGRESS_KEY || undefined,
     serviceIngressKey: process.env.SEER_SERVICE_INGRESS_KEY || undefined,
     catalog: catalog(process.env.SEER_ALLOWED_CALLBACKS),
@@ -63,10 +64,13 @@ export async function handle(request: Request) {
     const { server } = getRuntime();
     if (!request.headers.has("host")) return new Response(null, { status: 400 });
     const response = await server.handle(request);
+    const path = new URL(request.url).pathname;
     if (
       (response.ok &&
         request.method === "POST" &&
-        new URL(request.url).pathname.startsWith("/api/v1/identity/")) ||
+        (path.startsWith("/api/v1/identity/") ||
+          path === "/api/v1/interaction" ||
+          path === "/api/v1/me/profile")) ||
       (response.status === 303 &&
         response.headers.get("location")?.startsWith("/sign-in/github?result=verify")) ||
       (response.status === 303 &&
@@ -82,7 +86,6 @@ export async function handle(request: Request) {
         }
       });
     }
-    const path = new URL(request.url).pathname;
     if (
       response.status < 500 ||
       (response.status === 503 && (path.startsWith("/internal/") || path.startsWith("/api/v1/")))

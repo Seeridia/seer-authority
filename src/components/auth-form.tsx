@@ -1,24 +1,24 @@
 "use client";
 
-import { REGEXP_ONLY_DIGITS } from "input-otp";
-import { ArrowLeft, Clock3, Fingerprint, Smartphone } from "lucide-react";
+import { ArrowLeft, Clock3, Fingerprint } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { DisplayStep } from "@/server/provider/presentation";
+import { EmailLogin } from "./auth-email";
 import { AuthHeading } from "./auth-fields";
-import { AccountInfo } from "./auth-info";
+import { AuthCode } from "./auth-otp";
 import { AuthorizationCard } from "./authorization-card";
 import { Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
 import { MethodButton, OtherMethods } from "./login-methods";
 import { PasswordSignIn } from "./password-sign-in";
 import { Status } from "./status";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "./ui/input-otp";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Spinner } from "./ui/spinner";
 
 const expiredMessage = "请回到原应用重新发起登录，并在同一浏览器中完成验证。";
 type Action = DisplayStep["stage"] | "switch" | "cancel";
 type Props = {
   github?: boolean;
+  mode?: "password" | "email";
   challenge?: { id: string; expiresAt: number };
   step?: DisplayStep;
   mail?: boolean;
@@ -47,8 +47,9 @@ function Remaining({ until }: { until: number }) {
   );
 }
 
-export function AuthForm({ github = false, step, challenge, mail = false }: Props) {
-  const [active, setActive] = useState(step?.method === "passkey" ? "passkey" : "password");
+export function AuthForm({ github = false, step, challenge, mail = false, mode }: Props) {
+  const [active, setActive] = useState(mode && (mode !== "email" || mail) ? mode : "methods");
+  const [passkey, setPasskey] = useState(false);
   const [code, setCode] = useState("");
   const [issue, setIssue] = useState(
     step?.method === "github" && !github ? "GitHub 登录暂时不可用，请选择其他方式。" : "",
@@ -61,6 +62,7 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
   const expiresAt = challenge?.expiresAt ?? step?.expiresAt;
   useEffect(() => {
     setReady(true);
+    setPasskey(!!window.PublicKeyCredential && !!navigator.credentials);
     const timer = expiresAt
       ? window.setTimeout(
           () => {
@@ -104,7 +106,9 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
             result.status === 401 ? "验证码无效或已用过，请重新登录。" : problem(result.status),
           );
         else
-          setIssue(result.status === 401 ? "邮箱、用户名或密码不正确。" : problem(result.status));
+          setIssue(
+            result.status === 401 ? "登录失败，请检查邮箱、用户名和密码。" : problem(result.status),
+          );
       } else {
         const result = await fetch("/api/v1/interaction", {
           method: "POST",
@@ -126,7 +130,7 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
         else if (action === "login" && response.code === "invalid_request")
           setIssue("请输入有效的邮箱或用户名。");
         else if (action === "login" && response.code === "invalid_credentials")
-          setIssue("邮箱、用户名或密码不正确。");
+          setIssue("登录失败，请检查邮箱、用户名和密码。");
         else setTerminal(expiredMessage);
       }
     } catch {
@@ -173,45 +177,16 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
           if (code.length === 6) void send("totp", { code });
         }}
       >
-        <span className="step-icon">
-          <Smartphone aria-hidden="true" />
-        </span>
-        <AuthHeading title="双重验证">
-          打开验证器，输入 SEER Authority 下的 6 位动态码。
-        </AuthHeading>
+        <AuthHeading title="双重验证">输入验证器中的 6 位动态码。</AuthHeading>
         {step && (
           <p className="request-caption">
-            继续前往 <bdi>{step.name}</bdi> · <bdi>{step.host}</bdi>
+            继续访问 <bdi>{step.name}</bdi> · <bdi>{step.host}</bdi>
           </p>
         )}
-        <div className="otp-field">
-          <InputOTP
-            maxLength={6}
-            id="code"
-            name="code"
-            autoComplete="one-time-code"
-            aria-label="6 位动态码"
-            value={code}
-            onChange={setCode}
-            disabled={disabled}
-            inputMode="numeric"
-            pattern={REGEXP_ONLY_DIGITS}
-            required
-          >
-            <InputOTPGroup>
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <InputOTPSlot index={i} key={i} />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-          {expiresAt && <Remaining until={expiresAt} />}
-        </div>
+        <AuthCode value={code} onChange={setCode} disabled={disabled} label="6 位动态码" />
+        {expiresAt && <Remaining until={expiresAt} />}
         <Issue message={issue} />
-        <Submit
-          busy={busy === "totp"}
-          disabled={disabled || code.length !== 6}
-          label={step ? "验证并继续" : "验证并登录"}
-        />
+        <Submit busy={busy === "totp"} disabled={disabled || code.length !== 6} label="验证" />
         <Link
           className="auth-link"
           href={
@@ -223,7 +198,7 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
           }
           prefetch={false}
         >
-          无法使用验证器？用恢复码重新绑定
+          使用恢复码
         </Link>
         {step?.identity && (
           <button
@@ -239,82 +214,132 @@ export function AuthForm({ github = false, step, challenge, mail = false }: Prop
       </form>
     );
   const suffix = step ? `?flow=${step.id}` : "";
+  const back = () => {
+    setIssue("");
+    setActive("methods");
+  };
+  if (active === "password")
+    return (
+      <div className="auth-form">
+        <AuthHeading title="使用密码登录" />
+        <PasswordSignIn
+          disabled={disabled}
+          busy={busy === "login"}
+          error={issue}
+          label="登录"
+          submit={(email, password) => void send("login", { email, password })}
+          action={step ? "/api/v1/interaction" : undefined}
+          forgot={mail ? `/forgot-password${suffix}` : undefined}
+          back={back}
+        />
+      </div>
+    );
   const options = {
     flow: step?.id,
-    preferred: step?.method,
+    preferred: mode ? undefined : step?.method,
     disabled,
-    onBusy: (value: boolean) => setBusy(value ? "method" : undefined),
     onIssue: setIssue,
   };
-  return (
-    <div className="sign-in-panel">
-      {step ? (
-        <h1 className="request-caption">
-          登录到 <bdi>{step.name}</bdi> · <bdi>{step.host}</bdi>
-        </h1>
-      ) : (
-        <h1 className="sr-only">登录 SEER 身份中心</h1>
+  const emailOnly = active === "email";
+  const before = emailOnly ? (
+    <AuthHeading title="使用已验证的邮箱登录">输入与账户关联的邮箱。</AuthHeading>
+  ) : (
+    <>
+      <AuthHeading title="登录或注册">
+        {step ? (
+          <>
+            <span className="auth-desktop">
+              使用 SEER 账户继续访问 <bdi>{step.name}</bdi>。
+            </span>
+            <span className="auth-mobile">
+              继续访问 <bdi>{step.name}</bdi>
+            </span>
+          </>
+        ) : (
+          "使用 SEER 账户进入个人中心。"
+        )}
+      </AuthHeading>
+      {github && (
+        <MethodButton
+          method="github"
+          label="使用 GitHub 继续"
+          {...options}
+          outline
+          onBusy={(value) => setBusy(value ? "github" : undefined)}
+        />
       )}
-      <Tabs
-        className="login-tabs"
-        value={active}
-        onValueChange={(value) => {
-          setActive(String(value));
+      {passkey && (
+        <MethodButton
+          method="passkey"
+          label="使用通行密钥"
+          {...options}
+          outline
+          onBusy={(value) => setBusy(value ? "passkey" : undefined)}
+        />
+      )}
+      <Issue message={issue} />
+      {mail && (github || passkey) && <OtherMethods>或</OtherMethods>}
+    </>
+  );
+  const after = !emailOnly && (
+    <>
+      <button
+        type="button"
+        className="auth-link"
+        disabled={disabled}
+        onClick={() => {
           setIssue("");
+          setActive("password");
         }}
       >
-        <TabsList aria-label="登录方式">
-          <TabsTrigger value="password" disabled={!!busy}>
-            密码登录
-          </TabsTrigger>
-          <TabsTrigger value="passkey" disabled={!!busy}>
-            通行密钥
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent tabIndex={-1} value="password">
-          <PasswordSignIn
+        使用用户名和密码
+      </button>
+      {step && cancel}
+    </>
+  );
+  return (
+    <>
+      {busy === "passkey" && (
+        <div className="auth-form" role="status">
+          <span className="step-icon">
+            <Fingerprint aria-hidden="true" />
+          </span>
+          <AuthHeading title="确认是你本人">按浏览器提示，使用面容、指纹或设备密码。</AuthHeading>
+          <p className="auth-inline">
+            <Spinner />
+            等待浏览器确认…
+          </p>
+          <button
+            type="button"
+            className="auth-link"
+            onClick={async () => {
+              const { WebAuthnAbortService } = await import("@simplewebauthn/browser");
+              WebAuthnAbortService.cancelCeremony();
+            }}
+          >
+            换一种方式
+          </button>
+        </div>
+      )}
+      <div hidden={busy === "passkey"}>
+        {mail ? (
+          <EmailLogin
+            flow={step?.id}
+            appName={step?.name}
+            loginOnly={emailOnly}
             disabled={disabled}
-            busy={busy === "login"}
-            error={issue}
-            label={step ? "登录并继续" : "登录"}
-            submit={(email, password) => void send("login", { email, password })}
-            action={step ? "/api/v1/interaction" : undefined}
-            forgot={mail ? `/forgot-password${suffix}` : undefined}
+            onBusy={(value) => setBusy(value ? "email" : undefined)}
+            before={before}
+            after={after}
+            onBack={back}
           />
-        </TabsContent>
-        <TabsContent tabIndex={-1} value="passkey">
-          <div className="passkey-panel">
-            <span className="step-icon">
-              <Fingerprint aria-hidden="true" />
-            </span>
-            <AuthHeading title="使用通行密钥">
-              使用设备的指纹、面容或锁屏密码，
-              <br />
-              也可以通过附近的手机确认登录。
-            </AuthHeading>
-            <Issue message={issue} />
-            <MethodButton method="passkey" label="选择通行密钥" {...options} />
+        ) : (
+          <div className="auth-form login-entry">
+            {before}
+            {after}
           </div>
-        </TabsContent>
-      </Tabs>
-      {github && (
-        <>
-          <OtherMethods />
-          <MethodButton method="github" label="使用 GitHub 登录" {...options} outline />
-        </>
-      )}
-      {(mail || github) && (
-        <p className="signup-prompt">
-          还没有账户？{" "}
-          <Link className="auth-link" prefetch={false} href={`/sign-up${suffix}`}>
-            创建账户
-          </Link>
-        </p>
-      )}
-      <div className="login-links">
-        <AccountInfo topic="help" />
-        {step && cancel}
+        )}
       </div>
-    </div>
+    </>
   );
 }

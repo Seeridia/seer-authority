@@ -1,31 +1,57 @@
 import { randomUUID } from "node:crypto";
-import { and, count, desc, eq, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { eligible } from "../access/eligibility";
 import { withdraw } from "../access/revocation";
 import { fault, record, referenceId, result } from "../admin/audit";
-import { registeredPolicy } from "../admin/catalog";
-import { clientFields } from "../admin/client-record";
 import { browserOrigin, isPrivate } from "../admin/ingress";
 import { optionalObject, readJson } from "../body";
 import { oauthClient, oauthConsent, passkey, user } from "../db/auth-schema";
+import { portalFavorite, portalPreference } from "../db/portal-schema";
 import { authorityAdmin, clientPolicy, grantVersion, operation, principal } from "../db/schema";
 import { githubBound, isPlaceholderEmail } from "./address";
 import { currentMember, type Identity, keyed, username } from "./common";
+import { recentEmail } from "./email-proof";
 import { accountActivity } from "./portal-activity";
+import { portalAccess } from "./portal-apps";
+import { portalContext } from "./portal-context";
+import { bindEmail } from "./portal-email";
+import { eventDevice } from "./portal-events";
 import { hasCredential, recentGithub } from "./security";
 
-const profile = z.union([
-  z.strictObject({
+const profile = z
+  .strictObject({
     name: z
       .string()
       .trim()
       .min(1)
       .max(60)
-      .regex(/^[^\p{C}]+$/u),
-  }),
-  z.strictObject({ username }),
-]);
+      .regex(/^[^\p{C}]+$/u)
+      .optional(),
+    username: username.optional(),
+    // A cropped 96px PNG only. No remote URLs or SVG content.
+    avatar: z
+      .string()
+      .max(55000)
+      .regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/)
+      .refine((value) => {
+        const bytes = Buffer.from(value.slice(22), "base64");
+        return (
+          bytes.length >= 45 &&
+          bytes.toString("ascii", 12, 16) === "IHDR" &&
+          bytes.readUInt32BE(16) === 96 &&
+          bytes.readUInt32BE(20) === 96 &&
+          bytes.toString("ascii", bytes.length - 8, bytes.length - 4) === "IEND"
+        );
+      })
+      .nullable()
+      .optional(),
+    loginAlerts: z.boolean().optional(),
+  })
+  .refine((fields) => Object.keys(fields).length > 0);
+const favorite = z.strictObject({
+  clientId: z.string().regex(/^[\w-]{1,128}$/),
+  favorite: z.boolean(),
+});
 export async function portal(app: Identity, req: Request, path: string) {
   const requestId = referenceId();
   const fail = (status: number, code: string) => fault(status, code, requestId);
@@ -33,7 +59,14 @@ export async function portal(app: Identity, req: Request, path: string) {
   const activity = req.method === "GET" && path === "activity";
   if (!browserOrigin(app.settings, req) || (url.search && !activity))
     return fail(403, "access_denied");
-  const input = req.method === "PATCH" ? profile.safeParse(await readJson(req)) : undefined;
+  if (req.method === "POST" && path === "profile") return bindEmail(app, req);
+  const star =
+    req.method === "PATCH" && path === "apps" ? favorite.safeParse(await readJson(req)) : undefined;
+  if (star && !star.success) return fail(400, "invalid_request");
+  const input =
+    req.method === "PATCH" && path === "profile"
+      ? profile.safeParse(await readJson(req, 57344))
+      : undefined;
   if (input && !input.success) return fail(400, "invalid_request");
   if (req.method === "DELETE") {
     const parsed = await optionalObject(req);
@@ -45,7 +78,7 @@ export async function portal(app: Identity, req: Request, path: string) {
     const { member, p, device } = actor;
     const userId = member.id;
     // Bind even same-version edits in stale tabs to this exact account and session.
-    const context = keyed(app.settings.secret, JSON.stringify(["portal", userId, device.id]));
+    const context = portalContext(app.settings.secret, actor);
     const tag = (...scope: unknown[]) =>
       keyed(app.settings.secret, JSON.stringify([context, ...scope]));
     const profileVersion = (version: number) => tag("profile", version);
@@ -57,7 +90,13 @@ export async function portal(app: Identity, req: Request, path: string) {
     ) => tag("consent", id, clientId, version, updatedAt);
     const match = (value: string) => req.headers.get("if-match") === `"${value}"`;
     const privateNetwork = isPrivate(app.settings, req.headers);
-    const policy = app.settings.catalog ?? {};
+    const preferences = async () => {
+      const [pref] = await tx
+        .select({ avatar: portalPreference.avatar, loginAlerts: portalPreference.loginAlerts })
+        .from(portalPreference)
+        .where(eq(portalPreference.userId, userId));
+      return pref ?? { avatar: null, loginAlerts: false };
+    };
     if (req.method === "GET" && path === "profile") {
       const [admin] = privateNetwork
         ? await tx.select().from(authorityAdmin).where(eq(authorityAdmin.userId, userId))
@@ -75,7 +114,8 @@ export async function portal(app: Identity, req: Request, path: string) {
         username: member.username,
         email: confirmed ? `${local?.[0]}•••@${domain}` : "",
         createdAt: member.createdAt,
-        avatar: null,
+        ...(await preferences()),
+        recentEmail: confirmed && !password && (await recentEmail(tx, app, actor)),
         password,
         github,
         passkeys: keys?.n ?? 0,
@@ -96,21 +136,36 @@ export async function portal(app: Identity, req: Request, path: string) {
     }
     if (req.method === "PATCH" && input?.success && path === "profile") {
       if (!match(profileVersion(p.version))) return fail(412, "version_conflict");
-      const changes =
-        "username" in input.data
-          ? { ...input.data, displayUsername: input.data.username }
-          : input.data;
-      try {
-        // A nested transaction makes a simultaneous username claim a recoverable conflict.
-        await tx.transaction(async (edit) => {
-          await edit.update(user).set(changes).where(eq(user.id, userId));
-        });
-      } catch (err) {
-        const cause =
-          err instanceof Error ? (err.cause as { code?: string } | undefined) : undefined;
-        if ("username" in changes && cause?.code === "23505") return fail(409, "username_taken");
-        throw err;
+      const { name, username: handle, avatar, loginAlerts } = input.data;
+      if (loginAlerts && (!app.settings.mailer || !member.emailVerified))
+        return fail(400, "invalid_request");
+      if (name !== undefined || handle !== undefined) {
+        try {
+          // A savepoint turns a concurrent username claim into a recoverable conflict.
+          await tx.transaction(async (edit) => {
+            await edit
+              .update(user)
+              .set({ name, username: handle, displayUsername: handle })
+              .where(eq(user.id, userId));
+          });
+        } catch (error) {
+          if (
+            handle &&
+            error instanceof Error &&
+            (error.cause as { code?: string })?.code === "23505"
+          )
+            return fail(409, "username_taken");
+          throw error;
+        }
       }
+      if (avatar !== undefined || loginAlerts !== undefined) {
+        const patch = { avatar, loginAlerts };
+        await tx
+          .insert(portalPreference)
+          .values({ userId, ...patch })
+          .onConflictDoUpdate({ target: portalPreference.userId, set: patch });
+      }
+      await eventDevice(tx, userId, device.userAgent, requestId);
       await tx
         .update(principal)
         .set({ version: p.version + 1 })
@@ -128,63 +183,26 @@ export async function portal(app: Identity, req: Request, path: string) {
       );
       return result(200, {
         version: profileVersion(p.version + 1),
-        name: "name" in changes ? changes.name : member.name,
-        username: "username" in changes ? changes.username : member.username,
+        name: name ?? member.name,
+        username: handle ?? member.username,
+        ...(await preferences()),
       });
     }
-    if (req.method === "GET" && path === "apps") {
-      // Prioritize this member's recently approved apps. Multiple scopes for
-      // one client still use a single shortcut, and never confer eligibility.
-      const recent = tx
-        .select({
-          clientId: oauthConsent.clientId,
-          approved: max(oauthConsent.updatedAt).as("approved"),
-        })
-        .from(oauthConsent)
-        .where(eq(oauthConsent.userId, userId))
-        .groupBy(oauthConsent.clientId)
-        .as("recent");
-      const rows = await tx
-        .select({
-          ...clientFields,
-        })
-        .from(clientPolicy)
-        .innerJoin(oauthClient, eq(clientPolicy.clientId, oauthClient.clientId))
-        .leftJoin(recent, eq(recent.clientId, clientPolicy.clientId))
-        .orderBy(sql`${recent.approved} DESC NULLS LAST`, oauthClient.name, clientPolicy.clientId);
-      const items = [];
-      for (const row of rows) {
-        const config = registeredPolicy(policy, row);
-        if (
-          !config?.listed ||
-          !row.name ||
-          !row.redirectUris[0] ||
-          (config.private && !privateNetwork)
-        )
-          continue;
-        const access = await eligible(
-          tx,
-          {
-            userId,
-            clientId: row.id,
-            sessionId: device.id,
-          },
-          undefined,
-          policy,
-        );
-        if (!access) continue;
-        items.push({
-          id: row.id,
-          name: row.name,
-          entry: new URL("/", row.redirectUris[0]).href,
-          status: "available",
-          application: row.application,
-          environment: row.environment,
-          private: config.private,
-          requiresMfa: config.purpose === "admin",
-        });
+    if (req.method === "GET" && path === "apps")
+      return result(200, { items: await portalAccess(tx, app, actor, req.headers) });
+    if (star?.success) {
+      if (!match(context)) return fail(412, "version_conflict");
+      const { clientId, favorite } = star.data;
+      if (favorite) {
+        if (!(await portalAccess(tx, app, actor, req.headers, clientId)).length)
+          return fail(404, "not_found");
+        await tx.insert(portalFavorite).values({ userId, clientId }).onConflictDoNothing();
+      } else {
+        await tx
+          .delete(portalFavorite)
+          .where(and(eq(portalFavorite.userId, userId), eq(portalFavorite.clientId, clientId)));
       }
-      return result(200, { items });
+      return result(200, { clientId, favorite });
     }
     const owner = eq(oauthConsent.userId, userId);
     if (req.method === "GET" && path === "consents") {
@@ -195,11 +213,13 @@ export async function portal(app: Identity, req: Request, path: string) {
           name: oauthClient.name,
           uris: oauthClient.redirectUris,
           scopes: oauthConsent.scopes,
+          application: clientPolicy.application,
           updatedAt: oauthConsent.updatedAt,
           version: sql<number>`coalesce(${grantVersion.version},1)`,
         })
         .from(oauthConsent)
         .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+        .leftJoin(clientPolicy, eq(clientPolicy.clientId, oauthConsent.clientId))
         .leftJoin(
           grantVersion,
           and(eq(grantVersion.userId, userId), eq(grantVersion.clientId, oauthConsent.clientId)),
@@ -249,6 +269,7 @@ export async function portal(app: Identity, req: Request, path: string) {
         action = "consent.withdraw";
       await tx.execute(sql`select set_config('seer.operation_id', ${id}, true)`);
       await withdraw(tx, userId, target);
+      await eventDevice(tx, userId, device.userAgent, requestId);
       const answer = { operationId: id, requestId, applicationLogout: "unconfirmed" };
       await tx.insert(operation).values({
         id,

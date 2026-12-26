@@ -373,6 +373,65 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   const enable = await authorize(enableAdmin, endpoint, "PATCH", { enabled: true }, 2);
   assert.equal((await enable()).status, 200);
   const visitor = await registerUser(server, "catalogreader");
+  const deniedBrowser = agent(origin, server.handle);
+  const deniedStart = await rp.begin();
+  const denied = await deniedBrowser.submit(await deniedBrowser.visit(deniedStart.url), {
+    action: "login",
+    email: visitor.email,
+    password: visitor.password,
+  });
+  assert.equal(denied.searchParams.get("error"), "access_denied");
+  const publisher = await operator("publisher");
+  await open(publisher);
+  const snapshot = await request(publisher, "policies");
+  assert.equal(snapshot.status, 200);
+  const { book, version, testVersion } = await snapshot.json();
+  const row = book.apps.find((a: { clientId: string }) => a.clientId === clientId);
+  assert.equal(row.fallback, false);
+  // Reject a shadowed per-account denial before it can be approved.
+  const draft = structuredClone(book);
+  const app = draft.apps.find((a: { clientId: string }) => a.clientId === clientId);
+  draft.rules.push(
+    {
+      id: "default",
+      name: "开放登录",
+      effect: "allow",
+      include: ["everyone"],
+      require: [],
+      exclude: [],
+    },
+    {
+      id: "individual",
+      name: "暂停访问",
+      effect: "deny",
+      include: ["user:" + visitor.id],
+      require: [],
+      exclude: [],
+    },
+  );
+  app.order = ["default", "individual"];
+  const blocked = await request(
+    publisher,
+    "policies",
+    "PUT",
+    { book: draft, testVersion },
+    confirmed(publisher, version),
+  );
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).code, "policy_shadowed");
+  row.fallback = true;
+  row.minutes = 25;
+  const publish = await authorize(publisher, "policies", "PUT", { book, testVersion }, version);
+  assert.equal((await publish()).status, 200);
+  assert.equal((await publish()).status, 200);
+  const stale = await request(
+    publisher,
+    "policies",
+    "PUT",
+    { book, testVersion },
+    confirmed(publisher, version),
+  );
+  assert.equal(stale.status, 412);
   const browser = agent(origin, server.handle);
   const login = await browser.visit(begin.url);
   const consent = await browser.submit(login, {
@@ -398,7 +457,56 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   const { accessId } = await admission.json();
   const check = () => access("check", client.service, { accessId });
   assert.equal((await check()).status, 200);
-  const rotate = await authorize(rotateAdmin, `${endpoint}/rotate-secret`, "POST", undefined, 3);
+  // End one admission without invalidating the other device or revoking consent.
+  const another = agent(origin, server.handle);
+  const again = await rp.begin();
+  const loginAgain = await another.submit(await another.visit(again.url), {
+    action: "login",
+    email: visitor.email,
+    password: visitor.password,
+  });
+  assert.notEqual(loginAgain.pathname, "/consent");
+  const second = await rp.redeem(loginAgain, again.checks);
+  const extra = await access("exchange", client.service, { idToken: second.tokens.id_token });
+  assert.equal(extra.status, 201);
+  const secondId = (await extra.json()).accessId;
+  const closer = await operator("signout");
+  await open(closer);
+  const view = await (await request(closer, "policies")).json();
+  const live = view.sessions
+    .filter(
+      (s: { clientId: string; userId: string }) =>
+        s.clientId === clientId && s.userId === visitor.id,
+    )
+    .sort((a: { at: string }, b: { at: string }) => b.at.localeCompare(a.at));
+  assert.equal(live.length, 2);
+  assert.ok(!JSON.stringify(view).includes(secondId));
+  const person = view.people.find((u: { id: string }) => u.id === visitor.id);
+  const logout = await authorize(
+    closer,
+    endpoint + "/sessions/" + live[0].ref,
+    "DELETE",
+    undefined,
+    person.version,
+  );
+  assert.equal((await logout()).status, 204);
+  assert.equal((await logout()).status, 204);
+  assert.equal((await access("check", client.service, { accessId: secondId })).status, 403);
+  assert.equal((await check()).status, 200);
+  const logoutNotices = await (await access("notices", client.service, { action: "claim" })).json();
+  assert.equal(logoutNotices.items.length, 1);
+  const [single] = logoutNotices.items;
+  assert.equal(single.accessId, secondId);
+  assert.equal(
+    (await access("notices", client.service, { action: "ack", id: single.id, lease: single.lease }))
+      .status,
+    204,
+  );
+  const nextLogin = await rp.begin();
+  const reused = await another.visit(nextLogin.url);
+  assert.notEqual(reused.pathname, "/consent");
+  assert.ok(reused.searchParams.has("code"));
+  const rotate = await authorize(rotateAdmin, `${endpoint}/rotate-secret`, "POST", undefined, 4);
   const pending = await rotate();
   assert.equal(pending.status, 202);
   const job = await pending.json();

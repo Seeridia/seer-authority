@@ -3,7 +3,7 @@ import type { OAuthOptions } from "@better-auth/oauth-provider";
 import { APIError } from "better-auth/api";
 import { and, eq, gt } from "drizzle-orm";
 import { z } from "zod";
-import { type Actor, eligible, reference } from "../access/eligibility";
+import { type Actor, eligible, reference, type Tx } from "../access/eligibility";
 import { currentTransaction } from "../access/transaction";
 import { record } from "../admin/audit";
 import type { Catalog } from "../admin/catalog";
@@ -12,6 +12,7 @@ import { pending } from "../db/schema";
 import type { Flow } from "./browser-step";
 import type { Incoming } from "./flow";
 import { digest, fingerprint, parseStored, signedFields } from "./request";
+import { issuingTransaction, tokenTransaction } from "./token-binding";
 import type { Write } from "./write";
 
 // Isolate simultaneous tabs. The client ID here is from a strictly checked
@@ -22,6 +23,7 @@ type Context = Incoming & {
   accepting?: boolean;
   issued?: Actor;
   nativeChallenge?: boolean;
+  switchFrom?: string;
   authenticatedFactor?: string;
   snapshot?: Flow["snapshot"];
   challengeFailed?: boolean;
@@ -29,6 +31,24 @@ type Context = Incoming & {
   retry?: boolean;
 };
 export const authorization = new AsyncLocalStorage<Context>();
+
+// A claimed login step only has a reservation when switching accounts.
+// Frames omit the issuer cookie during login. If present, it must still
+// belong to the original session, never a different login in another tab.
+export async function loginBinding(tx: Tx, id: string, sessionId?: string) {
+  const [row] = await tx
+    .select({ state: pending.state, sessionId: pending.sessionId, expiresAt: pending.expiresAt })
+    .from(pending)
+    .where(eq(pending.id, id));
+  if (
+    row &&
+    (row.state !== "selecting" ||
+      row.expiresAt <= new Date() ||
+      (sessionId && row.sessionId !== sessionId))
+  )
+    return;
+  return { switchFrom: row?.sessionId };
+}
 
 export async function resume(db: Database, userId: string, sessionId: string, accept: boolean) {
   const ctx = authorization.getStore();
@@ -83,7 +103,16 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
           userId: user.id,
           sessionId: session.id,
         });
-        if (!access) return;
+        if (!access) {
+          await record(tx, {
+            action: "app.access",
+            actor: user.id,
+            target: fields.client_id,
+            decision: "denied",
+            reason: "access_denied",
+          });
+          return;
+        }
         const now = new Date();
         if (
           ctx.snapshot &&
@@ -91,7 +120,7 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
         )
           return;
         const provedHere = ctx.authenticatedFactor === user.id;
-        const needsProof = access.purpose !== "reader" && !provedHere;
+        const needsProof = access.proofRequired && !provedHere;
         const details = {
           id: ctx.id,
           userId: user.id,
@@ -105,22 +134,17 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
           requestHash: fingerprint(fields),
           nonceHash: digest(fields.nonce),
         };
-        const [created] = await tx
-          .insert(pending)
-          .values({ ...details, expiresAt: new Date(now.getTime() + 600_000) })
-          .onConflictDoNothing()
-          .returning();
         // Only the newly sealed browser step may rebind an existing nonce.
         // Never extend the request's original lifetime or reuse an MFA verdict.
-        const [resumed] = created
-          ? []
-          : await tx
+        const [row] = ctx.switchFrom
+          ? await tx
               .update(pending)
               .set(details)
               .where(
                 and(
                   eq(pending.id, ctx.id),
                   eq(pending.state, "selecting"),
+                  eq(pending.sessionId, ctx.switchFrom),
                   eq(pending.clientId, details.clientId),
                   eq(pending.nonceHash, details.nonceHash),
                   eq(pending.requestHash, details.requestHash),
@@ -128,17 +152,25 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
                   gt(pending.expiresAt, now),
                 ),
               )
+              .returning()
+          : await tx
+              .insert(pending)
+              .values({ ...details, expiresAt: new Date(now.getTime() + 600_000) })
+              .onConflictDoNothing()
               .returning();
-        const row = created ?? resumed;
         if (row && ctx.passwordLogin)
-          await record(tx, {
-            action: "login",
-            actor: user.id,
-            target: user.id,
-            resource: "password",
-            decision: "allowed",
-            reason: "signed_in",
-          });
+          await record(
+            tx,
+            {
+              action: "login",
+              actor: user.id,
+              target: user.id,
+              resource: "password",
+              decision: "allowed",
+              reason: "signed_in",
+            },
+            await ctx.passwordLogin(tx, user.id),
+          );
         return row;
       });
       if (!result) {
@@ -192,6 +224,13 @@ export async function beforeVerification(db: Database, value: string, createdAt:
       current.flow.state !== (ctx.accepting ? "consenting" : "verified")
     )
       return false;
+    await record(tx, {
+      action: "app.access",
+      actor: userId,
+      target: query.client_id,
+      decision: "allowed",
+      reason: "applied",
+    });
     if (ctx.accepting)
       await record(tx, {
         action: "consent.allow",
@@ -260,6 +299,7 @@ export function beforeIssuance(
       throw invalidGrant();
     await operation.beginIssuance(current.flow.id);
     await tx.update(pending).set({ state: "redeemed" }).where(eq(pending.id, current.flow.id));
+    await issuingTransaction.set(current.flow.id);
     return {};
   };
 }
@@ -274,7 +314,9 @@ export function userInfoClaims(
     const unauthorized = () => new APIError("UNAUTHORIZED", { error: "invalid_token" });
     const clientId = jwt.client_id;
     const sessionId = jwt.sid;
+    const id = tokenTransaction();
     if (
+      !id ||
       jwt.sub !== user.id ||
       typeof sessionId !== "string" ||
       typeof clientId !== "string" ||
@@ -283,9 +325,31 @@ export function userInfoClaims(
       jwt.exp * 1000 <= Date.now()
     )
       throw unauthorized();
-    const current = await db.transaction((tx) =>
-      eligible(tx, { userId: user.id, clientId, sessionId }, undefined, apps),
-    );
+    const current = await db.transaction(async (tx) => {
+      const access = await eligible(tx, { userId: user.id, clientId, sessionId }, undefined, apps);
+      if (!access) return;
+      const [flow] = await tx
+        .select()
+        .from(pending)
+        .where(
+          and(
+            eq(pending.id, id),
+            eq(pending.userId, user.id),
+            eq(pending.clientId, clientId),
+            eq(pending.sessionId, sessionId),
+          ),
+        )
+        .for("share");
+      if (
+        !flow ||
+        (flow.state !== "redeemed" && flow.state !== "admitted") ||
+        reference(flow) !== reference(access) ||
+        (access.proofRequired && !flow.verifiedAt) ||
+        access.sessionExpiresAt.getTime() <= Date.now()
+      )
+        return;
+      return access;
+    });
     if (!current || jwt.exp * 1000 <= Date.now()) throw unauthorized();
     const profile =
       scopes.includes("profile") && "username" in user && typeof user.username === "string"

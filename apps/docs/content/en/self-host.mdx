@@ -1,7 +1,38 @@
 ---
-title: Self-host Authority
-description: Build a single-host instance and verify the gateway, database and first administrator.
+title: Self-host SEER Authority
+description: Start with the local demo and check the identity center, callback and administration.
 ---
+
+## Run the local demo
+
+Use Node.js 24, npm 11, OpenSSL 3 and Chromium. As an unprivileged user, open the Authority checkout that includes the `demo:blog` script.
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm run demo:blog
+```
+
+Open the printed address, sign in and comment on the article. See the [two-app demo](/start) for SSO.
+
+## Configure production
+
+| Area | Check |
+| --- | --- |
+| Domain | Match the HTTPS public origin and callbacks |
+| Data | Persist PostgreSQL and verify a restore |
+| Admin | Restrict entry and retain a recovery account |
+| Apps | Test allow, deny and revocation separately |
+
+## Embedded sign-in versions [#embedded-host]
+
+<Notice caution>Embedded sign-in requires SDK 0.2.0 and a build from the current SEER Authority `main` source. The prebuilt v0.1.0 images below lack the general embedded flow. Upgrading the SDK or setting an environment variable alone cannot enable it.</Notice>
+
+For embedded sign-in, skip the v0.1.0 installation commands below. Follow the [Authority main self-hosting guide](https://github.com/Seeridia/seer-authority-oss/blob/main/docs/self-host.md) and record the commit you build. Use a dedicated HTTPS frame host and set the same `SEER_FRAME_ORIGIN` on the issuer, gateway and application backend. Register the parent origin and full callback, then [verify the frame configuration](/identity#availability).
+
+## Upgrade and recovery
+
+Read the [changelog](/releases). Back up configuration and data, rehearse migration in isolation and restore compatible app and data versions together.
 
 For the v0.1.0 preview, use an unprivileged Unix account, Node.js 24, OpenSSL 3, Docker and Compose v2. Replace the synthetic domains with HTTPS origins you control. Check [release status](/releases) and choose a reviewed revision.
 

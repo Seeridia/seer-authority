@@ -1,6 +1,6 @@
 # SEER Authority 单机自托管
 
-适用于 v0.1.0 公开预览。此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
+适用于当前主分支。此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
 
 以下命令从仓库根目录在同一个 Bash 会话执行。使用非 root 用户，安装 Node.js 24、OpenSSL 3 或更高版本、带 BuildKit 的 Docker Engine 25+ 和 Compose 2.24+。使用常规 Linux Docker UID 映射。运行用户需要能访问 Docker，同时应当独占部署目录。Docker 管理权也意味着可以读取部署秘密。
 
@@ -77,6 +77,16 @@ curl --noproxy '*' -fsS --cacert "$state/authority/tls.ca" \
 四个端口只发布到宿主机回环。需要改宿主机端口时设置 `SEER_PUBLIC_PORT`、`SEER_PRIVATE_PORT`、`SEER_SERVICE_PORT`、`SEER_OPS_PORT`。公开网络只转发到 8443，优先使用 TCP 透传。若前置代理终止公开 TLS，须重新验证上游证书，固定 SNI 与 Host，并清除外来转发头。网关使用直连对端地址，代理后可能共享限流额度。管理网络可用分区 DNS 将同一公开域名的 443 经独立私有监听器透传至 8444。不要让公网请求选择私有上游，也不要给公网代理配置管理证书。服务与运维监听器同样保持隔离。
 
 正式使用前，替换 `.state/edge/` 中的两组服务器 PEM 证书链和配对私钥，叶证书在前，SAN 必须匹配。为 private、service、ops 分别配置独立的单一客户端 CA 与带 `clientAuth` 用途的客户端证书，严禁共用根密钥。只给实际调用者分发对应的客户端证书和私钥，签发私钥离线保管。更新后执行 `authority_compose up -d --no-deps --force-recreate edge`，改用实际信任链重复正反向检查。提前监测服务器证书、客户端证书与 CA 到期时间。撤销受损的客户端信任时轮换对应根及客户端，重新加载网关。
+
+### 同页登录（可选）
+
+使用 SDK 0.2.0 和当前主分支构建的身份中心。v0.1.0 预构建镜像仅支持跳转和弹窗。
+
+在 Compose 的环境文件设置 `SEER_FRAME_ORIGIN=https://login.example.org`。登录框必须使用独立的 HTTPS 主机，不能与身份中心、服务接口或接入网站共用。未设置时不开放该入口。
+
+为该域名配置有效证书。反向代理只转发 `GET /api/v1/frame?…`、`POST /api/v1/frame` 和 `GET /api/v1/frame/assets/<name>`。保留原 Host、Origin 和浏览器请求头，上游 TLS 仍使用身份中心域名验证证书。私网应用继续使用私网入口，保留原有网络和客户端证书限制。禁止缓存响应或记录查询参数、表单和 Cookie。
+
+在应用中登记完整回调地址和允许嵌入的网站来源。接入应用后端使用相同的 `SEER_FRAME_ORIGIN`。网站的 CSP 中 `frame-src` 允许 `'self'` 和登录框域名。发起登录的页面使用 `Referrer-Policy: same-origin`。如果遇到 `invalid_origin`，检查表单请求是否携带准确的 Origin。不要允许空来源。
 
 ## 3. 邮件和外部登录
 

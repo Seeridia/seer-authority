@@ -1,9 +1,36 @@
 ---
-title: 标准 OIDC 客户端
-description: 复用已有服务端认证库，按发现文档配置授权码流程。
+title: 接入已有的 OIDC 应用
+description: 如果应用已经支持 OpenID Connect，可以直接登记客户端。
 ---
 
+## 登记应用
+
+复制应用提供的回调地址，保留协议、主机、端口和完整路径。在控制台选择标准 OIDC。
+
 适用于能安全保存客户端密钥的 Web 后端。纯静态前端应先增加站点后端，或使用[SDK 接入路径](/quickstarts)。使用独立测试应用和固定 HTTPS 回调，先由管理员[登记客户端](/manage)。
+
+## 填写客户端配置
+
+| 设置 | 值 |
+| --- | --- |
+| Client ID | 使用本环境的客户端 ID |
+| Client Secret | 仅保存到受信服务端 |
+| Issuer | `https://id.example.com/api/auth`，保留路径 |
+| Redirect URI | `https://blog.example.com/auth/callback`，替换为认证库实际路由 |
+| 授权与响应 | `authorization_code`、`code` |
+| PKCE | `S256`，每次生成新 verifier |
+| Client authentication | `client_secret_basic`，仅在服务端换码 |
+| Scope | 先用 `openid`，按登记范围增加 `profile` 和 `email` |
+
+## 走完授权和回调
+
+<Flow steps={[["应用","发起请求"],["SEER","验证身份"],["应用后端","建立会话","allow"]]} />
+
+<Notice caution>确认应用如何结束已有会话。仅阻止再次登录，不代表旧会话已经结束。</Notice>
+
+让成熟的 OIDC 库为每次事务绑定 `state`、`nonce`、PKCE 和回调 URI。让库读取发现文档中的端点和公钥。禁用库默认添加但中心不接受的参数，例如未登记的 scope。
+
+回调只消费一次。验证 `state`，按发现元数据核对授权响应的 `iss`。使用相同的回调地址、`code_verifier` 和授权码换取令牌。让库校验签名、签发方、受众、有效期和 `nonce`。如果读取 UserInfo，校验 `sub` 一致。用 `(issuer, sub)` 查找本地用户，单独检查业务权限。
 
 ## 校验发现地址
 
@@ -27,23 +54,6 @@ for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
 console.log('Discovery OK')
 JS
 ```
-
-## 填写客户端配置
-
-| 设置 | 值 |
-| --- | --- |
-| Issuer | `https://id.example.com/api/auth`，保留路径 |
-| Redirect URI | `https://blog.example.com/auth/callback`，替换为认证库实际路由 |
-| 授权与响应 | `authorization_code`、`code` |
-| PKCE | `S256`，每次生成新 verifier |
-| Client authentication | `client_secret_basic`，仅在服务端换码 |
-| Scope | 先用 `openid`，按登记范围增加 `profile` 和 `email` |
-
-## 走完授权和回调
-
-让成熟的 OIDC 库为每次事务绑定 `state`、`nonce`、PKCE 和回调 URI。让库读取发现文档中的端点和公钥。禁用库默认添加但中心不接受的参数，例如未登记的 scope。
-
-回调只消费一次。验证 `state`，按发现元数据核对授权响应的 `iss`。使用相同的回调地址、`code_verifier` 和授权码换取令牌。让库校验签名、签发方、受众、有效期和 `nonce`。如果读取 UserInfo，校验 `sub` 一致。用 `(issuer, sub)` 查找本地用户，单独检查业务权限。
 
 ## Spring Security 原生登录实测
 

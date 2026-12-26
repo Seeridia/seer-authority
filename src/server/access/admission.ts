@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { createLocalJWKSet, errors, type JSONWebKeySet, jwtVerify } from "jose";
 import { z } from "zod";
+import { sessionMinutes } from "../../lib/policy";
 import type { Catalog } from "../admin/catalog";
 import { readJson } from "../body";
 import type { Database } from "../db";
@@ -114,15 +115,17 @@ export function accessEndpoint(
       const { access, flow, now } = current;
       if (flow.state === "admitted") return reject(409, "login_used");
       if (flow.state !== "redeemed") return deny();
-      const reader = access.purpose === "reader";
+      const reader =
+        access.purpose === "reader" && !access.proofRequired && !access.privateRequired;
       // Check alone is not proof of human activity. P0 caps management records
       // at the idle limit instead of extending them on background polling.
-      const lifetime = reader ? 7 * 86400_000 : 30 * 60_000;
+      const lifetime = sessionMinutes(access.minutes, reader) * 60_000;
       const [row] = await tx
         .insert(admission)
         .values({
           id: `acc_${randomBytes(24).toString("base64url")}`,
           transactionId: flow.id,
+          startedAt: now,
           expiresAt: new Date(
             Math.min(access.sessionExpiresAt.getTime(), now.getTime() + lifetime),
           ),
@@ -177,7 +180,11 @@ export function accessEndpoint(
         access.sessionExpiresAt <= now
       )
         return deny();
-      return allowed(200, row.record, access.purpose === "reader");
+      return allowed(
+        200,
+        row.record,
+        access.purpose === "reader" && !access.proofRequired && !access.privateRequired,
+      );
     });
   }
 

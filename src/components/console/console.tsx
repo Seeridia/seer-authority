@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiIssue, api, useRestoreGuard } from "@/components/workspace";
+import { AccessPage } from "./application-pages";
 import { ApplicationList } from "./applications";
 import { Audit } from "./audit";
 import { AccountDetails, Directory } from "./directory";
@@ -12,10 +13,17 @@ import { Deliveries } from "./operations";
 import { Overview } from "./overview";
 import { ActionProvider } from "./proof";
 import "./console.css";
+import "./authority.css";
 
 type Props = { page: Section; id?: string };
 function PageContent({ page, id }: Props) {
   switch (page) {
+    case "policies":
+    case "sets":
+    case "tests":
+    case "settings":
+    case "setup":
+      return <AccessPage page={page} />;
     case "overview":
       return <Overview />;
     case "users":

@@ -343,7 +343,7 @@ test("competing grants have one winner and deleting that admin never reopens boo
 });
 
 test("CLI defaults to closed, rejects extra arguments and accepts proofs only on stdin", async (t) => {
-  const { target, proof } = await candidate(t);
+  const { target, device, proof } = await candidate(t);
   function run(args: string[], configured = true, input = "") {
     return new Promise<number>((resolve, reject) => {
       const child = execFile(
@@ -360,15 +360,14 @@ test("CLI defaults to closed, rejects extra arguments and accepts proofs only on
             SEER_BOOTSTRAP_USER_ID: target.userId,
             SEER_BOOTSTRAP_FILE: configured ? target.file : undefined,
           },
-          timeout: 15_000,
+          // Each invocation includes a cold tsx start, also under parallel test load.
+          timeout: 30_000,
         },
         (error, stdout, stderr) => {
+          if (error?.killed) return reject(new Error("Bootstrap CLI timed out"));
           const status = error?.code ?? 0;
-          if (
-            typeof status !== "number" ||
-            stdout ||
-            !/^bootstrap: (issued|completed|denied)\n$/.test(stderr)
-          ) {
+          const expected = status === 2 ? "denied" : args[0] === "issue" ? "issued" : "completed";
+          if (typeof status !== "number" || stdout || stderr !== `bootstrap: ${expected}\n`) {
             return reject(new Error("Unexpected CLI output or exit"));
           }
           resolve(status);
@@ -382,7 +381,11 @@ test("CLI defaults to closed, rejects extra arguments and accepts proofs only on
   assert.equal(existsSync(target.file), false);
   assert.equal(await run(["issue"]), 0);
   assert.equal(await run(["complete"], true, "{"), 2);
-  assert.equal(await run(["complete"], true, JSON.stringify(proof)), 0);
+  // Generate the current proof after the preceding four processes have exited.
+  assert.equal(
+    await run(["complete"], true, JSON.stringify({ ...proof, code: device.generate() })),
+    0,
+  );
   assert.equal(await server.db.$count(authorityAdmin), 1);
 });
 

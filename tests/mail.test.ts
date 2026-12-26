@@ -123,7 +123,7 @@ test("V07 · a lab inbox cannot override Feishu or run on an ordinary issuer", a
   assert.equal(inbox.connections, 0);
 });
 
-test("V07 · seven authenticated TLS deliveries contain matching Chinese MIME alternatives", async (t) => {
+test("V07 · eight authenticated TLS deliveries contain matching Chinese MIME alternatives", async (t) => {
   const { inbox, send } = await capture(t);
   const mails: Mail[] = [
     { to, kind: "verify", url: link() },
@@ -133,12 +133,18 @@ test("V07 · seven authenticated TLS deliveries contain matching Chinese MIME al
     { to, kind: "password-changed" },
     { to, kind: "email-changed" },
     { to, kind: "factor-changed" },
+    { to, kind: "new-login", device: "Edge · Windows", at: new Date().toISOString() },
   ];
   const subjects = new Set<string>();
   for (const mail of mails) {
     await send(mail);
     const received = await inbox.waitFor(to, mail.kind);
     subjects.add(received.subject);
+    if (mail.kind === "new-login") {
+      for (const body of [received.text, received.html]) {
+        assert.ok(body.includes(mail.device) && body.includes("北京时间"));
+      }
+    }
     assert.ok(received.to === to && received.from === "mailer@authority.test");
     assert.ok(
       received.subject.includes("SEER Authority") && /[\u4e00-\u9fff]/.test(received.subject),
@@ -199,6 +205,10 @@ test("V07 · invalid envelopes and cross-purpose or malformed action links never
   await assert.rejects(send({ to, kind: "reset", url }), /Invalid mail/);
   await assert.rejects(send({ to, kind: "change", url: link("reset-password") }), /Invalid mail/);
   await assert.rejects(send({ to, kind: "email-changed", url } as Mail), /Invalid mail/);
+  await assert.rejects(
+    send({ to, kind: "new-login", device: "<img>", at: new Date().toISOString() }),
+    /Invalid mail/,
+  );
   await assert.rejects(send({ to, kind: "verify" } as Mail), /Invalid mail/);
   assert.equal(inbox.connections, 0);
 });
@@ -285,4 +295,12 @@ test("generic SMTP uses a verified TLS endpoint and refuses partial or mixed pro
     { FEISHU_SMTP_USER: "mixed@example.test" },
   ])
     assert.throws(() => mailerFromEnv({ ...env, ...patch }, issuer));
+});
+
+test("P19 · OTP mail has a six-digit code in both alternatives, without an activation link", async (t) => {
+  const { inbox, send } = await capture(t);
+  const code = "047136";
+  await send({ to, kind: "verify", code });
+  const delivered = await inbox.waitFor(to, "otp");
+  assert.ok(delivered.code === code && !delivered.url && delivered.html.includes(code));
 });

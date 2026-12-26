@@ -26,7 +26,7 @@ export const loginContext = z.strictObject({
 const target = z.strictObject({
   userId: z.string(),
   version: z.int(),
-  method: z.enum(["password", "passkey"]),
+  method: z.enum(["password", "passkey", "email"]),
   verified: z.boolean(),
   policy: z.string().optional(),
 });

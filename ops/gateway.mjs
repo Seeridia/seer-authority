@@ -68,7 +68,7 @@ export function classify(edge, method, url) {
       return "asset";
     if (/^\/_next\/static\/(chunks|media)\/[\w./~-]+\.(js|css|woff2|svg|png)$/.test(path))
       return "asset";
-    if (/^\/(visuals\/([a-h]\.png|flower\.svg|github\.svg)|icon\.svg|_next\/image)$/.test(path))
+    if (/^\/(visuals\/([a-h](-wide)?\.svg|flower\.svg|github\.svg)|icon\.svg|_next\/image)$/.test(path))
       return "image";
     if (pages.has(path)) return "page";
     if (edge === "private" && /^\/admin(?:\/[\w-]{1,128}){0,2}$/.test(path)) return "admin";
@@ -76,13 +76,13 @@ export function classify(edge, method, url) {
   if (protocol.has(`${method} ${path}`)) return "protocol";
   if (
     method === "POST" &&
-    /^\/api\/v1\/identity\/(sign-in|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
+    /^\/api\/v1\/identity\/(sign-in|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
       path,
     )
   )
     return "identity";
   if (
-    /^(GET (apps|profile|sessions|consents|activity)|PATCH profile|POST logout-all|DELETE (sessions|consents)\/[\w-]{1,128})$/.test(
+    /^(GET (apps|profile|sessions|consents|activity)|PATCH (profile|apps)|POST (profile|logout-all|logout-others)|DELETE sessions\/[\w-]{1,128}\/apps\/[\w-]{1,128}|DELETE (sessions|consents)\/[\w-]{1,128})$/.test(
       `${method} ${path.slice("/api/v1/me/".length)}`,
     ) &&
     path.startsWith("/api/v1/me/")
@@ -92,7 +92,7 @@ export function classify(edge, method, url) {
     edge === "private" &&
     ((method === "POST" && path === "/api/v1/step-up/verify") ||
       (/^(GET|POST|PUT|PATCH|DELETE)$/.test(method) &&
-        /^\/api\/v1\/admin\/(audit|overview|session|users|groups|clients|operations|deliveries)(?:\/[\w-]{1,128}){0,3}$/.test(
+        /^\/api\/v1\/admin\/(audit|overview|policies|session|users|groups|clients|operations|deliveries)(?:\/[\w-]{1,128}){0,3}$/.test(
           path,
         )))
   )
@@ -108,6 +108,7 @@ const forwarded = [
   "content-type",
   "cookie",
   "sec-fetch-site",
+  "sec-fetch-dest",
   "if-match",
   "idempotency-key",
   "rsc",
@@ -265,6 +266,17 @@ export function proxyClient(ranges) {
   };
 }
 
+// The outer proxy keeps the issuer SNI, and passes the exact frame Host.
+// The alias serves the isolated document only, never console or account routes.
+export function frameRoute(edge, issuer, host, method, url, configured = process.env.SEER_FRAME_ORIGIN) {
+  if (!host || host === issuer || url.length > 8192 || url.includes("#") ||
+    !((method === "GET" && (url.startsWith("/api/v1/frame?") || /^\/api\/v1\/frame\/assets\/[a-z-]{1,32}$/.test(url))) ||
+    (method === "POST" && url === "/api/v1/frame"))) return false;
+  return (edge === "public" || edge === "private") &&
+    configured === "https://" + host && URL.canParse(configured) &&
+    new URL(configured).origin === configured && new URL(configured).hostname !== new URL("https://" + issuer).hostname;
+}
+
 // Socket publication and secret loading stay outside the request handler.
 export function createGateway(edge, origin, proof, read, upstreamPort, forwardedClient) {
   if (!["public","private","service","ops"].includes(edge) ||
@@ -305,9 +317,10 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
     },
     async (req, res) => {
       try {
+        const frame = frameRoute(edge, origin.host, req.headers.host, req.method, req.url);
         if (
           req.socket.servername !== origin.hostname ||
-          req.headers.host !== origin.host ||
+          (!frame && req.headers.host !== origin.host) ||
           req.headersDistinct.host?.length !== 1
         )
           return fail(res, 421);
@@ -317,7 +330,7 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           req.headers["content-encoding"]
         )
           return fail(res, 400);
-        const route = classify(edge, req.method, req.url);
+        const route = frame ? (req.url.startsWith("/api/v1/frame/assets/") ? "image" : "frame") : classify(edge, req.method, req.url);
         if (!route) return fail(res, 404);
         if (internal) {
           // A full claim plus 25 acknowledgements must not starve live checks.
@@ -337,7 +350,9 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           if (next - now > capacity*1000/rate) return fail(res, 429);
           limits.set(id, { fullAt: next });
         }
-        const limit = internal ? 17000 : 32768;
+        const limit = internal ? 17000 :
+          route === "admin" && ["/api/v1/admin/policies", "/api/v1/admin/policies/tests"].includes(req.url) ? 131072 :
+          route === "account" && req.url === "/api/v1/me/profile" ? 57344 : 32768;
         if (Number(req.headers["content-length"]) > limit) return fail(res, 413);
         const input = await collect(req, limit);
         if (!input) return fail(res, 413);
@@ -348,7 +363,7 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
         if (!client) return fail(res, 400);
         const headers = upstream(
           edge,
-          origin.host,
+          frame ? req.headers.host : origin.host,
           client,
           req.headers,
           proof,

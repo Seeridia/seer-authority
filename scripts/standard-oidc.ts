@@ -115,9 +115,10 @@ async function exercise(page: Page, lab: Lab, client: Client, person: Person) {
 
   phase = "login and consent";
   await page.waitForURL((url) => url.origin === lab.origin && url.pathname === "/sign-in");
+  await page.getByRole("button", { name: "使用用户名和密码", exact: true }).click();
   await page.locator("#email").fill(person.email);
   await page.locator("#password").fill(person.password);
-  await page.getByRole("button", { name: "登录并继续", exact: true }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.waitForURL((url) => url.origin === lab.origin && url.pathname === "/consent");
   const [callback] = await Promise.all([
     page.waitForRequest((req) => req.url().startsWith(`${client.callback}?`)),
@@ -214,7 +215,7 @@ async function run() {
     channel:
       !existsSync(chromium.executablePath()) && existsSync("/Applications/Google Chrome.app")
         ? "chrome"
-        : "chromium",
+        : undefined,
   });
   cleanup.defer(() => browser.close());
   signal.addEventListener("abort", () => void browser.close(), { once: true });

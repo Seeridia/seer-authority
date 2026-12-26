@@ -1,0 +1,98 @@
+{
+  "0.2.0": {
+    "embedded": true,
+    "brand": true,
+    "visuals": true,
+    "frameworks": [
+      "node",
+      "express",
+      "next",
+      "nuxt",
+      "fastapi"
+    ],
+    "frontends": [
+      "html",
+      "react",
+      "vue",
+      "svelte"
+    ],
+    "modes": [
+      "redirect",
+      "popup",
+      "embedded"
+    ],
+    "login": "export interface SignInOptions {\n  mode?: 'popup' | 'redirect' | 'embedded'\n  /** Mount inline instead of using the in-page dialog. */\n  container?: HTMLElement\n  returnTo?: string\n  method?: 'github' | 'passkey'\n  fallback?: boolean\n}",
+    "browser": "export interface AuthOptions extends SignInOptions {\n  basePath?: string\n  initialSession?: Session\n  timeoutMs?: number\n}\nexport interface WidgetOptions extends AuthOptions {\n  client?: BrowserAuth\n  locale?: string\n  card?: boolean\n  label?: string\n  onChange?: (state: Snapshot) => void\n}",
+    "react": "export type ButtonProps = SignInOptions & {\n  children?: ReactNode\n  locale?: string\n  className?: string\n  disabled?: boolean\n}",
+    "vue": "export const SignInButton: DefineComponent<SignInOptions & { locale?: string }>",
+    "svelte": "export type SignInProps = SignInOptions & { client?: BrowserAuth; locale?: string; children?: Snippet }",
+    "session": "export type User = Readonly<{\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}>\nexport type Session = { status: 'anonymous'; user?: null } | { status: 'authenticated'; user: User }",
+    "server": "export interface PublicUser {\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}\nexport interface ServerSession {\n  issuer: string\n  subject: string\n  user: PublicUser\n  /** Absolute time in Unix milliseconds. */\n  expiresAt: number\n}",
+    "routes": [
+      "POST /auth/login",
+      "GET /auth/callback",
+      "GET /auth/session",
+      "POST /auth/complete",
+      "POST /auth/cancel",
+      "POST /auth/logout"
+    ]
+  },
+  "0.1.4": {
+    "embedded": false,
+    "brand": true,
+    "visuals": false,
+    "frameworks": [
+      "node",
+      "express",
+      "next",
+      "nuxt",
+      "fastapi"
+    ],
+    "frontends": [],
+    "modes": [],
+    "login": "export interface SignInOptions {\n  mode?: 'popup' | 'redirect'\n  returnTo?: string\n  method?: 'github' | 'passkey'\n  fallback?: boolean\n}",
+    "browser": "export interface AuthOptions extends SignInOptions {\n  basePath?: string\n  initialSession?: Session\n  timeoutMs?: number\n}\nexport interface WidgetOptions extends AuthOptions {\n  client?: BrowserAuth\n  locale?: string\n  card?: boolean\n  label?: string\n  onChange?: (state: Snapshot) => void\n}",
+    "react": "export type ButtonProps = SignInOptions & {\n  children?: ReactNode\n  locale?: string\n  className?: string\n  disabled?: boolean\n}",
+    "vue": "export const SignInButton: DefineComponent<SignInOptions & { locale?: string }>",
+    "svelte": "export type SignInProps = SignInOptions & { client?: BrowserAuth; locale?: string; children?: Snippet }",
+    "session": "export type User = Readonly<{\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}>\nexport type Session = { status: 'anonymous'; user?: null } | { status: 'authenticated'; user: User }",
+    "server": "export interface PublicUser {\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}\nexport interface ServerSession {\n  issuer: string\n  subject: string\n  user: PublicUser\n  /** Absolute time in Unix milliseconds. */\n  expiresAt: number\n}",
+    "routes": [
+      "POST /auth/login",
+      "GET /auth/callback",
+      "GET /auth/session",
+      "POST /auth/complete",
+      "POST /auth/cancel",
+      "POST /auth/logout"
+    ]
+  },
+  "0.1.0": {
+    "embedded": false,
+    "brand": false,
+    "visuals": false,
+    "frameworks": [
+      "node",
+      "express",
+      "next",
+      "nuxt",
+      "fastapi"
+    ],
+    "frontends": [],
+    "modes": [],
+    "login": "export interface SignInOptions {\n  mode?: 'popup' | 'redirect'\n  returnTo?: string\n  method?: 'github' | 'passkey'\n  fallback?: boolean\n}",
+    "browser": "export interface AuthOptions extends SignInOptions {\n  basePath?: string\n  initialSession?: Session\n  timeoutMs?: number\n}\nexport interface WidgetOptions extends AuthOptions {\n  client?: BrowserAuth\n  locale?: string\n  card?: boolean\n  label?: string\n  onChange?: (state: Snapshot) => void\n}",
+    "react": "export type ButtonProps = SignInOptions & {\n  children?: ReactNode\n  locale?: string\n  className?: string\n  disabled?: boolean\n}",
+    "vue": "export const SignInButton: DefineComponent<SignInOptions & { locale?: string }>",
+    "svelte": "export type SignInProps = SignInOptions & { client?: BrowserAuth; locale?: string; children?: Snippet }",
+    "session": "export type User = Readonly<{\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}>\nexport type Session = { status: 'anonymous'; user?: null } | { status: 'authenticated'; user: User }",
+    "server": "export interface PublicUser {\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}\nexport interface ServerSession {\n  issuer: string\n  subject: string\n  user: PublicUser\n  /** Absolute time in Unix milliseconds. */\n  expiresAt: number\n}",
+    "routes": [
+      "POST /auth/login",
+      "GET /auth/callback",
+      "GET /auth/session",
+      "POST /auth/complete",
+      "POST /auth/cancel",
+      "POST /auth/logout"
+    ]
+  }
+}

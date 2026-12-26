@@ -3,8 +3,9 @@ import { type Catalog, registeredPolicy } from "../admin/catalog";
 import { clientFields, protocolFields, validProtocol } from "../admin/client-record";
 import type { Database } from "../db";
 import { oauthClient, session, twoFactor, user } from "../db/auth-schema";
-import { clientPolicy, grantVersion, membership, principal } from "../db/schema";
+import { clientPolicy, grantVersion, principal } from "../db/schema";
 import { usableIdentity } from "../identity/address";
+import { groupsOf, membershipAllows, published } from "./rules";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Actor = { userId: string; sessionId: string; clientId: string };
@@ -30,6 +31,7 @@ async function policy(tx: Tx, userId: string, clientId: string, apps?: Catalog) 
     .from(grantVersion)
     .where(and(eq(grantVersion.userId, userId), eq(grantVersion.clientId, clientId)));
   return {
+    privateRequired: app.private,
     policyVersion: app.policyVersion,
     grantVersion: version?.version ?? 1,
     purpose: app.purpose,
@@ -106,21 +108,38 @@ export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), a
     return;
   const app = await policy(tx, userId, clientId, apps);
   if (!app) return;
-  const { requiredGroup, purpose } = app;
-  if (purpose !== "reader") {
-    if (!requiredGroup || !current.mfa || !current.emailVerified) return;
-    const [member] = await tx
-      .select()
-      .from(membership)
-      .where(and(eq(membership.userId, userId), eq(membership.group, requiredGroup)))
-      .for("share");
-    if (!member) return;
-  }
+  const { book } = await published(tx);
+  const configured = book.apps.find((a) => a.clientId === clientId);
+  if (!configured) return;
+  const managed = app.purpose !== "reader";
+  const proofRequired = managed || configured.mfa;
+  const privateRequired = app.privateRequired || configured.privateNetwork;
+  if ((proofRequired && !current.mfa) || (managed && !current.emailVerified)) return;
+  if (
+    !membershipAllows(
+      book,
+      {
+        id: clientId,
+        group: app.requiredGroup,
+        private: privateRequired,
+        name: "",
+        enabled: true,
+        redirects: [],
+        managed,
+      },
+      userId,
+      await groupsOf(tx, userId),
+    )
+  )
+    return;
   // A blocked statement can outlive the session while waiting for a policy lock.
   if (current.expiresAt <= clock()) return;
   return {
     ...actor,
     ...app,
+    proofRequired,
+    privateRequired,
+    minutes: configured.minutes,
     securityVersion: account.securityVersion,
     sessionExpiresAt: current.expiresAt,
   };

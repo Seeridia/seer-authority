@@ -1,0 +1,296 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { embeddedRequirement, frontend, frontends, pythonInstall, type Pair } from "@/lib/examples";
+import { authority, authorityVersion, prefix, sdk, url, type Lang } from "@/lib/navigation";
+import { useVersion, readPreference, savePreference } from "./preferences";
+import contracts from "@/lib/sdk-contract.json";
+import { Asset } from "./asset";
+import { Code } from "./code";
+import { CopyButton } from "./controls";
+
+export function Embedded({ children, fallback }: { children: ReactNode; fallback?: string }) {
+  const { release } = useVersion();
+  return contracts[release].embedded ? children : fallback ? <p>SDK {release} · {fallback}</p> : null;
+}
+
+export function ComponentDemo({ lang }: { lang: Lang }) {
+  const zh = lang === "zh";
+  const { release } = useVersion();
+  const [front, setFront] = useState<Pair["front"]>("react");
+  const [phase, setPhase] = useState("idle");
+  const states = {
+    idle: zh ? "使用 SEER 登录" : "Sign in with SEER",
+    waiting: zh ? "等待确认 · 点击取消" : "Waiting · Cancel",
+    blocked: zh ? "弹窗被阻止 · 改用整页" : "Popup blocked · Use redirect",
+    review: zh ? "等待审核 · DEMO-01" : "Pending review · DEMO-01",
+    authenticated: zh ? "River · 退出此应用" : "River · Sign out",
+  };
+  useEffect(() => {
+    const requested = new URLSearchParams(location.search).get("frontend") ?? readPreference("seer-docs-component");
+    if (requested && Object.hasOwn(frontends, requested)) {
+      savePreference("seer-docs-component", requested);
+      setFront(requested as Pair["front"]);
+    }
+  }, []);
+  const contract = contracts[release];
+  const [title, snippet] = frontend(front, lang, undefined, release, contract.embedded);
+  const vue = front === "vue";
+  useEffect(() => {
+    if (vue && location.hash && location.hash !== "#example") document.querySelector(":target")?.scrollIntoView();
+  }, [vue]);
+  const preview = <div className="preview" id="preview" data-section={zh ? "预览" : "Preview"}>
+    <button className="sign" onClick={() => setPhase(phase === "idle" ? "waiting" : "idle")}>
+      <Asset name="flower-button"/><span role="status">{states[phase as keyof typeof states]}</span>
+    </button>
+    <label>{frontends[front]}　/　{zh ? "简体中文" : "English"}
+      <select aria-label={zh ? "状态示意，不发起登录" : "Preview only, no sign-in"} value={phase} onChange={e => setPhase(e.target.value)}>
+        {Object.keys(states).map(name => <option key={name} value={name}>{name === "idle" ? (zh ? "仅预览，不登录" : "Preview only") : states[name as keyof typeof states]}</option>)}
+      </select>
+    </label>
+    {phase !== "idle" && <small>{zh ? "仅示意，不发起登录或读取账户。" : "Illustration only. No login or account lookup."}</small>}
+  </div>;
+  return <div data-front={front}>
+    <h1>{vue ? (zh ? "在 Vue 中使用登录按钮" : "Sign-in button for Vue") : front === "browser" ? "mountSignIn" : "SignInButton"}</h1>
+    <p className="intro">{vue ? (zh ? "在应用入口注册 SeerAuth，然后在组件中使用 SignInButton。" : "Register SeerAuth at startup and render SignInButton.") :
+      zh ? `在 ${frontends[front]} 页面中添加 SEER 登录按钮。` : `Add SEER sign-in to a ${frontends[front]} page.`}</p>
+    {!vue && preview}
+    <div id="example" className="tabs" data-section={vue ? undefined : zh ? "示例" : "Example"}>
+      {(["react", "vue", "svelte", "browser"] as const).map(id => <button key={id} aria-pressed={front === id}
+        onClick={() => {
+          const address = new URL(location.href);
+          address.searchParams.set("frontend", id);
+          if (address.hash) address.hash = "example";
+          history.replaceState(history.state, "", address);
+          savePreference("seer-docs-component", id);
+          setFront(id); setPhase("idle");
+        }}>{frontends[id]}</button>)}
+    </div>
+    {vue && <>
+      <Code lang={lang} id="install" section={zh ? "安装" : "Install"} compact title={zh ? "终端" : "Terminal"}>{`npm install --save-exact @seeridia/authority@${release} @seeridia/authority-vue@${release}`}</Code>
+      <Code lang={lang} id="register" section={zh ? "注册插件" : "Register the plugin"} title="main.js">{`import { createApp } from 'vue'
+import { SeerAuth } from '@seeridia/authority-vue'
+import App from './App.vue'
+
+createApp(App).use(SeerAuth).mount('#app')`}</Code>
+    </>}
+    {front === "browser" && <p>{zh ? "先放置容器" : "Create a mount point first"} <code>{'<div id="sign-in"></div>'}</code></p>}
+    <Code lang={lang} id={vue ? "render" : undefined} section={vue ? (zh ? "渲染按钮" : "Render the button") : undefined}
+      title={vue ? "App.vue" : title}>{snippet}</Code>
+    {vue && preview}
+    <h2 id="props">{zh ? "属性" : "Properties"}</h2>
+    <div className="table-wrap" tabIndex={0} role="region" aria-label={zh ? "属性" : "Properties"}>
+      <table><thead><tr><th>{zh ? "名称" : "Name"}</th><th>{zh ? "默认值" : "Default"}</th><th>{zh ? "说明" : "Description"}</th></tr></thead>
+        <tbody>{[
+          ["mode", "redirect", contract.embedded
+            ? (zh ? "整页 redirect、弹窗 popup 或同页 embedded。" : "Use redirect, popup or embedded.")
+            : (zh ? "整页 redirect 或弹窗 popup。" : "Use redirect or popup.")],
+          ...(contract.embedded ? [["container", "—", zh ? "传入 HTMLElement，在该元素内显示同页登录框。默认使用对话框。" :
+            "Pass an HTMLElement for an inline frame. Embedded mode opens a dialog by default."]] : []),
+          ["locale", "en", zh ? "使用 zh-CN 显示中文。" : "Use zh-CN for Chinese."],
+          ...(front === "react" ? [["disabled", "false", zh ? "禁止发起新的登录。" : "Prevent new sign-in attempts."]] : []),
+          ["returnTo", zh ? "当前路径" : "Current path", zh ? "成功后返回的本站路径。" : "Local path after sign-in."],
+          ["fallback", "true", zh ? "弹窗不可用时改为整页跳转。" : "Use redirect when the popup is unavailable."],
+          ["method", "—", zh ? "整页或弹窗登录可指定 github 或 passkey。" : "Optional github or passkey for redirect and popup."],
+        ].map(([name, value, description]) => <tr key={name}><td>{name}</td><td>{value}</td><td>{description}</td></tr>)}</tbody>
+      </table>
+    </div>
+    <details className="evidence">
+      <summary>{zh ? "查看类型定义" : "View type declarations"}</summary>
+      <Code lang={lang} title="@seeridia/authority">{contract.login}</Code>
+      <Code lang={lang} title={front === "browser" ? "@seeridia/authority" : "@seeridia/authority-" + front}>{contract[front]}</Code>
+    </details>
+    <div id="embedded" className="callout" data-section={zh ? "同页模式" : "Embedded mode"}><Asset name="info"/>
+      <div>{contract.embedded
+        ? embeddedRequirement[lang] + (zh ? "设置 SEER_FRAME_ORIGIN，登记网站来源。由登录框提供验证方式，省略 method。" :
+          " Set SEER_FRAME_ORIGIN and register the parent origin. Omit method so the frame can offer available sign-in methods.")
+        : (zh ? `SDK ${release} 仅支持整页和弹窗登录。使用同页登录请切换到 0.2.0。` :
+          `SDK ${release} supports redirect and popup only. Switch to 0.2.0 for embedded sign-in.`)}</div>
+    </div>
+    <a href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "检查同页登录条件" : "Check embedded sign-in availability"} <Asset name="open"/></a>
+    <h2 id="brand">{zh ? "品牌资源" : "Brand assets"}</h2>
+    {contract.brand ? <>
+      <p>{zh ? "浏览器包提供矢量标志、按钮样式与设计变量。先导入基础样式，再导入按钮样式。" : "The browser package ships a vector mark, button styles and design tokens. Load the base CSS first."}</p>
+      <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/style.css'\nimport '@seeridia/authority/brand/button.css'"}</Code>
+      <a href={sdk + "/tree/v" + release + "/packages/browser/brand"}>seer.svg · tokens.json <Asset name="open"/></a>
+    </> : <p>{zh ? "该版本没有品牌资源，请切换到 SDK 0.1.4 或 0.2.0。" : "Switch to SDK 0.1.4 or 0.2.0 for brand assets."}</p>}
+    {contract.visuals && <VisualLibrary zh={zh}/>}
+  </div>;
+}
+
+export function SessionExample({ lang }: { lang: Lang }) {
+  const zh = lang === "zh";
+  const { release } = useVersion();
+  const contract = contracts[release];
+  const [guest, setGuest] = useState(false);
+  return <>
+    <div className="endpoint" id="request" data-section={zh ? "请求" : "Request"}>
+      <strong>GET</strong><code>/auth/session</code><CopyButton lang={lang} value="/auth/session" icon="path-copy"/>
+    </div>
+    <Code compact title="JavaScript" lang={lang}>{"const res = await fetch('/auth/session')\nconst session = await res.json()"}</Code>
+    <h2 id="response">{zh ? "响应示例" : "Example response"}</h2>
+    <div className="tabs">
+      <button aria-pressed={!guest} onClick={() => setGuest(false)}>200　{zh ? "已登录" : "Signed in"}</button>
+      <button aria-pressed={guest} onClick={() => setGuest(true)}>200　{zh ? "访客" : "Guest"}</button>
+    </div>
+    <div aria-live="polite"><Code title="application/json" lang={lang}>{guest ? '{\n  "status": "anonymous"\n}' :
+      '{\n  "status": "authenticated",\n  "user": { "id": "user_demo_01", "displayName": "River" }\n}'}</Code></div>
+    <p>{zh ? "访客的 status 为 anonymous。请求返回 200 不代表用户已登录。" : "Guests have status anonymous. Check status even when the request returns 200."}</p>
+    <details className="evidence">
+      <summary>{zh ? "浏览器与服务端会话类型" : "Browser and server session types"}</summary>
+      <Code lang={lang} title="@seeridia/authority">{contract.session}</Code>
+      <Code lang={lang} title="@seeridia/authority-server">{contract.server}</Code>
+    </details>
+    <h2 id="logout">{zh ? "退出" : "Sign out"}</h2>
+    <p>{zh ? "向 /auth/logout 发送同源 POST 请求。返回 204 后只结束本站会话。" : "POST to /auth/logout on the same origin. A 204 ends only the site session."}</p>
+    <h2 id="protected">{zh ? "受保护的资源" : "Protected resources"}</h2>
+    <p>{zh ? "未登录返回 401，已登录但无权访问返回 403，暂时无法检查时返回 503。" : "Expect 401 when anonymous, 403 when denied and 503 when verification is unavailable."}</p>
+  </>;
+}
+
+export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python" | "cli" | "download" | "pack" }) {
+  const { release } = useVersion();
+  const zh = lang === "zh";
+  const { frameworks, frontends, modes } = contracts[release];
+  const [framework, setFramework] = useState("express");
+  const front = framework === "next" ? "react" : framework === "nuxt" ? "vue" : "html";
+  const commands = {
+    browser: `npm install --save-exact @seeridia/authority@${release}`,
+    python: `${pythonInstall(release)}
+python -m pip check
+python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"`,
+    cli: `npm install -D --save-exact @seeridia/create-authority@${release}
+npx create-authority init --framework ${framework}`,
+    download: `gh release download v${release} --repo Seeridia/seer-sdk --dir seer-sdk/dist
+(cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)`,
+    pack: `git clone --branch v${release} --depth 1 https://github.com/Seeridia/seer-sdk.git
+cd seer-sdk
+npm ci --ignore-scripts
+npm run pack
+(cd dist && shasum -a 256 -c SHA256SUMS)`,
+  };
+  return <>
+    {name === "cli" && <label>{zh ? "初始化框架" : "Initial framework"}　<select value={framework} onChange={e => setFramework(e.target.value)}>
+      {frameworks.map(id => <option key={id}>{id}</option>)}
+    </select></label>}
+    <Code lang={lang} title={"SDK " + release}>{commands[name]}</Code>
+    {name === "cli" && frontends.length > 0 && <>
+      <p>{zh ? "若要同时生成前端示例，给 init 添加 --frontend 和 --mode。同页登录示例如下。配置服务端环境后运行第二条命令。" :
+        "Add --frontend and --mode to init to include a frontend example. For embedded sign-in, run the second command after setting the server environment."}</p>
+      <p><code>--frontend</code> · {frontends.join(" / ")}　<code>--mode</code> · {modes.join(" / ")}</p>
+      <Code lang={lang} title={zh ? "同页登录" : "Embedded sign-in"}>{`npx create-authority init --framework ${framework} --frontend ${front} --mode embedded
+npx create-authority doctor --offline --embedded`}</Code>
+      <p>{embeddedRequirement[lang]} <a href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "配置 SEER_FRAME_ORIGIN" : "Configure SEER_FRAME_ORIGIN"}</a></p>
+    </>}
+    {name === "cli" && <a href={sdk + "/releases/download/v" + release + "/seeridia-create-authority-" + release + ".tgz"}>GitHub Release · CLI {release}</a>}
+    {name === "python" && <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI · {zh ? "预期版本" : "Expected version"} {release}</a>}
+  </>;
+}
+
+export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNode }) {
+  const zh = lang === "zh";
+  const { release, select } = useVersion();
+  const [server, setServer] = useState(false);
+  useEffect(() => {
+    function sync() {
+      if (location.hash === "#authority") setServer(true);
+      else if (["#embedded-release", "#brand-kit", "#preview-release"].includes(location.hash)) setServer(false);
+    }
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  function showAuthority(active: boolean) {
+    const address = new URL(location.href);
+    address.hash = active ? "authority" : "embedded-release";
+    history.replaceState(history.state, "", address);
+    setServer(active);
+  }
+  return <>
+    <div className="tabs">
+      <button aria-pressed={!server} onClick={() => showAuthority(false)}>SDK</button>
+      <button aria-pressed={server} onClick={() => showAuthority(true)}>SEER Authority</button>
+    </div>
+    {server ? <>
+      <h2 id="authority">SEER Authority {authorityVersion}</h2>
+      <p>{zh ? "提供 Linux AMD64 的 Web 与任务镜像、摘要及校验文件。" : "Linux AMD64 web and jobs images with digests and checksums."}</p>
+      <p>{embeddedRequirement[lang]}</p>
+      <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
+      <p><a href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</a></p>
+    </> : <>
+      <h2 id="embedded-release">0.2.0　·　{zh ? "同页登录" : "Embedded sign-in"}</h2>
+      <p>{zh ? "浏览器和框架按钮支持同页登录，Node.js 与 Python 后端负责确认本站会话。CLI 可生成前端示例并检查登录框配置。浏览器包新增八组横竖版 SVG。" :
+        "Browser and framework buttons support embedded sign-in with Node.js and Python backends. The CLI generates frontend examples and checks frame settings. The browser package adds eight pairs of portrait and landscape SVGs."}</p>
+      <p>{embeddedRequirement[lang]}</p>
+      {!contracts[release].embedded && <button className="inline" onClick={() => select("0.2.0")}>{zh ? "切换到 SDK 0.2.0" : "Switch to SDK 0.2.0"}</button>}
+      <a href={url(lang, "identity") + "?version=0.2.0#availability"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></a>
+      <h2 id="brand-kit">0.1.4　·　{zh ? "品牌资源" : "Brand assets"}</h2>
+      <p>{zh ? "浏览器包增加官方花标、按钮样式与设计变量。原有登录方式和权限不变。" : "The browser package adds the SEER mark, button styles and tokens. Sign-in modes and access rules are unchanged."}</p>
+      {contracts[release].brand ? <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/brand/button.css'"}</Code> :
+        <button className="inline" onClick={() => select("0.1.4")}>{zh ? "切换到 SDK 0.1.4" : "Switch to SDK 0.1.4"}</button>}
+      <a href={url(lang, "components") + "?version=0.1.4#brand"}>{zh ? "预览按钮与标志" : "Preview the button and mark"} <Asset name="open"/></a>
+      <h2 id="preview-release">0.1.0　·　{zh ? "公开预览" : "Public preview"}</h2>
+      <p>{zh ? "提供浏览器、Node.js、React、Vue、Svelte、Next.js、Nuxt 和 Python 示例。0.1.0 的 Python 包已通过全新环境安装。" : "Browser, Node.js, React, Vue, Svelte, Next.js, Nuxt and Python examples. The 0.1.0 Python package passed a clean install."}</p>
+      <h2 id="selected-release">{zh ? "所选版本" : "Selected release"} · SDK {release}</h2>
+      <p>
+        <a href={sdk + "/releases/tag/v" + release}>GitHub Release v{release}</a> · <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI {release}</a>
+      </p>
+      {children}
+    </>}
+  </>;
+}
+
+export function AccessExample({ lang }: { lang: Lang }) {
+  const zh = lang === "zh";
+  const [skip, setSkip] = useState(false);
+  return <details className="evidence"><summary>{zh ? "查看模拟结果" : "View simulation"}</summary>
+    <p>{zh ? "本地规则示例，假设维护人员已经通过私网与双重验证。" : "Local illustration. Assume a maintainer has passed network and two-factor checks."}</p>
+    <label><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)}/> {zh ? "从第 1 条规则中排除示例用户" : "Exclude the sample user from rule 1"}</label>
+    <p role="status">{skip ? (zh ? "跳过第 1 条，第 2 条允许维护组。" : "Skip rule 1. Rule 2 allows maintainers.") :
+      (zh ? "第 1 条已阻止，后续规则不再执行。" : "Rule 1 blocks access. Evaluation stops.")}</p>
+  </details>;
+}
+
+const themes = [
+  ["a", "花序", "Bloom", "#1E53B0", "#99C7FF"],
+  ["b", "日行", "Hills", "#266E46", "#89DC9F"],
+  ["c", "星轨", "Orbit", "#283972", "#A3B5FF"],
+  ["d", "拼合", "Mosaic", "#A53756", "#FFA6BB"],
+  ["e", "蓝庭", "Garden", "#2466D7", "#95B7FF"],
+  ["f", "晚汐", "Sunset", "#AF440F", "#FFAA7D"],
+  ["g", "月门", "Moon gate", "#4945B5", "#BBB2FF"],
+  ["h", "回环", "Loop", "#055B50", "#7CDCC1"],
+] as const;
+
+function VisualLibrary({ zh }: { zh: boolean }) {
+  const [selected, select] = useState(0);
+  const [id, name, english, light, dark] = themes[selected];
+  const title = zh ? name : english;
+  const portraits = prefix + "/visuals/" + id;
+  return <section className="visual-library">
+    <h2 id="visuals">{zh ? "主视觉" : "Backgrounds"}</h2>
+    <p>{zh ? "每个主题有两种构图。竖版用于登录侧栏，横版用于页头和移动端。下载 SVG 即可使用。" :
+      "Use the portrait artwork for the sign-in panel and the landscape version for banners and mobile layouts. Both are static SVGs."}</p>
+    <div className="visual-picker" role="group" aria-label={zh ? "选择主题" : "Choose artwork"}>
+      {themes.map(([key, cn, en], index) => <button key={key} type="button" aria-pressed={index === selected}
+        aria-label={key.toUpperCase() + " " + (zh ? cn : en)} onClick={() => select(index)}>
+        <img src={prefix + "/visuals/" + key + "-wide.svg"} alt=""/>
+      </button>)}
+    </div>
+    <div className="visual-sample" aria-live="polite">
+      <strong>{id.toUpperCase()}　{title}</strong>
+      <span><i style={{ backgroundColor: light }}/>{zh ? "浅色" : "Light"} {light}</span>
+      <span><i style={{ backgroundColor: dark }}/>{zh ? "深色" : "Dark"} {dark}</span>
+    </div>
+    <div className="visual-pair">
+      {(["", "-wide"] as const).map(suffix => {
+        const label = suffix ? (zh ? "横版" : "Landscape") : (zh ? "竖版" : "Portrait");
+        const src = portraits + suffix + ".svg";
+        return <a key={suffix} href={src} download={"seer-" + id + suffix + ".svg"}>
+          <img src={src} alt={title + " · " + label}/><span>{zh ? "下载" : "Download "}{label} SVG ↓</span>
+        </a>;
+      })}
+    </div>
+    <p>{zh ? "浏览器包中的示例路径" : "Example browser package export"} <code>@seeridia/authority/brand/visuals/{id}.svg</code></p>
+  </section>;
+}

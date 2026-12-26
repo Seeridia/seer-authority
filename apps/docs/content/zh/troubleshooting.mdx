@@ -1,7 +1,25 @@
 ---
-title: 故障排查
-description: 从错误码或浏览器症状定位登录、会话与部署问题。
+title: 排查登录问题
+description: 先看请求失败在哪一步。不要复制密钥、验证码、令牌或完整回调参数。
 ---
+
+<h2 id="callback"><span className="error-code">invalid_request</span> 回调地址不一致</h2>
+
+检查客户端是否启用。回调地址需完全匹配。以下请求在路径末尾多了斜杠。
+
+```text
+登记    https://blog.example.org/auth/callback
+请求    https://blog.example.org/auth/callback/
+```
+
+| 情况 | 排查方法 |
+| --- | --- |
+| 401 · 未登录 | 重新登录，确认本站会话已建立 |
+| 403 · 无权访问 | 检查当前账户和应用规则 |
+| 503 · 暂时无法检查 | 恢复检查服务后重试 |
+| 登录方式不可用 | 检查当前浏览器和已绑定的凭据 |
+
+<Notice>服务异常时不要显示管理内容。保留用户的草稿。</Notice>
 
 先记录发生阶段、时间、包版本、HTTP 状态和脱敏参考号。避免导出包含 Cookie、授权码、原始回调 URL、令牌或请求体的日志。
 
@@ -9,7 +27,7 @@ description: 从错误码或浏览器症状定位登录、会话与部署问题�
 
 出现 `E404` 或 `ETARGET` 时，检查当前 npm registry 能否解析命令中的精确版本。若缺少某个 SDK 包，在[选择器](/quickstarts)改选 GitHub Release，或[下载校验归档](/releases)后选本地 tgz。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
 
-FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]==0.1.0'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [PyPI 安装步骤](/sdk)。
+FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [PyPI 安装步骤](/sdk)。
 
 ## 发现或换码失败
 

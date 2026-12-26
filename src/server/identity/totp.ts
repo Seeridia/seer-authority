@@ -144,7 +144,7 @@ export async function proveStepUp(
       { userId, sessionId, clientId: fields.client_id },
       { id: ctx.id, nonce: fields.nonce, query: fields },
     );
-    if (current?.flow.state !== "pending" || current.access.purpose === "reader") return false;
+    if (current?.flow.state !== "pending" || !current.access.proofRequired) return false;
     const { now } = current;
     const decision = await verifyStep(tx, key, userId, code);
     if (decision !== "accepted") {

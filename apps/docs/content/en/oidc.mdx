@@ -1,9 +1,36 @@
 ---
-title: Standard OIDC
-description: Connect an existing server-side library using discovery and the authorization code flow.
+title: Connect an existing OIDC app
+description: Register a client for an application that already supports OpenID Connect.
 ---
 
+## Register your app
+
+Copy the callback URL exactly, including scheme, host, port and full path. Choose standard OIDC in the console.
+
 Use a confidential web client that can keep credentials on a server. A static frontend needs a backend. See [SDK guides](/quickstarts) for options. [Register a test client](/manage) with one fixed HTTPS callback before continuing.
+
+## Configure the client
+
+| Setting | Value |
+| --- | --- |
+| Client ID | Use the client ID for this environment |
+| Client Secret | Store on the trusted backend only |
+| Issuer | `https://id.example.com/api/auth` including the path |
+| Redirect URI | `https://blog.example.com/auth/callback` or the route your library provides |
+| Grant and response | `authorization_code` and `code` |
+| PKCE | `S256` with a fresh verifier per transaction |
+| Client authentication | `client_secret_basic` on the server |
+| Scope | Begin with `openid` and add registered `profile` and `email` as needed |
+
+## Complete the callback
+
+<Flow steps={[["App","Start request"],["SEER","Verify identity"],["Site backend","Create session","allow"]]} />
+
+<Notice caution>Check how the app ends existing sessions. Blocking new sign-ins can leave earlier sessions active.</Notice>
+
+Have your OIDC library bind `state`, `nonce`, PKCE and the callback URI to each transaction. Use discovery for endpoints and keys. Review extra parameters that your library sends by default, including unregistered scopes.
+
+Consume the callback once. Validate `state` and check response `iss` according to discovery. Exchange the code with the same redirect URI and the original `code_verifier`. Have the library verify the signature, issuer, audience, expiry and `nonce`. Match UserInfo `sub` to the verified identity. Map the local account by `(issuer, sub)` and check application privileges separately.
 
 ## Validate discovery
 
@@ -27,23 +54,6 @@ for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
 console.log('Discovery OK')
 JS
 ```
-
-## Configure the client
-
-| Setting | Value |
-| --- | --- |
-| Issuer | `https://id.example.com/api/auth` including the path |
-| Redirect URI | `https://blog.example.com/auth/callback` or the route your library provides |
-| Grant and response | `authorization_code` and `code` |
-| PKCE | `S256` with a fresh verifier per transaction |
-| Client authentication | `client_secret_basic` on the server |
-| Scope | Begin with `openid` and add registered `profile` and `email` as needed |
-
-## Complete the callback
-
-Have your OIDC library bind `state`, `nonce`, PKCE and the callback URI to each transaction. Use discovery for endpoints and keys. Review extra parameters that your library sends by default, including unregistered scopes.
-
-Consume the callback once. Validate `state` and check response `iss` according to discovery. Exchange the code with the same redirect URI and the original `code_verifier`. Have the library verify the signature, issuer, audience, expiry and `nonce`. Match UserInfo `sub` to the verified identity. Map the local account by `(issuer, sub)` and check application privileges separately.
 
 ## Tested native Spring Security login
 

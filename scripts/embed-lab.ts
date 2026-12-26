@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { type BrowserContext, chromium, type Page } from "@playwright/test";
+import { type BrowserContext, chromium, expect, type Locator, type Page } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { build } from "esbuild";
+import { published } from "@/server/access/rules";
 import { catalog } from "@/server/admin/catalog";
 import { createAuthority } from "@/server/authority";
 import { user } from "@/server/db/auth-schema";
 import { migrateDatabase } from "@/server/db/migrate";
+import { publishedAccess } from "@/server/db/schema";
 import { githubFromEnv } from "@/server/identity/github";
+import { handleFrame } from "@/server/provider/frame";
+import { frameAsset } from "@/server/provider/frame-assets";
 import { describeStep } from "@/server/provider/presentation";
 import { blogAssets } from "../adapters/blog/assets";
 import { nodeHandler } from "../adapters/blog/node";
@@ -23,6 +27,7 @@ import { installGithubFixture } from "../tests/support/github-fixture.mjs";
 import { type Lab, laboratory } from "../tests/support/https";
 import { testDatabase } from "../tests/support/postgres";
 
+const onlyFrame = process.argv.includes("--frame-only");
 const demo = process.argv.includes("--demo");
 const standalone = demo || process.argv.includes("--standalone");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -71,11 +76,12 @@ async function decide(
     await page.getByRole("button", { name: /^使用其他账户/ }).click();
   }
   if (!consent || action === "switch") {
+    await button(page, "使用用户名和密码").click();
     await page.locator("#email").fill(who.email);
     await page.locator("#password").fill(who.password);
-    await button(page, "登录并继续").click();
+    await button(page, "登录").click();
   }
-  await button(page, action === "deny" ? "拒绝" : "允许并继续").click();
+  await button(page, action === "deny" ? "取消" : "允许并继续").click();
 }
 
 async function exercise(
@@ -93,8 +99,7 @@ async function exercise(
   observe(page);
   context.on("page", observe);
   async function open(name: string) {
-    const popup = context.waitForEvent("page");
-    await button(page, name).click();
+    const [popup] = await Promise.all([context.waitForEvent("page"), button(page, name).click()]);
     return popup;
   }
   // Reject the system prompt in this isolated context. No operating system key
@@ -286,6 +291,7 @@ async function exercise(
     await github.locator("#username").fill("orbitreader");
     assert.equal(await github.locator("input").count(), 1);
     await button(github, "创建账户").click();
+    await button(github, "继续访问 Blog").click();
     phase = "GitHub consent";
     await button(github, "允许并继续").click();
     phase = "GitHub return to article";
@@ -346,7 +352,20 @@ async function demonstrate(context: BrowserContext, lab: Lab, lin: Person, chen:
   let next = lin;
   context.on("page", (page) => {
     page.on("framenavigated", async (frame) => {
-      if (frame !== page.mainFrame()) return;
+      if (frame !== page.mainFrame()) {
+        if (new URL(frame.url()).origin === lab.manager) {
+          try {
+            const form = frame.locator("input[type=password]");
+            await form.waitFor({ state: "visible", timeout: 30000 });
+            await frame.getByLabel("邮箱或用户名").fill(next.email);
+            await form.fill(next.password);
+            next = next === lin ? chen : lin;
+          } catch {
+            /* The user chose a different way to sign in. */
+          }
+        }
+        return;
+      }
       const url = new URL(frame.url());
       if (url.origin !== lab.origin || url.pathname !== "/sign-in") return;
       try {
@@ -438,6 +457,157 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, secret
   };
 }
 
+async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, other: Person) {
+  const page = await context.newPage();
+  const calls: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && new URL(req.url()).origin === lab.reader) {
+      const body = req.postData() ?? "";
+      if (
+        [person, other].some(
+          ({ password, email }) =>
+            body.includes(password) ||
+            body.includes(email) ||
+            body.includes(encodeURIComponent(email)),
+        )
+      )
+        calls.push("credential");
+      if (body.includes('"action":"reply"')) calls.push("comment");
+    }
+  });
+  const frame = page.frameLocator("iframe");
+  const password = frame.getByRole("button", { name: "使用密码", exact: true });
+  async function checkFrame() {
+    // The frame navigates independently. Check the actual document and its
+    // icons before clicking controls whose positions depend on image layout.
+    const valid = await frame.locator("body").evaluate(async (_, origin) => {
+      if (document.readyState === "loading")
+        await new Promise<void>((done) =>
+          document.addEventListener("DOMContentLoaded", () => done(), { once: true }),
+        );
+      const icons = Array.from(document.images);
+      await Promise.all(icons.map((img) => img.decode()));
+      return (
+        location.origin === origin &&
+        location.pathname === "/api/v1/frame" &&
+        document.documentElement.scrollWidth <= innerWidth &&
+        icons.length > 0 &&
+        icons.every((img) => img.complete && img.naturalWidth > 0 && img.naturalHeight > 0)
+      );
+    }, lab.manager);
+    assert.ok(valid, phase);
+  }
+  async function clickFrameButton(control: Locator) {
+    // Chromium can still route the first pointer event to the host iframe.
+    // Confirm the child receives the pointer before sending a single click.
+    await expect
+      .poll(async () => {
+        await control.hover();
+        return control.evaluate((node) => node.matches(":hover"));
+      })
+      .toBe(true);
+    await control.click();
+  }
+  async function approve() {
+    const allow = frame.getByRole("button", { name: /^(允许并继续|继续登录)$/ });
+    await allow.waitFor();
+    await checkFrame();
+    await clickFrameButton(allow);
+  }
+  async function switchAccount() {
+    await button(page, "切换账户").click();
+    const otherAccount = frame.getByRole("button", { name: "使用其他账户" });
+    await otherAccount.waitFor();
+    await checkFrame();
+    await otherAccount.press("Enter");
+    await clickFrameButton(frame.getByRole("button", { name: "继续切换" }));
+    await password.waitFor();
+    await checkFrame();
+  }
+  const sign = page.locator("#discussion").getByRole("button", { name: "使用 SEER 登录" });
+  const draft = page.getByLabel("你的评论");
+  const text = "试试两个旋转中心。";
+  const count = context.pages().length;
+  phase = "same-page desktop";
+  await page.goto(lab.reader);
+  await inspect(page, "article");
+  await draft.fill(text);
+  await sign.click();
+  await password.waitFor();
+  await checkFrame();
+  assert.equal(
+    await page
+      .locator("iframe")
+      .evaluate((node) => (node as HTMLIFrameElement).contentDocument === null),
+    true,
+  );
+  if (process.env.P0_SCREENSHOTS === "1")
+    await page.screenshot({ path: ".p0/blog-inline.png", animations: "disabled" });
+  phase = "same-page keyboard help";
+  const help = frame.getByRole("button", { name: "我只用过 GitHub" });
+  await help.press("Enter");
+  await frame.getByText("请先绑定原账户，避免重复注册。").waitFor();
+  phase = "same-page cancel";
+  await clickFrameButton(frame.getByRole("button", { name: "保留草稿并关闭" }));
+  await page.locator("iframe").waitFor({ state: "detached" });
+  assert.equal(await draft.inputValue(), text);
+  assert.ok(await sign.evaluate((node) => document.activeElement === node));
+  phase = "same-page narrow";
+  await page.setViewportSize({ width: 360, height: 700 });
+  await sign.scrollIntoViewIfNeeded();
+  const scroll = await page.evaluate(() => scrollY);
+  await sign.click();
+  await password.waitFor();
+  await checkFrame();
+  await clickFrameButton(password);
+  phase = "same-page password form";
+  await frame.getByLabel("邮箱或用户名").waitFor();
+  await checkFrame();
+  await frame.getByLabel("邮箱或用户名").fill(person.email);
+  await frame.locator("input[name=password]").fill(person.password);
+  phase = "same-page consent";
+  await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
+  await approve();
+  phase = "same-page callback";
+  await button(page, "发表评论").waitFor();
+  assert.equal(page.url(), `${lab.reader}/`);
+  assert.equal(context.pages().length, count);
+  assert.equal(await draft.inputValue(), text);
+  assert.ok(Math.abs((await page.evaluate(() => scrollY)) - scroll) <= 2);
+  assert.deepEqual(calls, []);
+  await button(page, "发表评论").click();
+  await page.getByText("评论已发表").waitFor();
+  assert.deepEqual(calls, ["comment"]);
+  phase = "same-page account switch";
+  await button(page, "回到文章").click();
+  await draft.fill("私人草稿");
+  await switchAccount();
+  await button(page, "取消本次登录").click();
+  assert.equal(await draft.inputValue(), "私人草稿");
+  phase = "session recheck after switch";
+  await switchAccount();
+  await clickFrameButton(password);
+  await frame.getByLabel("邮箱或用户名").fill(other.email);
+  await frame.locator("input[name=password]").fill(other.password);
+  await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
+  await page.route("**/embed/session", (route) => route.abort(), { times: 1 });
+  await approve();
+  await page.getByText("尚未确认登录").waitFor();
+  assert.equal(await button(page, "发表评论").count(), 0);
+  assert.equal(await draft.inputValue(), "");
+  await button(page, "重新检查").click();
+  await page.getByText(`@${other.name}`, { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), "");
+  assert.deepEqual(calls, ["comment"]);
+  await button(page, "退出此网站").click();
+  await sign.waitFor();
+  assert.equal(await draft.inputValue(), "");
+  console.log(
+    "PASS Blog · cross-site iframe, exact callbacks, cancellation, focus, scroll, anonymous and private drafts",
+  );
+  await page.close();
+}
+
 async function main() {
   const db = await testDatabase();
   try {
@@ -449,13 +619,15 @@ async function main() {
         GITHUB_CLIENT_ID: "loopback-fixture",
         GITHUB_CLIENT_SECRET: randomBytes(24).toString("hex"),
       };
-      const authority = createAuthority(db.pool, {
+      const settings = {
+        frameOrigin: lab.manager,
         github: standalone ? undefined : localGithub(lab.origin, credentials),
         origin: lab.origin,
         serviceOrigin: lab.serviceOrigin,
         secret,
         catalog: catalog(JSON.stringify({ blog: [`${lab.reader}/callback`] })),
-      });
+      };
+      const authority = createAuthority(db.pool, settings);
       const lin = await registerUser(authority, "lin.zhou"),
         chen = await registerUser(authority, "chen.xi");
       for (const [person, name] of [
@@ -474,14 +646,21 @@ async function main() {
         if (!existsSync(".next/standalone/server.js")) throw new Error("Missing standalone");
         await lab.start(db.url, secret, {
           ...bindings,
+          SEER_FRAME_ORIGIN: lab.manager,
           ...credentials,
         });
       } else {
-        lab.handlers.set(lab.origin, nodeHandler(lab.origin, await localCenter(authority, secret)));
+        lab.handlers.set(
+          lab.origin,
+          nodeHandler(
+            lab.origin,
+            onlyFrame ? authority.handle : await localCenter(authority, secret),
+          ),
+        );
         lab.handlers.set(lab.serviceOrigin, nodeHandler(lab.serviceOrigin, authority.handle));
       }
       phase = "site";
-      const blog = await createBlog({
+      const options = {
         origin: lab.reader,
         issuer: lab.issuer,
         clientId: reader.id,
@@ -489,7 +668,8 @@ async function main() {
         serviceOrigin: lab.serviceOrigin,
         serviceKey: reader.service,
         transport: lab.transport,
-      });
+      };
+      const blog = await createBlog(options);
       const assets = await blogAssets();
       lab.handlers.set(
         lab.reader,
@@ -504,23 +684,67 @@ async function main() {
         channel:
           !existsSync(chromium.executablePath()) && existsSync("/Applications/Google Chrome.app")
             ? "chrome"
-            : "chromium",
+            : undefined,
       });
       try {
         const context = await browser.newContext({
           viewport: { width: 1440, height: 980 },
           reducedMotion: "reduce",
         });
-        context.setDefaultTimeout(7500);
         await context.route("**/*", (route) => {
           const destination = new URL(route.request().url());
-          return [lab.origin, lab.reader].includes(destination.origin)
+          return [lab.origin, lab.reader, lab.manager].includes(destination.origin)
             ? route.continue()
             : route.abort();
         });
         await githubFixture(context, lab);
+        if (!demo && !onlyFrame) {
+          await exercise(context, lab, lin, chen, await registerUser(authority, "blog.new"));
+          for (const tab of context.pages()) await tab.close();
+          await context.clearCookies();
+        }
+        phase = "registered frame";
+        await authority.db.insert(publishedAccess).values({
+          version: (await published(authority.db)).version + 1,
+          actor: lin.id,
+          document: {
+            rules: [],
+            sets: [],
+            apps: [
+              {
+                minutes: 60,
+                clientId: reader.id,
+                privateNetwork: false,
+                mfa: false,
+                fallback: true,
+                order: [],
+                origins: [lab.reader],
+              },
+            ],
+          },
+        });
+        if (standalone) {
+          const gateway = lab.handlers.get(lab.origin);
+          assert.ok(gateway);
+          lab.handlers.set(lab.manager, gateway);
+        } else
+          lab.handlers.set(
+            lab.manager,
+            nodeHandler(lab.manager, (req) => {
+              const name = new URL(req.url).pathname.match(
+                /^\/api\/v1\/frame\/assets\/([a-z]+)$/,
+              )?.[1];
+              return name ? frameAsset(name) : handleFrame(authority, settings, req);
+            }),
+          );
+        const embedded = await createBlog({ ...options, frameOrigin: lab.manager });
+        const frameAssets = await blogAssets(lab.manager);
+        lab.handlers.set(
+          lab.reader,
+          nodeHandler(lab.reader, async (req) => (await embedded(req)) ?? frameAssets(req)),
+        );
         if (demo) await demonstrate(context, lab, lin, chen);
-        else await exercise(context, lab, lin, chen, await registerUser(authority, "blog.new"));
+        else await exerciseFrame(context, lab, lin, chen);
       } finally {
         await browser.close();
       }
@@ -534,5 +758,7 @@ async function main() {
 
 main().catch((error) => {
   console.error("Blog lab failed", phase, error.name);
+  const location = error.stack?.match(/embed-lab\.ts:\d+:\d+/);
+  if (location) console.error(location[0]);
   process.exitCode = 1;
 });

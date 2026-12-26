@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { navigation, readPage } from "@/lib/source";
-import { authority, languages, prefix, route, sdk, slugs, url, version } from "@/lib/navigation";
+import { readPage } from "@/lib/source";
+import { authority, authorityVersion, languages, prefix, route, sdk, slugs, url } from "@/lib/navigation";
+import { VersionProvider } from "@/components/preferences";
 import { Controls } from "@/components/controls";
 import { Home } from "@/components/home";
 import { Article, Sidebar } from "@/components/article";
@@ -30,25 +31,12 @@ export default async function Page({ params }: { params: Params }) {
   const { lang, path } = route((await params).slug);
   const zh = lang === "zh";
   if (path && !slugs.includes(path)) notFound();
-  const pages = navigation(lang);
-  const sidebar = <Sidebar lang={lang} path={path} pages={pages}/>;
-  const nav = [["", zh ? "文档" : "Docs"], ["quickstarts", zh ? "接入指南" : "Quickstarts"], ["self-host", zh ? "自托管" : "Self-host"], ["sdk", "SDK"]];
-  return <>
+  return <VersionProvider>
     <a className="skip" href="#main">{zh ? "跳到正文" : "Skip to content"}</a>
-    <header>
-      <div className="container header-inner">
-        <a className="brand" href={url(lang)} aria-label="SEER Authority">
-          <img src={prefix + "/mark.svg"} alt="" width="33" height="33"/>SEER<span>Authority</span>
-        </a>
-        <nav aria-label={zh ? "主导航" : "Main"} className="top-nav">
-          {nav.map(([slug, name]) => <a key={slug} href={url(lang, slug)} aria-current={slug === path ? "page" : undefined}>{name}</a>)}
-        </nav>
-        <Controls lang={lang} path={path}>{sidebar}</Controls>
-      </div>
-    </header>
-    {path ? <Article lang={lang} path={path} pages={pages} sidebar={sidebar}/> : <Home lang={lang} pages={pages}/>}
+    <Controls lang={lang} path={path}><Sidebar lang={lang} path={path} mobile/></Controls>
+    {path ? <Article lang={lang} path={path}/> : <Home lang={lang}/>}
     <footer className="container">
-      <span>SEER Authority v{version}</span>
+      <span>SEER Authority v{authorityVersion}</span>
       <a href={authority}>Authority</a><a href={sdk}>SDK</a>
       {process.env.NODE_ENV === "production" ? <>
         <a href={prefix + "/licenses/LICENSE"}>Apache-2.0</a>
@@ -56,5 +44,5 @@ export default async function Page({ params }: { params: Params }) {
         <a href={prefix + "/licenses/THIRD-PARTY.txt"}>{zh ? "第三方许可" : "Third-party licenses"}</a>
       </> : <span>Apache-2.0</span>}
     </footer>
-  </>;
+  </VersionProvider>;
 }

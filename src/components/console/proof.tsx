@@ -121,7 +121,7 @@ export function ActionProvider({
             else onLogout();
           })
           .catch(onLogout);
-      current.after?.();
+      current.after?.(answer);
       cancel();
       refresh();
     } catch (error) {

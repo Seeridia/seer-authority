@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowUpRight, ChevronRight, LayoutGrid, ShieldCheck } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { Star } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
 import {
   ApiIssue,
   api,
@@ -15,89 +15,56 @@ import {
   useResource,
 } from "@/components/workspace";
 import {
-  Detail,
   fullTime,
-  Note,
-  PageHeader,
+  Icon,
+  More,
   Panel,
+  Row,
   StatusBadge,
   shortTime,
   Task,
   TaskActions,
   Tile,
 } from "./common";
-import type { Client, Consent } from "./sections";
+import type { Client, Consent, Profile } from "./sections";
 
 const scopes: Record<string, string> = {
   openid: "账户标识",
-  profile: "基本资料",
+  profile: "名称和头像",
   email: "邮箱",
-  groups: "用户组",
+  groups: "权限组",
 };
 function scopeNames(grant: Consent) {
   return grant.scopes.map((scope) => scopes[scope] ?? scope).join("、");
 }
 
-function AppIcon({ app }: { app?: Client }) {
-  return app?.requiresMfa ? (
-    <Tile>
-      <ShieldCheck />
-    </Tile>
-  ) : (
-    <Tile tone="neutral">
-      <LayoutGrid />
-    </Tile>
-  );
-}
-
-function description(app: Client) {
-  const host = new URL(app.entry).host;
-  return app.environment === "production" ? host : `${host} · ${app.environment}`;
-}
-
-export function AppShortcuts() {
-  const apps = useResource<{ items: Client[] }>("me/apps");
+export function AppIcon({
+  application,
+  large = false,
+  restricted = false,
+}: {
+  application: string | null;
+  large?: boolean;
+  restricted?: boolean;
+}) {
+  const name = application?.startsWith("blog")
+    ? "book"
+    : application?.includes("analytics")
+      ? "chart"
+      : "grid";
   return (
-    <Panel
-      className="ac-shortcuts"
-      title="常用应用"
-      action={
-        <a className="ac-link" href="/account/apps">
-          <span className="ac-desktop">所有应用</span>
-          <span className="ac-mobile">查看全部</span>
-        </a>
-      }
-    >
-      {!apps.data ? (
-        <Loading {...apps} />
-      ) : !apps.data.items.length ? (
-        <Nothing title="暂无可直接打开的应用" />
-      ) : (
-        <div className="ac-app-grid">
-          {apps.data.items.slice(0, 2).map((app) => (
-            <a key={app.id} href={app.entry} rel="noreferrer">
-              <AppIcon app={app} />
-              <Detail
-                title={<bdi>{app.name}</bdi>}
-                detail={<span className="ac-desktop">{description(app)}</span>}
-              />
-              <ArrowUpRight aria-hidden="true" />
-            </a>
-          ))}
-        </div>
-      )}
-    </Panel>
+    <Icon
+      name={large ? name : restricted && name === "chart" ? "chart-restricted" : `${name}-row`}
+    />
   );
 }
 
 function GrantDialog({
   grant,
-  app,
   close,
   refresh,
 }: {
-  grant?: Consent;
-  app?: Client;
+  grant: Consent;
   close: () => void;
   refresh: (notice?: string) => void;
 }) {
@@ -129,10 +96,11 @@ function GrantDialog({
   if (key && grant)
     return (
       <Task
-        title={`撤销 ${grant.name} 的授权？`}
+        icon="unlink-dialog"
+        title={`撤回 ${grant.name} 的授权？`}
         close={close}
         busy={busy}
-        description="新的访问会被拒绝。下次访问时需要重新授权，其他应用不受影响。"
+        description={`${grant.name} 将不能再读取你的${scopeNames(grant)}。已发表的内容不会删除。其他应用不受影响。`}
       >
         <form onSubmit={revoke} method="post">
           {issue && <Notice danger message={issue} />}
@@ -148,201 +116,307 @@ function GrantDialog({
     );
   return (
     <Task
-      title={grant?.name ?? app?.name}
+      title={grant.name}
       close={close}
-      description={
-        grant
-          ? "你已同意此应用访问以下账户资料。"
-          : "此应用目前没有可撤销的授权。首次访问时，请核对应用申请的权限。"
-      }
+      description="你已同意此应用访问以下账户资料。再次授权仍需通过应用的访问检查。"
     >
       <dl className="ac-properties">
-        {(grant?.host || app) && (
+        {grant.host && (
           <div>
             <dt>应用域名</dt>
             <dd>
-              <bdi>{grant?.host || (app && new URL(app.entry).host)}</bdi>
+              <bdi>{grant.host}</bdi>
             </dd>
           </div>
         )}
-        {grant && (
-          <>
-            <div>
-              <dt>共享资料</dt>
-              <dd>{scopeNames(grant)}</dd>
-            </div>
-            <div>
-              <dt>最近授权</dt>
-              <dd>{fullTime(grant.updatedAt)}</dd>
-            </div>
-          </>
-        )}
+        <div>
+          <dt>共享资料</dt>
+          <dd>{scopeNames(grant)}</dd>
+        </div>
+        <div>
+          <dt>最近授权</dt>
+          <dd>{fullTime(grant.updatedAt)}</dd>
+        </div>
       </dl>
       <DialogFooter>
         <Button variant="outline" onClick={close}>
           关闭
         </Button>
-        {grant && (
-          <Button variant="destructive" onClick={() => setKey(crypto.randomUUID())}>
-            撤销授权
-          </Button>
-        )}
+        <Button variant="destructive" onClick={() => setKey(crypto.randomUUID())}>
+          撤销授权
+        </Button>
       </DialogFooter>
     </Task>
   );
 }
 
-export function Applications({
-  consents: initial,
-  changing,
-}: {
-  consents: boolean;
-  changing: boolean;
-}) {
-  const [consents, setConsents] = useState(initial);
-  const tab = consents ? "consents" : "apps";
-  useEffect(() => {
-    function restore() {
-      const url = new URL(location.href);
-      setConsents(
-        url.pathname === "/account/consents" || url.searchParams.get("tab") === "consents",
-      );
-    }
-    window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
-  }, []);
-  const apps = useResource<{ items: Client[] }>("me/apps");
-  const grants = useResource<{ items: Consent[] }>("me/consents");
-  const [selected, setSelected] = useState<string>();
-  const [message, setMessage] = useState("");
-  const client = (id: string) => apps.data?.items.find((app) => app.id === id);
-  const activeGrant = grants.data?.items.find((grant) => grant.clientId === selected);
-  const activeApp = selected ? client(selected) : undefined;
-  const permissions = (
-    <Panel className="ac-grants" title="已授权的应用">
-      {!grants.data ? (
-        <Loading {...grants} />
-      ) : !grants.data.items.length ? (
-        <Nothing title="没有已授权的应用" hint="授权过的应用会显示在这里。" />
-      ) : (
-        <div>
-          {grants.data.items.map((grant) => {
-            const app = client(grant.clientId);
-            return (
-              <button
-                key={grant.clientId}
-                type="button"
-                className="ac-grant"
-                onClick={() => setSelected(grant.clientId)}
-                aria-label={`管理授权 · ${grant.name}`}
-              >
-                <AppIcon app={app} />
-                <Detail
-                  title={<bdi>{grant.name}</bdi>}
-                  detail={
-                    <>
-                      <span className="ac-desktop">
-                        <bdi>{app ? description(app) : grant.host || "站内登录"}</bdi>
-                      </span>
-                      <time className="ac-mobile" dateTime={grant.updatedAt}>
-                        {shortTime(grant.updatedAt)}
-                      </time>
-                    </>
-                  }
-                />
-                <span className="ac-desktop">{scopeNames(grant)}</span>
-                <time className="ac-desktop" dateTime={grant.updatedAt}>
-                  {shortTime(grant.updatedAt)}
-                </time>
-                <span className="ac-mobile">
-                  <StatusBadge>已授权</StatusBadge>
-                </span>
-                <span className="ac-link">
-                  <ChevronRight aria-hidden="true" />
-                  <span className="ac-desktop">管理授权</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </Panel>
-  );
+export function Consents() {
+  const resource = useResource<{ items: Consent[] }>("me/consents");
+  const [selected, select] = useState<Consent>();
+  const [notice, setNotice] = useState("");
   return (
-    <Tabs
-      className="ac-apps"
-      value={tab}
-      onValueChange={(value) => {
-        const next = value === "consents";
-        if (next === consents) return;
-        history.pushState(null, "", next ? "/account/consents" : "/account/apps");
-        setConsents(next);
-      }}
-    >
-      <PageHeader title="应用" description="打开常用服务，或查看这些服务可以读取的账户资料。" />
-      <TabsList aria-label="应用视图">
-        <TabsTrigger value="apps">全部应用</TabsTrigger>
-        <TabsTrigger value="consents">授权管理</TabsTrigger>
-      </TabsList>
-      {changing && <Notice message="新邮箱待确认，当前已暂停新的应用授权。" />}
-      {message && <Notice message={message} />}
-      <TabsContent key={tab} value={tab} className="ac-stack">
-        {!consents && (
-          <>
-            {!apps.data ? (
-              <Loading {...apps} />
-            ) : !apps.data.items.length ? (
-              <Nothing title="暂无可直接打开的应用" hint="部分应用需要从其网站发起登录。" />
-            ) : (
-              <div className="ac-app-grid">
-                {apps.data.items.map((app) => (
-                  <Panel className="ac-app" key={app.id}>
-                    <a className="ac-app-launch" href={app.entry} rel="noreferrer">
-                      <AppIcon app={app} />
-                      <Detail title={<bdi>{app.name}</bdi>} detail={description(app)} />
-                      <span className="ac-open">
-                        <ArrowUpRight aria-hidden="true" />
-                        <span className="ac-desktop">打开应用</span>
-                      </span>
-                    </a>
-                    <div className="ac-app-access ac-desktop">
-                      <ShieldCheck aria-hidden="true" />
-                      <span>
-                        {[app.private && "私有网络", app.requiresMfa && "需要双重验证"]
-                          .filter(Boolean)
-                          .join(" · ") || "普通登录"}
-                      </span>
-                      <Button
-                        variant="link"
-                        size="sm"
-                        disabled={!grants.data}
-                        onClick={() => setSelected(app.id)}
-                      >
-                        查看权限
-                      </Button>
-                    </div>
-                  </Panel>
-                ))}
-              </div>
-            )}
-            <h2 className="ac-mobile">已授权的应用</h2>
-          </>
-        )}
-        {permissions}
-      </TabsContent>
-      <Note icon={ShieldCheck}>部分应用只提供站内入口。撤销授权后，下次访问需要重新确认。</Note>
-      {selected && (activeApp || activeGrant) && (
+    <>
+      <h1>资料授权</h1>
+      {notice && <Notice message={notice} />}
+      <div className="ac-columns ac-consents">
+        <Panel title="已授权的应用">
+          {!resource.data || resource.error ? (
+            <Loading {...resource} />
+          ) : !resource.data.items.length ? (
+            <Nothing title="没有已授权的应用" />
+          ) : (
+            <div className="ac-rows">
+              {resource.data.items.map((grant) => (
+                <div key={grant.version} className="ac-grant">
+                  <Row
+                    label={`管理授权 ${grant.name}`}
+                    icon={<AppIcon application={grant.application} />}
+                    title={grant.name}
+                    detail={scopeNames(grant)}
+                    trailing={<StatusBadge tone="info">查看</StatusBadge>}
+                    onClick={() => select(grant)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+        <Panel title="撤回后会怎样？">
+          <p>应用不能再读取新资料。已提交的文章和评论仍由该应用保存。</p>
+          <More href="/account/activity">查看账户活动</More>
+        </Panel>
+      </div>
+      {selected && (
         <GrantDialog
-          grant={activeGrant}
-          app={activeApp}
-          close={() => setSelected(undefined)}
-          refresh={(notice) => {
-            setSelected(undefined);
-            setMessage(notice ?? "");
-            grants.retry();
+          grant={selected}
+          close={() => select(undefined)}
+          refresh={(message) => {
+            setNotice(message ?? "");
+            select(undefined);
+            resource.retry();
           }}
         />
       )}
-    </Tabs>
+    </>
+  );
+}
+
+function status(app: Client) {
+  if (app.status === "private") return "需要连接私网";
+  if (app.status === "verification") return "需要验证";
+  return "可访问";
+}
+function usage(app: Client) {
+  if (app.status !== "available" || !app.lastUsedAt) return status(app);
+  if (Date.now() - Date.parse(app.lastUsedAt) < 60_000) return "刚刚使用";
+  return `${shortTime(app.lastUsedAt)} 使用`;
+}
+function Launch({ app, open }: { app: Client; open: () => void }) {
+  const body = (
+    <>
+      <Tile>
+        <AppIcon application={app.application} large />
+      </Tile>
+      <Icon name="go" />
+      <strong>
+        {app.name} · {app.environment}
+      </strong>
+      <span className="ac-app-info">
+        {app.favorite ? "已收藏 · " : ""}
+        {usage(app)}
+      </span>
+    </>
+  );
+  return app.entry ? (
+    <a
+      className="ac-app-launch"
+      href={app.entry}
+      rel="noreferrer"
+      onClick={
+        app.proofRequired
+          ? (event) => {
+              event.preventDefault();
+              open();
+            }
+          : undefined
+      }
+    >
+      {body}
+    </a>
+  ) : (
+    <button className="ac-app-launch" type="button" onClick={open}>
+      {body}
+    </button>
+  );
+}
+function Conditions({ app, close }: { app: Client; close: () => void }) {
+  return (
+    <Task
+      title="检查访问条件"
+      icon="shield-dialog"
+      close={close}
+      description={`${app.name}${app.status === "private" ? " 需要连接私网。连接后请刷新应用列表。" : ""}${app.proofRequired ? " 要求双重验证。你可以在「登录与安全」中管理验证方式。" : ""}`}
+    >
+      {app.entry && (
+        <Button nativeButton={false} render={<a href={app.entry} rel="noreferrer" />}>
+          前往应用验证
+        </Button>
+      )}
+      <DialogFooter>
+        <Button variant="outline" onClick={close}>
+          取消
+        </Button>
+        <Button
+          variant={app.entry ? "outline" : "default"}
+          nativeButton={false}
+          render={<a href="/account/security" />}
+        >
+          登录与安全
+        </Button>
+      </DialogFooter>
+    </Task>
+  );
+}
+function Launcher({ profile }: { profile?: Profile }) {
+  const resource = useResource<{ items: Client[] }>("me/apps");
+  const [query, search] = useState("");
+  const [tab, setTab] = useState("全部");
+  const [selected, select] = useState<Client>();
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  async function save(app: Client) {
+    if (busy || !profile) return;
+    setIssue("");
+    setBusy(true);
+    try {
+      await api("me/apps", {
+        method: "PATCH",
+        version: profile.context,
+        body: { clientId: app.id, favorite: !app.favorite },
+      });
+    } catch (error) {
+      setIssue(explain(error));
+    } finally {
+      resource.retry();
+      setBusy(false);
+    }
+  }
+  const all = resource.data?.items ?? [];
+  const items = profile
+    ? all.filter(
+        (a) =>
+          a.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+          (tab === "全部" || (tab === "已收藏" ? a.favorite : a.lastUsedAt)),
+      )
+    : all.slice(0, 3);
+  const recent = items.filter((a) => a.lastUsedAt);
+  return (
+    <>
+      {profile ? (
+        <div className="ac-toolbar">
+          <div className="ac-search">
+            <Icon name="search" />
+            <Input
+              type="search"
+              aria-label="搜索应用"
+              placeholder="搜索应用"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
+          <div className="ac-tabs">
+            {["全部", "已收藏", "最近使用"].map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={tab === key}
+                onClick={() => setTab(key)}
+              >
+                {key}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="ac-heading ac-desktop">
+          <h2>常用应用</h2>
+          <a className="ac-link" href="/account/apps">
+            全部应用
+          </a>
+        </div>
+      )}
+      {issue && <Notice message={issue} danger />}
+      {!resource.data || resource.error ? (
+        <Loading {...resource} />
+      ) : !items.length ? (
+        <Nothing
+          title={
+            profile?.changing
+              ? "邮箱变更待确认"
+              : all.length
+                ? "没有符合条件的应用"
+                : "暂无可用应用"
+          }
+        />
+      ) : (
+        <div className={profile ? "ac-app-grid" : "ac-app-grid ac-shortcuts"}>
+          {items.map((app) => (
+            <div className="ac-card" key={app.id}>
+              <Launch app={app} open={() => select(app)} />
+              {profile && (
+                <button
+                  type="button"
+                  className="ac-star"
+                  aria-pressed={app.favorite}
+                  aria-label={`${app.favorite ? "取消收藏" : "收藏"} ${app.name}`}
+                  disabled={busy}
+                  onClick={() => save(app)}
+                >
+                  <Star size={17} fill={app.favorite ? "currentColor" : "none"} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {profile && (
+        <Panel title="最近使用">
+          {recent.length > 0 && !resource.error ? (
+            <div className="ac-rows">
+              {recent.map((app) => (
+                <Row
+                  key={app.id}
+                  icon={<AppIcon application={app.application} restricted={app.proofRequired} />}
+                  title={app.name}
+                  detail={app.lastUsedAt && shortTime(app.lastUsedAt)}
+                  trailing={
+                    <StatusBadge tone={app.status === "available" ? "success" : "warning"}>
+                      {status(app)}
+                    </StatusBadge>
+                  }
+                  href={app.status === "available" && app.entry ? app.entry : undefined}
+                  onClick={() => select(app)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p>暂无使用记录</p>
+          )}
+          <More href="/account/consents">管理授权资料</More>
+        </Panel>
+      )}
+      {selected && <Conditions app={selected} close={() => select(undefined)} />}
+    </>
+  );
+}
+export function AppShortcuts() {
+  return <Launcher />;
+}
+export function Applications({ profile }: { profile: Profile }) {
+  return (
+    <>
+      <h1>我的应用</h1>
+      <Launcher profile={profile} />
+    </>
   );
 }

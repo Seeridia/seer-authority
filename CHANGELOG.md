@@ -1,5 +1,11 @@
 # Changes
 
+## Main branch
+
+- Add application access policies, saved checks and a personal account portal. Newly registered applications start disabled.
+- Support same-page sign-in with SDK 0.2.0 through a dedicated HTTPS origin.
+- Use eight paired SVGs for responsive sign-in pages and provide bilingual integration guides.
+
 ## 0.1.0 · Public preview
 
 Initial independent public baseline, Apache-2.0. The identity center includes passwordless GitHub enrollment, password and passkey sign-in, additional verification, device management, application consents and administration. Eight coordinated static themes support light and dark modes. The public deployment includes no predefined customers or access groups.

@@ -1,49 +1,57 @@
 ---
-title: SDK 与服务端会话
-description: 查找包入口、存储配置和已有用户表的接入方式。
+title: 选择 SDK
+description: 选择与你的项目匹配的包。前端和服务端可以分别接入。
 ---
 
-JavaScript 预览版使用 **Node.js 24+、ESM 和 0.1.0 同版包**。9 个 JS 包均已在 npm 发布。在[接入路径选择器](/quickstarts)获取 npm 精确版本、GitHub Release 或本地 tgz 安装命令。浏览器核心与所需适配器应一起安装，三种来源的导入名相同。
+## 浏览器
 
-本次预览请指定 `@0.1.0`，例如 `npm install --save-exact @seeridia/authority@0.1.0`。希望跟随预览更新时可用 `@next`。稳定版发布前，省略版本可能装到 npm 的占位包。
+| 环境 | 包名 | 入口 |
+| --- | --- | --- |
+| JavaScript | `@seeridia/authority` | createAuth · mountSignIn · defineSignIn |
+| React | `@seeridia/authority-react` | SignInButton · AuthProvider · useSession |
+| Vue 3 | `@seeridia/authority-vue` | SeerAuth · SignInButton |
+| Svelte 5 | `@seeridia/authority-svelte` | SignInButton · store |
 
-## 包与入口
+## 服务端
 
-| 包 | 用途 |
-| --- | --- |
-| `@seeridia/authority` | 浏览器 createAuth、mountSignIn、defineSignIn 和 `/style.css` |
-| `@seeridia/authority-react` | React 组件、AuthProvider、useSession |
-| `@seeridia/authority-vue` | Vue 3 组件与 SeerAuth 插件 |
-| `@seeridia/authority-svelte` | Svelte 5 组件与可读 store |
-| `@seeridia/authority-server` | Fetch API 核心、`/node`、`/express`、`/fastify`、`/hono` |
-| `@seeridia/authority-next` | App Router 的 `/server` 和 `/client` |
-| `@seeridia/authority-nuxt` | Nuxt 模块、Nitro `/server` 和 Vue `/client` |
-| `@seeridia/authority-admission` | 仅限服务端，使用双向 TLS 做增强准入 |
-| `@seeridia/create-authority` | 本地初始化、诊断与演示启动器 |
-| `seer-authority` | Python 3.11+ 的 Starlette 与 FastAPI 后端，导入 `seer_authority` |
+| 环境 | 包名 | 入口 |
+| --- | --- | --- |
+| Node.js | `@seeridia/authority-server` | Fetch · /node · /express · /fastify · /hono |
+| Python | `seer-authority[fastapi]` | Starlette · FastAPI |
+| 访问检查 | `@seeridia/authority-admission` | Node.js 服务端 · 双向 TLS |
+
+## 全栈框架
+
+| 环境 | 包名 | 入口 |
+| --- | --- | --- |
+| Next.js | `@seeridia/authority-next` | App Router · /server · /client |
+| Nuxt | `@seeridia/authority-nuxt` | Nitro · /server · /client |
+
+## 命令行
+
+| 环境 | 包名 | 入口 |
+| --- | --- | --- |
+| CLI | `@seeridia/create-authority` | 初始化、诊断与演示 |
+
+使用 Node.js 24+ 和 ESM。按[快速开始](/quickstarts)安装同版核心与适配器。示例使用精确版本，避免 `@next` 更新后混用不同版本。
+
+<Commands name="browser" />
 
 ## Python 与 FastAPI
 
-在新的 Python 3.11+ 虚拟环境中安装 [PyPI 发行包](https://pypi.org/project/seer-authority/0.1.0/)。保留引号以免 shell 展开方括号。用运行服务的解释器核对安装。
+在新的 Python 3.11+ 虚拟环境中安装 PyPI 发行包。保留引号以免 shell 展开方括号。用运行服务的解释器核对安装。
 
-```bash
-python -m pip install 'seer-authority[fastapi]==0.1.0' uvicorn
-python -m pip check
-python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"
-```
+<Commands name="python" />
 
-预期输出 `0.1.0`。按[接入教程](/quickstarts)选择 FastAPI 后端，设置 `SEER_SQLITE_PATH` 并挂载同源路由。前端仍需安装对应的 JS 包，Python 服务端无需 Node.js 服务端包。
+按[接入教程](/quickstarts)选择 FastAPI 后端，设置 `SEER_SQLITE_PATH` 并挂载同源路由。前端仍需安装对应的 JS 包，Python 服务端无需 Node.js 服务端包。
 
 ## 本地诊断与初始化
 
-在应用根目录从 npm 安装 CLI，或用 [GitHub Release 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.1.0/seeridia-create-authority-0.1.0.tgz)的 URL 替换安装命令中的包名和版本。`init` 默认只预览，检查后可追加 `--write` 写入新文件。根据[接入教程](/quickstarts)安装同版依赖。
+在应用根目录从 npm 安装 CLI，或用 GitHub Release 归档的 URL 替换安装命令中的包名和版本。`init` 默认只预览，检查后可追加 `--write` 写入新文件。根据[接入教程](/quickstarts)安装同版依赖。
 
-```bash
-npm install -D --save-exact @seeridia/create-authority@0.1.0
-npx create-authority init --framework express
-```
+<Commands name="cli" />
 
-在服务端注入下文四个环境变量。`doctor --offline` 只检查配置，去掉 `--offline` 会查询公开发现信息和站点匿名会话。完整登录需单独测试。
+在服务端注入下文四个环境变量。若缺少 `SEER_CLIENT_ID`，请在服务端环境中设置客户端 ID 后重试。`doctor --offline` 只检查配置，去掉 `--offline` 会查询公开发现信息和站点匿名会话。完整登录需单独测试。
 
 ```bash
 npx create-authority doctor --offline

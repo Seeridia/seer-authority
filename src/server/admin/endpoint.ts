@@ -1,5 +1,6 @@
 import { optionalObject } from "../body";
 import { allowAttempts, type Identity } from "../identity/common";
+import { accessChange, accessRead, closeClientSessions } from "./access";
 import { fault, referenceId, result } from "./audit";
 import { clientChange } from "./clients";
 import { command, prove, VerificationExpired } from "./commands";
@@ -15,7 +16,10 @@ export async function management(app: Identity, req: Request, path: string) {
   if (!browserOrigin(app.settings, req)) return fault(403, "access_denied", id);
   if (req.method !== "GET" && new URL(req.url).search) return fault(400, "invalid_query", id);
   try {
-    const parsed = await optionalObject(req);
+    const parsed = await optionalObject(
+      req,
+      path === "policies" || path === "policies/tests" ? 131072 : 8192,
+    );
     if (!parsed) return fault(400, "invalid_request", id);
     const { body } = parsed;
     if (req.method === "POST" && path === "session/login")
@@ -30,6 +34,16 @@ export async function management(app: Identity, req: Request, path: string) {
     }
     return await app.db.transaction((tx) =>
       withAdmin(tx, app, req, id, body, async (ctx) => {
+        const sessions = path.match(/^clients\/([\w-]{1,128})\/sessions\/([\w-]{1,128})$/);
+        if (sessions?.[1] && sessions[2] && req.method === "DELETE" && !body) {
+          const [, client, person] = sessions;
+          return command(ctx, body, () => closeClientSessions(ctx, client ?? "", person ?? ""));
+        }
+        if (path === "policies" || path === "policies/tests") {
+          if (req.method === "GET" && path === "policies") return accessRead(ctx);
+          if (req.method !== "PUT") return fault(405, "invalid_request", id);
+          return command(ctx, body, () => accessChange(ctx, body, path === "policies/tests"));
+        }
         if (req.method === "GET") return adminRead(ctx, path);
         if (req.method === "POST" && (path === "users/search" || path === "audit/search"))
           return body

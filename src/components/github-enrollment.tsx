@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowLeft, Link2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DisplayStep } from "@/server/provider/presentation";
+import { CreatedAccount } from "./auth-created";
+import { EmailLogin } from "./auth-email";
 import { AuthHeading, UsernameField } from "./auth-fields";
-import { AccountInfo } from "./auth-info";
+import { RegistrationTerms } from "./auth-info";
 import { AccountRow } from "./authorization-card";
 import { Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
 import { MethodButton } from "./login-methods";
@@ -13,11 +15,13 @@ import { Status } from "./status";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
-type Verified = { login: string | null; account: DisplayStep["identity"] | null };
+type Verified = { appName?: string; login: string | null; account: DisplayStep["identity"] | null };
 
 export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boolean }) {
   const [pending, setPending] = useState<Verified>();
-  const [join, setJoin] = useState(false);
+  const [join, setJoin] = useState<"email" | "password">();
+  const [passkey, setPasskey] = useState(false);
+  const [created, setCreated] = useState("");
   const [action, setAction] = useState<string>();
   const [username, setUsername] = useState("");
   const [taken, setTaken] = useState(false);
@@ -27,6 +31,7 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
   const busy = !!action;
   useEffect(() => {
     let active = true;
+    setPasskey(!!window.PublicKeyCredential && !!navigator.credentials);
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) window.location.reload();
     };
@@ -47,7 +52,7 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
     };
   }, [ticket]);
   async function send(
-    method: "signup" | "associate" | "cancel" | "sign-in",
+    method: "signup" | "associate" | "cancel" | "back" | "sign-in",
     payload: Record<string, string> = {},
   ) {
     if (held.current || busy) return;
@@ -61,11 +66,11 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
         : await postIdentity(`github/${method}`, { ticket, ...payload });
     if (result.ok && typeof result.data.location === "string") {
       const destination = result.data.location;
-      window.location.replace(
-        method === "signup" && destination === "/account/overview"
-          ? "/account/overview?welcome=1"
-          : destination,
-      );
+      if (method === "signup")
+        setCreated(
+          destination === "/account/overview" ? "/account/overview?welcome=1" : destination,
+        );
+      else window.location.replace(destination);
       return;
     }
     if (result.data.code === "username_unavailable") setTaken(true);
@@ -93,82 +98,123 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
         正在确认 GitHub 身份…
       </p>
     );
+  if (created) return <CreatedAccount destination={created} appName={pending.appName} />;
+  const handle = pending.login ? `@${pending.login}` : "GitHub 账户";
   const proof = (
-    <div className="account-row github-proof">
-      <span aria-hidden="true" className="github-mark" />
-      <span className="account-row-content">
-        {pending.login ? `@${pending.login}` : "GitHub 账户"}
-        <small>GitHub</small>
+    <div className="github-proof" data-verified={!join}>
+      <span className="grant-tile">
+        <span aria-hidden="true" className="github-mark" />
       </span>
-      <span className="grant-badge">已验证</span>
+      <span className="account-row-content">
+        {handle}
+        {join ? <small>待关联</small> : <small className="auth-desktop">GitHub</small>}
+      </span>
+      {!join && <span className="grant-badge">已验证</span>}
     </div>
   );
   if (pending.account)
     return (
       <div className="auth-form">
-        <AuthHeading title="关联这两个账户？">
-          以后可以用此 GitHub 身份登录下面的 SEER 账户。
+        <AuthHeading title={`将 GitHub 关联到${pending.account.name}？`}>
+          以后可以用 <bdi>{handle}</bdi> 登录此账户。
         </AuthHeading>
-        {proof}
-        <Link2 size={20} className="self-center text-primary" aria-hidden="true" />
         <div className="account-row">
           <AccountRow identity={pending.account} />
         </div>
         <Issue message={error} />
-        <Button className="submit-action" disabled={busy} onClick={() => void send("associate")}>
-          {action === "associate" && <Spinner />}确认关联
-        </Button>
-        <button type="button" className="auth-back" disabled={busy} onClick={cancel}>
-          取消
-        </button>
+        <div className="grant-actions">
+          <Button variant="outline" disabled={busy} onClick={() => void send("back")}>
+            取消
+          </Button>
+          <Button disabled={busy} onClick={() => void send("associate")}>
+            {action === "associate" && <Spinner />}确认关联
+          </Button>
+        </div>
       </div>
     );
-  if (join)
+  if (join) {
+    const back = () => {
+      setError("");
+      setJoin(undefined);
+    };
+    const before = (
+      <>
+        <AuthHeading title="关联 GitHub">先登录已有的 SEER 账户，再确认关联。</AuthHeading>
+        {proof}
+      </>
+    );
+    const after = (
+      <>
+        {mail && (
+          <button
+            type="button"
+            disabled={busy}
+            className="auth-link"
+            onClick={() => {
+              setError("");
+              setJoin(join === "password" ? "email" : "password");
+            }}
+          >
+            {join === "password" ? "使用已验证的邮箱登录" : "使用用户名和密码"}
+          </button>
+        )}
+        {join === "email" && <Issue message={error} />}
+        {passkey && (
+          <MethodButton
+            method="passkey"
+            githubTicket={ticket}
+            label="使用通行密钥"
+            disabled={busy}
+            onIssue={setError}
+            onBusy={(value) => setAction(value ? "passkey" : undefined)}
+            outline
+          />
+        )}
+        <button type="button" className="auth-link" disabled={busy} onClick={back}>
+          取消
+        </button>
+      </>
+    );
+    if (join === "email")
+      return (
+        <EmailLogin
+          githubTicket={ticket}
+          before={before}
+          after={after}
+          onBack={back}
+          disabled={busy}
+          onBusy={(value) => setAction(value ? "email" : undefined)}
+        />
+      );
     return (
       <div className="auth-form">
-        <AuthHeading title="先登录已有账户">确认你拥有这个账户后，再关联 GitHub。</AuthHeading>
-        {proof}
+        {before}
         <PasswordSignIn
           submit={(identifier, password) => void send("sign-in", { identifier, password })}
           error={error}
           busy={action === "sign-in"}
           disabled={busy}
-          label="登录并继续"
+          label="验证已有账户"
           forgot={mail ? "/forgot-password" : undefined}
         />
-        <MethodButton
-          method="passkey"
-          githubTicket={ticket}
-          label="使用通行密钥"
-          disabled={busy}
-          onIssue={setError}
-          onBusy={(value) => setAction(value ? "passkey" : undefined)}
-          outline
-        />
-        <button
-          type="button"
-          className="auth-link"
-          disabled={busy}
-          onClick={() => {
-            setError("");
-            setJoin(false);
-          }}
-        >
-          取消关联
-        </button>
+        {after}
       </div>
     );
+  }
   const alternative = `${username.slice(0, 26)}_001`;
   return (
     <form
-      className="auth-form"
+      className="auth-form github-enrollment"
       method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void send("signup", { username });
       }}
     >
-      <AuthHeading title="选一个用户名">用 GitHub 登录，无需设置密码。</AuthHeading>
+      <AuthHeading title="选一个用户名">
+        <span className="auth-desktop">GitHub 已验证。以后可以直接用它登录。</span>
+        <span className="auth-mobile">已通过 GitHub 验证。</span>
+      </AuthHeading>
       {proof}
       <UsernameField
         disabled={busy}
@@ -200,23 +246,19 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
       />
       <Issue message={error} />
       <Submit busy={action === "signup"} disabled={busy} label="创建账户" />
-      <p className="auth-terms">
-        继续即表示你同意
-        <AccountInfo topic="terms" />
-        并已阅读
-        <AccountInfo topic="privacy" />。
-      </p>
       <button
         type="button"
         className="auth-link"
         disabled={busy}
         onClick={() => {
           setError("");
-          setJoin(true);
+          setJoin(mail ? "email" : "password");
         }}
       >
-        已有 SEER 账户？去关联
+        <span className="auth-desktop">已有账户？关联账户</span>
+        <span className="auth-mobile">关联已有账户</span>
       </button>
+      <RegistrationTerms />
       <button type="button" className="auth-back" disabled={busy} onClick={cancel}>
         <ArrowLeft size={15} aria-hidden="true" />
         返回登录

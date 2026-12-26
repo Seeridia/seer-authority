@@ -2,6 +2,7 @@ import { type OAuthOptions, oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthPlugin } from "better-auth";
 import { jwt, twoFactor, username } from "better-auth/plugins";
+import { generateOpaqueAccessToken } from "../provider/token-binding";
 import { centerSession } from "./center";
 
 type PolicyHooks = Pick<
@@ -41,6 +42,7 @@ export function identityPlugins(issuer: string, policy: PolicyHooks) {
       // beforeVerification caps the stored one-use code separately at 60s.
       codeExpiresIn: 600,
       accessTokenExpiresIn: 300,
+      generateOpaqueAccessToken,
       idTokenExpiresIn: 300,
       allowDynamicClientRegistration: false,
       allowUnauthenticatedClientRegistration: false,

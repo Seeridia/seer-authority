@@ -1,130 +1,120 @@
 "use client";
 
-import {
-  ArrowRight,
-  ContactRound,
-  Mail,
-  MailCheck,
-  PenLine,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ApiIssue, api, explain, Notice } from "@/components/workspace";
-import {
-  Detail,
-  GithubMark,
-  Initial,
-  Note,
-  PageHeader,
-  Panel,
-  Row,
-  StatusBadge,
-  Task,
-  TaskActions,
-} from "./common";
+import { Detail, Icon, Initial, More, Panel, Row, StatusBadge, Task } from "./common";
 import type { Profile } from "./sections";
 
-type FieldName = "name" | "username";
-type Update = Pick<Profile, "name" | "username" | "version">;
-
-function EditProfile({
-  profile,
-  field,
-  close,
-  save,
-}: {
-  profile: Profile;
-  field: FieldName;
-  close: () => void;
-  save: (data: Update) => void;
-}) {
-  const [value, setValue] = useState(profile[field] ?? "");
-  const [busy, setBusy] = useState(false);
-  const [issue, setIssue] = useState("");
-  const [conflict, setConflict] = useState(false);
-  const username = field === "username";
-  const label = username ? "用户名" : "显示名称";
-  const id = username ? "handle" : "display-name";
-  const trimmed = username ? value.trim().toLowerCase() : value.trim();
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || conflict || !trimmed || trimmed === profile[field]) return;
-    setBusy(true);
-    setIssue("");
-    try {
-      const result = await api<Update>("me/profile", {
-        method: "PATCH",
-        version: profile.version,
-        body: { [field]: trimmed },
-      });
-      save(result);
-    } catch (error) {
-      setIssue(
-        error instanceof ApiIssue && error.detail.code === "username_taken"
-          ? "这个用户名已被使用，请换一个。"
-          : explain(error),
+const modes = {
+  system: ["跟随系统", "monitor-choice"],
+  light: ["浅色", "sun"],
+  dark: ["深色", "moon-choice"],
+} as const;
+type Mode = keyof typeof modes;
+function Appearance() {
+  const [mode, setMode] = useState<Mode>("system");
+  const [show, setShow] = useState(false);
+  const [local, setLocal] = useState(false);
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    function sync() {
+      let value: string | null = null;
+      try {
+        value = localStorage.getItem("seer.mode");
+      } catch {
+        /* Storage is optional. */
+      }
+      const mode = value === "dark" || value === "light" ? value : "system";
+      setMode(mode);
+      document.documentElement.classList.toggle(
+        "dark",
+        mode === "dark" || (mode === "system" && media.matches),
       );
-      setConflict(
-        error instanceof ApiIssue && ([0, 412].includes(error.status) || error.status >= 500),
-      );
-      setBusy(false);
     }
+    sync();
+    media.addEventListener("change", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      media.removeEventListener("change", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  function select(value: Mode) {
+    try {
+      if (value === "system") localStorage.removeItem("seer.mode");
+      else localStorage.setItem("seer.mode", value);
+      setLocal(false);
+    } catch {
+      setLocal(true);
+    }
+    setMode(value);
+    document.documentElement.classList.toggle(
+      "dark",
+      value === "dark" ||
+        (value === "system" && matchMedia("(prefers-color-scheme: dark)").matches),
+    );
+    setShow(false);
   }
   return (
-    <Task
-      title={`修改${label}`}
-      close={close}
-      busy={busy}
-      description={
-        username
-          ? "用户名可用于登录。使用 3–30 个英文字母、数字、点或下划线，字母会转为小写。"
-          : "此名称会显示在你允许访问基本资料的应用中。"
-      }
-    >
-      <form method="post" onSubmit={submit}>
-        <Field>
-          <FieldLabel htmlFor={id}>{label}</FieldLabel>
-          <Input
-            id={id}
-            name={field}
-            value={value}
-            autoComplete={username ? "username" : "name"}
-            autoCapitalize={username ? "none" : "words"}
-            spellCheck={false}
-            minLength={username ? 3 : 1}
-            maxLength={username ? 30 : 60}
-            pattern={username ? "[a-zA-Z0-9._]{3,30}" : undefined}
-            required
-            disabled={busy || conflict}
-            aria-invalid={!!issue}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setIssue("");
-            }}
-          />
-        </Field>
-        {issue && <Notice danger message={issue} />}
-        {conflict ? (
-          <Button type="button" variant="outline" onClick={() => location.reload()}>
-            重新加载
-          </Button>
-        ) : (
-          <TaskActions
-            busy={busy}
-            cancel={close}
-            label="保存更改"
-            disabled={!trimmed || trimmed === profile[field]}
-          />
-        )}
-      </form>
-    </Task>
+    <>
+      <Row
+        icon={<Icon name="moon" />}
+        title="外观"
+        detail={modes[mode][0] + (local ? " · 仅此页生效" : "")}
+        onClick={() => setShow(true)}
+      />
+      {show && (
+        <Task title="外观" close={() => setShow(false)}>
+          <div className="ac-choices">
+            {(Object.keys(modes) as Mode[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => select(value)}
+              >
+                <Icon name={modes[value][1]} />
+                <strong>{modes[value][0]}</strong>
+                <Icon name={mode === value ? "selected" : "chevron"} />
+              </button>
+            ))}
+          </div>
+        </Task>
+      )}
+    </>
   );
 }
 
+type Update = Pick<Profile, "name" | "username" | "version" | "avatar" | "loginAlerts">;
+async function crop(file: File) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024) throw new Error();
+  const image = await createImageBitmap(file);
+  try {
+    const side = Math.min(image.width, image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = 96;
+    canvas.height = 96;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error();
+    context.drawImage(
+      image,
+      (image.width - side) / 2,
+      (image.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      96,
+      96,
+    );
+    return canvas.toDataURL("image/png");
+  } finally {
+    image.close();
+  }
+}
 export function ProfileSettings({
   profile,
   update,
@@ -132,192 +122,200 @@ export function ProfileSettings({
   profile: Profile;
   update: (value: Profile) => void;
 }) {
-  const [edit, setEdit] = useState<FieldName>();
+  const [avatar, setAvatar] = useState(profile.avatar);
+  const [name, setName] = useState(profile.name);
+  const [username, setUsername] = useState(profile.username ?? "");
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [joined, setJoined] = useState(profile.createdAt.slice(0, 10));
-  useEffect(
-    () => setJoined(new Date(profile.createdAt).toLocaleDateString("zh-CN", { dateStyle: "long" })),
-    [profile.createdAt],
-  );
-  const needsMail = !profile.email && !profile.changing && profile.mail;
-  const mailAction = profile.changing ? "查看进度" : profile.email ? "更换邮箱" : "添加邮箱";
-  const mailLink = profile.mail || profile.changing ? "/account/security?edit=email" : undefined;
-  const mailBadge = profile.changing ? (
-    <StatusBadge tone="warning">待确认</StatusBadge>
-  ) : profile.confirmed && profile.email ? (
-    <StatusBadge>已确认</StatusBadge>
-  ) : null;
-  const mailDescription = profile.changing
-    ? "请检查新邮箱。确认前会暂停新的应用授权，确认后请重新登录。"
-    : !profile.mail
-      ? "当前未启用邮件服务，暂时无法修改联系邮箱。"
-      : profile.email && !profile.password
-        ? "此邮箱可接收安全提醒。设置登录密码后，才能通过邮箱重置密码。"
-        : profile.email
-          ? "用于登录、找回密码和接收重要安全提醒。新邮箱确认前，原有邮箱依然有效。"
-          : profile.password
-            ? "确认邮箱后，可以通过邮件重置密码并接收安全提醒。"
-            : "确认邮箱后可以接收安全提醒。若要通过邮箱重置密码，请先设置登录密码。";
+  const [issue, setIssue] = useState("");
+  const [stale, setStale] = useState(false);
+  const upload = useRef<HTMLInputElement>(null);
+  async function save(body: Partial<Update>) {
+    if (busy || stale) return;
+    setBusy(true);
+    setIssue("");
+    setNotice("");
+    try {
+      const result = await api<Update>("me/profile", {
+        method: "PATCH",
+        version: profile.version,
+        body,
+      });
+      update({ ...profile, ...result });
+      if (body.loginAlerts === undefined) {
+        setName(result.name);
+        setUsername(result.username ?? "");
+        setAvatar(result.avatar);
+      }
+      setNotice("个人资料已更新。");
+    } catch (error) {
+      setIssue(
+        error instanceof ApiIssue && error.detail.code === "username_taken"
+          ? "这个用户名已被使用，请换一个。"
+          : explain(error),
+      );
+      setStale(
+        error instanceof ApiIssue && (!error.status || error.status === 412 || error.status >= 500),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const changes: Partial<Update> = {};
+  if (name.trim() !== profile.name) changes.name = name.trim();
+  if (username.trim().toLowerCase() !== (profile.username ?? ""))
+    changes.username = username.trim();
+  if (avatar !== profile.avatar) changes.avatar = avatar;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (Object.keys(changes).length) void save(changes);
+  }
+  const email = profile.changing ? "查看邮箱变更" : profile.confirmed ? "更换邮箱" : "添加邮箱";
+  const mailPath = "/account/security?edit=email";
   return (
     <>
-      <PageHeader title="个人资料" description="决定其他应用看见的名称，管理接收验证邮件的地址。" />
+      <h1>个人资料</h1>
       {notice && <Notice message={notice} />}
-      <div className="ac-columns">
-        <div className="ac-stack">
-          <Panel title="基本资料" className="ac-desktop">
-            <div className="ac-profile-name">
-              <Initial name={profile.name} />
-              <Detail title={<bdi>{profile.name}</bdi>} detail="将显示在你允许访问资料的应用中。" />
-              <Button variant="outline" onClick={() => setEdit("name")}>
-                <PenLine aria-hidden="true" />
-                修改名称
+      {issue && <Notice danger message={issue} />}
+      {stale && (
+        <Button variant="outline" onClick={() => location.reload()}>
+          重新加载
+        </Button>
+      )}
+      <div className="ac-columns ac-profile">
+        <Panel title="公开资料">
+          <form className="ac-stack" method="post" onSubmit={submit}>
+            <div className="ac-row ac-profile-heading">
+              <Initial name={name} avatar={avatar} />
+              <Detail title="头像" detail="建议上传正方形图片。" />
+              <input
+                hidden
+                type="file"
+                aria-label="上传头像"
+                accept="image/png,image/jpeg,image/webp"
+                ref={upload}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  e.target.value = "";
+                  setBusy(true);
+                  setIssue("");
+                  setNotice("");
+                  try {
+                    setAvatar(await crop(file));
+                  } catch {
+                    setIssue("请使用 5 MB 以内的 PNG、JPEG 或 WebP 图片。");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="ac-link"
+                disabled={busy}
+                onClick={() => upload.current?.click()}
+              >
+                更换
+              </button>
+              {avatar && (
+                <button
+                  className="ac-link"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setAvatar(null)}
+                >
+                  移除
+                </button>
+              )}
+            </div>
+            <Field>
+              <FieldLabel htmlFor="display-name">显示名称</FieldLabel>
+              <Input
+                id="display-name"
+                required
+                maxLength={60}
+                value={name}
+                disabled={busy}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="handle">用户名</FieldLabel>
+              <Input
+                id="handle"
+                required={!!profile.username}
+                maxLength={30}
+                minLength={3}
+                pattern="[a-zA-Z0-9._]{3,30}"
+                autoCapitalize="none"
+                autoComplete="username"
+                value={username}
+                disabled={busy}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+              <p>允许使用 3–30 个字母、数字、点和下划线。修改后账户标识不变。</p>
+            </Field>
+            <div className="ac-actions">
+              <Button
+                nativeButton={false}
+                variant="outline"
+                render={<a href="/account/overview" />}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                disabled={!name.trim() || busy || stale || !Object.keys(changes).length}
+              >
+                保存
               </Button>
             </div>
-            <dl className="ac-properties">
-              <div>
-                <dt>用户名</dt>
-                <dd className="font-mono">
-                  <bdi>{profile.username || "未设置"}</bdi>
-                </dd>
-                <Button
-                  variant="link"
-                  size="sm"
-                  aria-label="修改用户名"
-                  onClick={() => setEdit("username")}
-                >
-                  修改
-                </Button>
-              </div>
-              <div>
-                <dt>账户创建于</dt>
-                <dd>
-                  <time dateTime={profile.createdAt}>{joined}</time>
-                </dd>
-              </div>
-            </dl>
+          </form>
+        </Panel>
+        <aside className="ac-stack">
+          <Panel title="联系邮箱">
+            <p>
+              {profile.changing
+                ? "新邮箱待确认。"
+                : profile.email || "尚未添加。验证后的邮箱也能用于登录。"}
+            </p>
+            {profile.mail || profile.changing ? (
+              <More href={mailPath}>{email}</More>
+            ) : (
+              <p>暂未启用邮件服务。</p>
+            )}
           </Panel>
-          <div className="ac-profile-heading ac-mobile">
-            <Initial name={profile.name} />
-            <h1>
-              <bdi>{profile.name}</bdi>
-            </h1>
-          </div>
-          <Panel className="ac-list ac-mobile">
-            <Row
-              title="显示名称"
-              icon={<UserRound />}
-              tone="neutral"
-              detail={<bdi>{profile.name}</bdi>}
-              label="修改名称"
-              onClick={() => setEdit("name")}
-            />
-            <Row
-              title="用户名"
-              icon={<ContactRound />}
-              tone="neutral"
-              detail={<bdi>{profile.username || "未设置"}</bdi>}
-              label="修改用户名"
-              onClick={() => setEdit("username")}
-            />
-          </Panel>
-          <Panel title="联系邮箱" className="ac-desktop">
-            <div className="ac-profile-mail">
-              {profile.confirmed ? (
-                <MailCheck aria-hidden="true" className="text-success" />
-              ) : (
-                <Mail aria-hidden="true" className="text-muted-foreground" />
-              )}
-              <strong>
-                <bdi>{profile.email || "未添加"}</bdi>
-              </strong>
-              {mailBadge}
-              {mailLink && (
-                <Button variant="outline" nativeButton={false} render={<a href={mailLink} />}>
-                  {mailAction}
-                </Button>
-              )}
-            </div>
-            <p>{mailDescription}</p>
-          </Panel>
-          <h2 className="ac-mobile">联系邮箱</h2>
-          <Panel className="ac-list ac-mobile">
-            <Row
-              title={profile.email ? "当前邮箱" : "联系邮箱"}
-              detail={<bdi>{profile.email || "未添加"}</bdi>}
-              tone={profile.confirmed ? "success" : "info"}
-              icon={<Mail />}
-              href={mailLink}
-              trailing={mailBadge}
-            />
-          </Panel>
-          <Note className="ac-mobile">
-            {profile.confirmed && profile.password && profile.mail && !profile.changing
-              ? "确认新邮箱前，旧邮箱仍可用于登录。新授权会暂停。"
-              : mailDescription}
-          </Note>
-          <Button
-            className="ac-mobile"
-            nativeButton={false}
-            render={<a href="/account/security" />}
-            variant="outline"
-          >
-            <ShieldCheck aria-hidden="true" />
-            管理登录方式
-          </Button>
-        </div>
-        <aside className="ac-stack ac-desktop">
-          <Panel title="共享给应用的资料">
-            <div className="ac-shared">
-              <p>应用只能访问你已同意提供的资料。可逐项查看权限和上次授权时间。</p>
-              <span>
-                <ContactRound aria-hidden="true" />
-                唯一账户标识
-              </span>
-              <span>
-                <UserRound aria-hidden="true" />
-                用户名与显示名称
-              </span>
-              <span>
-                <Mail aria-hidden="true" />
-                邮箱和确认状态
-              </span>
-              <a className="ac-link" href="/account/consents">
-                <ArrowRight aria-hidden="true" />
-                检查已授权应用
-              </a>
+          <Panel title="偏好设置">
+            <div className="ac-rows">
+              <Appearance />
+              <Row
+                icon={<Icon name="bell" />}
+                title="登录提醒"
+                detail={
+                  profile.mail
+                    ? profile.confirmed
+                      ? "新设备登录时通知我。"
+                      : "验证邮箱后可开启。"
+                    : "暂未启用邮件服务。"
+                }
+                trailing={
+                  <StatusBadge tone={profile.loginAlerts ? "success" : "neutral"}>
+                    {profile.loginAlerts ? "已开启" : "未开启"}
+                  </StatusBadge>
+                }
+                href={profile.mail && !profile.confirmed ? mailPath : undefined}
+                onClick={
+                  profile.mail && profile.confirmed && !busy && !stale
+                    ? () => save({ loginAlerts: !profile.loginAlerts })
+                    : undefined
+                }
+              />
             </div>
           </Panel>
-          {profile.github && (
-            <div className="ac-guide">
-              <h2>
-                <GithubMark />
-                {needsMail ? "刚用 GitHub 注册？" : "使用 GitHub 登录"}
-              </h2>
-              <p>
-                {needsMail
-                  ? "通过 GitHub 注册时只需用户名。你可以在这里补充邮箱，接收安全提醒。"
-                  : "已关联 GitHub。你可以在登录与安全中管理关联，或添加其他登录方式。"}
-              </p>
-              <a className="ac-link" href={needsMail ? mailLink : "/account/security"}>
-                <ArrowRight aria-hidden="true" />
-                {needsMail ? "补充邮箱" : "管理登录方式"}
-              </a>
-            </div>
-          )}
         </aside>
       </div>
-      {edit && (
-        <EditProfile
-          profile={profile}
-          field={edit}
-          close={() => setEdit(undefined)}
-          save={(result) => {
-            update({ ...profile, ...result });
-            setEdit(undefined);
-            setNotice("个人资料已更新。");
-          }}
-        />
-      )}
     </>
   );
 }

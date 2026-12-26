@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import type { Tx } from "../access/eligibility";
 import { currentTransaction } from "../access/transaction";
 import { record } from "../admin/audit";
 import { isPrivate } from "../admin/ingress";
@@ -14,8 +15,10 @@ import {
   findIdentity,
   type Identity,
   limited,
+  lockMember,
   username,
 } from "../identity/common";
+import { portalLogin } from "../identity/portal-events";
 import { authorization, canDeliver } from "./authorization";
 import { closeStep, type Flow, flowId, readStep, saveStep } from "./browser-step";
 import { signedFields, validateRequest } from "./request";
@@ -24,7 +27,7 @@ export type Incoming = {
   params: URLSearchParams;
   choose?: boolean;
   method?: Flow["method"];
-  passwordLogin?: boolean;
+  passwordLogin?: (tx: Tx, userId: string) => Promise<string>;
 };
 export type Dispatch = (
   req: Request,
@@ -52,14 +55,18 @@ export async function navigate(
   const incoming = authorization.getStore();
   if (!incoming) return failure("invalid_flow");
   const headers = new Headers({ "Cache-Control": "private, no-store" });
+  const result = response.headers.get("location") ? null : await response.json().catch(() => null);
+  // Native MFA clears its provisional session. During a switch the browser
+  // must keep the source session until the replacement has passed MFA.
+  const switchingChallenge = incoming.switchFrom && result?.twoFactorRedirect === true;
   let ticket: string | undefined;
   for (const line of response.headers.getSetCookie()) {
     // Scope the native challenge cookie to this authorization tab. Another
     // pending login in the same browser must not take ownership of it.
     if (line.startsWith("__Secure-seer.two_factor=")) ticket = line.split(";")[0];
-    else headers.append("set-cookie", line);
+    else if (!switchingChallenge || !line.startsWith("__Secure-seer.session_token="))
+      headers.append("set-cookie", line);
   }
-  const result = response.headers.get("location") ? null : await response.json().catch(() => null);
   const waiting =
     result?.twoFactorRedirect === true && ticket && result.twoFactorMethods?.includes("totp");
   const destination: unknown = waiting
@@ -285,13 +292,21 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
           ? "/two-factor/verify-totp"
           : "/oauth2/continue"
         : "/oauth2/consent";
+  // Only postLogin has the final subject after any native MFA challenge.
+  // Queue the alert in its transaction and forward the notice cookie on success.
+  const notices = new Headers();
+  async function passwordLogin(tx: Tx, userId: string) {
+    const actor = await lockMember(tx, userId);
+    if (!actor) throw new Error("Missing login subject");
+    return portalLogin(tx, app, actor, req.headers, notices);
+  }
   return authorization.run(
     {
       id: flow.id,
       params,
       nativeChallenge: !!flow.ticket,
       snapshot: flow.snapshot,
-      passwordLogin: data.action === "login" || !!flow.ticket,
+      passwordLogin: data.action === "login" || flow.ticket ? passwordLogin : undefined,
     },
     async () => {
       const response = await dispatch(
@@ -318,6 +333,9 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
         });
       }
       const result = await navigate(db, settings, response, true);
+      if (result.ok) {
+        for (const cookie of notices.getSetCookie()) result.headers.append("set-cookie", cookie);
+      }
       if (authorization.getStore()?.retry) await step.retry();
       else await step.finish();
       return result;

@@ -6,13 +6,7 @@ import { ReturnLink } from "./identity-ui";
 import { MailRequest } from "./mail-request";
 import { Expired, Status, Unavailable } from "./status";
 
-export async function MailEntry({
-  purpose,
-  searchParams,
-}: {
-  purpose: "sign-up" | "forgot-password";
-  searchParams: Query;
-}) {
+export async function MailEntry({ searchParams }: { searchParams: Query }) {
   const request = await headers();
   const query = await searchParams;
   try {
@@ -26,18 +20,10 @@ export async function MailEntry({
         !(await loginStep(server.db, { settings }, request, flow)))
     )
       return <Expired />;
-    if (settings.mailer || (purpose === "sign-up" && settings.github))
-      return (
-        <MailRequest
-          purpose={purpose}
-          mail={!!settings.mailer}
-          github={!!settings.github}
-          flow={typeof flow === "string" ? flow : undefined}
-        />
-      );
+    if (settings.mailer) return <MailRequest flow={typeof flow === "string" ? flow : undefined} />;
     return (
       <>
-        <Status warning title={purpose === "sign-up" ? "暂未开放注册" : "暂时无法重置密码"}>
+        <Status warning title="暂时无法重置密码">
           邮件服务尚未启用，请联系管理员。
         </Status>
         <ReturnLink href={flow ? `/sign-in?flow=${flow}` : "/sign-in"} />

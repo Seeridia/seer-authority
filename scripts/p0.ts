@@ -27,14 +27,18 @@ async function checkDisabledMail(databaseUrl: string) {
   try {
     const { origin } = lab;
     await lab.start(databaseUrl, randomBytes(32).toString("hex"));
-    for (const [path, title] of [
-      ["sign-up", "暂未开放注册"],
-      ["forgot-password", "暂时无法重置密码"],
-    ] as const) {
+    for (const path of ["sign-up", "sign-in", "forgot-password"]) {
       const response = await lab.request(`${origin}/${path}`);
       assert.equal(response.status, 200);
       const html = await response.text();
-      assert.ok(html.includes(title) && !html.includes("<form"));
+      assert.ok(!html.includes("<form") && !html.includes("使用邮箱继续"));
+      if (path === "forgot-password") assert.ok(html.includes("暂时无法重置密码"));
+      else {
+        assert.ok(html.includes("登录或注册"));
+        assert.ok(html.includes("使用用户名和密码"));
+      }
+    }
+    for (const path of ["sign-up", "email/start", "forgot-password"]) {
       const post = await lab.request(
         `${origin}/api/v1/identity/${path}`,
         "POST",
@@ -46,7 +50,9 @@ async function checkDisabledMail(databaseUrl: string) {
       );
       assert.equal(post.status, 503);
     }
-    console.log("PASS V07 disabled SMTP suppresses forms and rejects submissions");
+    console.log(
+      "PASS V07 disabled SMTP hides email actions and rejects submissions, password remains available",
+    );
   } finally {
     await lab.close();
   }
@@ -140,14 +146,14 @@ async function main() {
         handleSIGTERM: !demo,
         channel:
           process.env.P0_BROWSER ||
-          (!existsSync(chromium.executablePath()) && systemChrome ? "chrome" : "chromium"),
+          (!existsSync(chromium.executablePath()) && systemChrome ? "chrome" : undefined),
         args: lab.args,
       });
       console.log("PASS Chromium", browser.version());
       try {
         if (demo) {
           phase = "local interactive demo";
-          await demonstrate(browser, lab, user, operator, smoke, capture.latestLink);
+          await demonstrate(browser, lab, user, operator, smoke, capture.latestMail);
           return;
         }
         const identityOnly = process.argv.includes("--identity-only");

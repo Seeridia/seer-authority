@@ -1,49 +1,57 @@
 ---
-title: SDK and sessions
-description: Find package entry points, persistence options and local identity hooks.
+title: Choose an SDK
+description: Choose matching packages. You can integrate the frontend and backend independently.
 ---
 
-Use **Node.js 24+, ESM and matching 0.1.0 packages**. All nine JS packages are published on npm. In the [stack picker](/quickstarts), choose exact npm versions, GitHub Release or local tgz files. Install the browser core and all required adapters together. Import names stay the same across sources.
+## Browser
 
-Pin the preview with `npm install --save-exact @seeridia/authority@0.1.0`. Use `@next` to track new previews. Until the stable release, an unversioned install can resolve to an npm placeholder.
+| Environment | Package | Entry point |
+| --- | --- | --- |
+| JavaScript | `@seeridia/authority` | createAuth · mountSignIn · defineSignIn |
+| React | `@seeridia/authority-react` | SignInButton · AuthProvider · useSession |
+| Vue 3 | `@seeridia/authority-vue` | SeerAuth · SignInButton |
+| Svelte 5 | `@seeridia/authority-svelte` | SignInButton · store |
 
-## Package map
+## Backend
 
-| Package | Purpose |
-| --- | --- |
-| `@seeridia/authority` | Browser createAuth, mountSignIn, defineSignIn and `/style.css` |
-| `@seeridia/authority-react` | React components, AuthProvider and useSession |
-| `@seeridia/authority-vue` | Vue 3 components and SeerAuth plugin |
-| `@seeridia/authority-svelte` | Svelte 5 components and readable store |
-| `@seeridia/authority-server` | Fetch core, `/node`, `/express`, `/fastify` and `/hono` |
-| `@seeridia/authority-next` | App Router `/server` and `/client` |
-| `@seeridia/authority-nuxt` | Nuxt module, Nitro `/server` and Vue `/client` |
-| `@seeridia/authority-admission` | Server-only enhanced admission over mutual TLS |
-| `@seeridia/create-authority` | Local project setup, diagnostics and demo launcher |
-| `seer-authority` | Python 3.11+ backend for Starlette and FastAPI, imported as `seer_authority` |
+| Environment | Package | Entry point |
+| --- | --- | --- |
+| Node.js | `@seeridia/authority-server` | Fetch · /node · /express · /fastify · /hono |
+| Python | `seer-authority[fastapi]` | Starlette · FastAPI |
+| Admission | `@seeridia/authority-admission` | Node.js server · mutual TLS |
+
+## Full-stack frameworks
+
+| Environment | Package | Entry point |
+| --- | --- | --- |
+| Next.js | `@seeridia/authority-next` | App Router · /server · /client |
+| Nuxt | `@seeridia/authority-nuxt` | Nitro · /server · /client |
+
+## Command line
+
+| Environment | Package | Entry point |
+| --- | --- | --- |
+| CLI | `@seeridia/create-authority` | Setup, diagnostics and demo |
+
+Use Node.js 24+ and ESM. Follow the [quickstart](/quickstarts) to install matching packages. Use exact versions to keep packages in sync as the `@next` tag moves.
+
+<Commands name="browser" />
 
 ## Python and FastAPI
 
-Install the [PyPI release](https://pypi.org/project/seer-authority/0.1.0/) in a fresh Python 3.11+ virtual environment. Keep the quotes around the extra to prevent shell expansion. Check the installation with the interpreter that will run your app.
+Install the PyPI release in a fresh Python 3.11+ virtual environment. Keep the quotes around the extra to prevent shell expansion. Check the installation with the interpreter that will run your app.
 
-```bash
-python -m pip install 'seer-authority[fastapi]==0.1.0' uvicorn
-python -m pip check
-python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"
-```
+<Commands name="python" />
 
-Expect `0.1.0`. Choose FastAPI in the [stack picker](/quickstarts), set `SEER_SQLITE_PATH` and mount the same-origin routes. Install the frontend JS packages. The Python backend needs no Node.js server package.
+Choose FastAPI in the [stack picker](/quickstarts), set `SEER_SQLITE_PATH` and mount the same-origin routes. Install the frontend JS packages. The Python backend needs no Node.js server package.
 
 ## Setup and diagnostics
 
-Install the CLI from npm in the app root. To use the [GitHub Release archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.1.0/seeridia-create-authority-0.1.0.tgz), replace the package name and version with its URL. `init` previews by default. Review the changes before adding `--write` to create files. Install [matching dependencies](/quickstarts).
+Install the CLI from npm in the app root. To use the GitHub Release archive, replace the package name and version with its URL. `init` previews by default. Review the changes before adding `--write` to create files. Install [matching dependencies](/quickstarts).
 
-```bash
-npm install -D --save-exact @seeridia/create-authority@0.1.0
-npx create-authority init --framework express
-```
+<Commands name="cli" />
 
-Set the four server variables below before running diagnostics. `doctor --offline` checks configuration. Drop `--offline` to read public discovery metadata and check the anonymous session endpoint. Test an actual login separately.
+Set the four server variables below before running diagnostics. If SEER_CLIENT_ID is missing, set the client ID on the server and retry. `doctor --offline` checks configuration. Drop `--offline` to read public discovery metadata and check the anonymous session endpoint. Test an actual login separately.
 
 ```bash
 npx create-authority doctor --offline

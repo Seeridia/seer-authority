@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classify, edgeSettings, matchingRelease, proxyClient, upstream } from "./gateway.mjs";
+import { classify, edgeSettings, frameRoute, matchingRelease, proxyClient, upstream } from "./gateway.mjs";
 
 test("release confirmation requires the same build on both sides of the gateway", () => {
   const id = "af67".repeat(6);
@@ -91,11 +91,28 @@ test("center routes and theme assets work on both browser entry points", () => {
       assert.equal(classify(edge, "GET", path), undefined);
       assert.equal(classify("service", "POST", path), undefined);
     }
-    for (const name of [...Array.from("abcdefgh", (id) => `${id}.png`), "flower.svg", "github.svg"])
+    for (const name of [...Array.from("abcdefgh").flatMap(id => [`${id}.svg`, `${id}-wide.svg`]), "flower.svg", "github.svg"])
       assert.equal(classify(edge, "GET", `/visuals/${name}`), "image");
     for (const path of ["/visuals/i.png", "/visuals/other.svg", "/account/settings-old"])
       assert.equal(classify(edge, "GET", path), undefined);
   }
   assert.equal(classify("public", "GET", "/admin"), undefined);
   assert.equal(classify("public", "GET", "/api/v1/admin/overview"), undefined);
+});
+
+test("registration, device scope, policy boundary and dedicated embedded origin", () => {
+  for(const path of ["start", "verify", "create", "cancel"])
+    assert.equal(classify("public","POST","/api/v1/identity/email/"+path),"identity");
+  for (const [method,path] of [["PATCH","apps"],["POST","profile"],["POST","logout-others"],["DELETE","sessions/dev_id/apps/reader"]])
+    assert.equal(classify("public",method,"/api/v1/me/"+path),"account");
+  for (const edge of ["public","private"])
+    assert.equal(classify(edge,"PUT","/api/v1/admin/policies/tests"),edge==="private"?"admin":undefined);
+  const route=(edge,method,path)=>frameRoute(edge,"id.example.test","embed.example.test",method,path,"https://embed.example.test");
+  assert.equal(route("public","GET","/api/v1/frame?state=1"),true);
+  assert.equal(route("public","GET","/api/v1/frame/assets/flower"),true);
+  assert.equal(route("public","GET","/api/v1/frame/assets/../admin"),false);
+  assert.equal(route("private","POST","/api/v1/frame"),true);
+  assert.equal(route("service","POST","/api/v1/frame"),false);
+  for(const path of ["/admin","/api/v1/frame/","/sign-in","/api/v1/frame?state=1#"])
+    assert.equal(route("public","GET",path),false);
 });

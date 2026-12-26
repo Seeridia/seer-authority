@@ -13,7 +13,9 @@ async function pageAt(page: Page, origin: string, path: string) {
   if (["/sign-in", "/challenge", "/consent"].includes(path)) {
     assert.deepEqual([...url.searchParams.keys()], ["flow"]);
     assert.match(url.searchParams.get("flow") ?? "", /^[\w-]{24}$/);
-    await page.getByRole("button", { name: /继续/ }).waitFor();
+    if (path === "/sign-in") await page.locator("#address:enabled").waitFor();
+    else if (path === "/challenge") await page.locator("#code:enabled").waitFor();
+    else await button(page, "允许并继续").waitFor();
   } else assert.equal(url.search, "");
 }
 
@@ -21,27 +23,41 @@ async function layout(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
   const landscape = page.locator(".auth-landscape");
   assert.equal(await landscape.count(), 1);
-  const request = (await page.locator(".request-shell").count()) > 0;
-  if (!request || (page.viewportSize()?.width ?? 0) > 800) {
-    await landscape.evaluate(async (scene) => {
-      const image = new Image();
-      const src = getComputedStyle(scene).backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
-      if (!src || !new URL(src).pathname.match(/^\/visuals\/[a-h]\.png$/))
+  const metrics = await page.evaluate(async () => {
+    const element = document.querySelector(".auth-landscape");
+    const middle = document.querySelector(".auth-middle");
+    const content = document.querySelector(".auth-content");
+    const bounds = document.querySelector(".auth-area")?.getBoundingClientRect();
+    if (!element || !middle || !content || !bounds) throw new Error("Expected a complete layout");
+    const scene = element.getBoundingClientRect();
+    const form = content.getBoundingClientRect();
+    const compact = innerWidth <= 800;
+    const artwork = compact ? getComputedStyle(middle, "::before") : getComputedStyle(element);
+    if (!compact || document.querySelector(".login-entry")) {
+      const src = artwork.backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+      const visual = document.documentElement.dataset.visual;
+      if (
+        !src ||
+        !visual ||
+        !/^[a-h]$/.test(visual) ||
+        new URL(src).origin !== location.origin ||
+        new URL(src).pathname !== `/visuals/${visual}${compact ? "-wide" : ""}.svg`
+      )
         throw new Error("Missing visual");
+      const image = new Image();
       image.src = src;
       await image.decode();
-      if (image.naturalWidth !== 734 || image.naturalHeight !== 1056)
+      if (
+        image.naturalWidth !== (compact ? 1440 : 734) ||
+        image.naturalHeight !== (compact ? 810 : 1056)
+      )
         throw new Error("Unexpected artwork dimensions");
-    });
-  }
-  const metrics = await page.evaluate(() => {
-    const scene = document.querySelector(".auth-landscape")?.getBoundingClientRect();
-    const form = document.querySelector(".auth-content")?.getBoundingClientRect();
-    const bounds = document.querySelector(".auth-area")?.getBoundingClientRect();
-    if (!scene || !form || !bounds) throw new Error("Expected a complete layout");
+      if (artwork.height !== (compact ? "128px" : `${innerHeight - 32}px`))
+        throw new Error("Unexpected artwork height");
+    } else if (artwork.content !== "none") throw new Error("Unexpected banner after login");
     const offGrid: number[] = [];
-    for (const field of document.querySelectorAll(
-      '[data-slot="input-group"],[data-slot="tabs-list"],.submit-action',
+    for (const field of content.querySelectorAll(
+      '[data-slot="input-group"],.submit-action,.grant-actions,.auth-code,.account-row',
     )) {
       const box = field.getBoundingClientRect();
       if (box.width > 0 && (Math.abs(box.width - form.width) > 1 || Math.abs(box.x - form.x) > 1))
@@ -51,27 +67,32 @@ async function layout(page: Page, name: string) {
       offGrid,
       width: innerWidth,
       sceneWidth: scene.width,
-      sceneHeight: scene.height,
+      sceneX: scene.x,
+      sceneY: scene.y,
       top: bounds.top,
       left: bounds.left,
+      areaWidth: bounds.width,
       formWidth: form.width,
       center: form.x + form.width / 2,
-      brand: document.fonts.check('500 36px "Google Sans Flex Variable"', "SEER Authority"),
+      brand: document.fonts.check('500 19px "Google Sans Flex Variable"', "SEER Authority"),
     };
   });
-  if (metrics.offGrid.length) console.log("Misalignment", name, metrics.offGrid);
   assert.deepEqual(metrics.offGrid, []);
   assert.ok(metrics.brand);
-  assert.ok(metrics.formWidth <= (request ? 478.5 : metrics.width > 800 ? 392.5 : 444.5));
-  if (request) {
-    assert.equal(metrics.sceneWidth, metrics.width <= 800 ? 0 : metrics.width);
-    assert.ok(Math.abs(metrics.center - metrics.width / 2) < 1);
-  } else if (metrics.width >= 960) {
-    assert.equal(metrics.left, metrics.width / 2);
-    assert.ok(Math.abs(metrics.center - metrics.width * 0.75) < 1);
-    assert.equal(metrics.sceneWidth, metrics.width / 2);
+  assert.ok(Math.abs(metrics.center - metrics.left - metrics.areaWidth / 2) < 1);
+  if (metrics.width > 800) {
+    assert.equal(metrics.sceneX, 16);
+    assert.equal(metrics.sceneY, 16);
+    assert.ok(Math.abs(metrics.sceneWidth - (metrics.width - 32) * 0.4673) < 1);
+    assert.ok(Math.abs(metrics.left - 16 - metrics.sceneWidth) < 1);
+    assert.equal(metrics.formWidth, 404);
   } else {
-    assert.equal(metrics.top, metrics.sceneHeight);
+    assert.equal(metrics.sceneWidth, 0);
+    assert.equal(metrics.top, 0);
+    assert.equal(
+      metrics.formWidth,
+      Math.min(444, metrics.width - (metrics.width <= 365 ? 32 : 40)),
+    );
     assert.ok(Math.abs(metrics.center - metrics.width / 2) < 1);
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -87,8 +108,13 @@ async function layout(page: Page, name: string) {
 }
 
 async function signIn(page: Page, person: Person) {
-  await page.getByLabel("邮箱").fill(person.email);
+  if (await button(page, "使用用户名和密码").isVisible())
+    await button(page, "使用用户名和密码").click();
+  await page.locator("#email").fill(person.email);
   await page.locator("#password").fill(person.password);
+  // The newly mounted submit button enables in an effect. Enter on the
+  // password field has no effect while the default submitter is disabled.
+  await button(page, "登录").and(page.locator(":enabled")).waitFor();
   await page.locator("#password").press("Enter");
 }
 async function checkCookies(context: BrowserContext, auth: string, sites: string[]) {
@@ -131,52 +157,56 @@ export async function exercise(
   await pageAt(page, lab.origin, "/sign-in");
   assert.ok(response?.headers()["cache-control"]?.includes("no-store"));
   assert.equal(response?.headers()["referrer-policy"], "no-referrer");
-  await page.getByRole("heading", { name: /Blog/ }).waitFor();
-  await page.locator("#email:enabled").waitFor();
+  await page.getByRole("heading", { name: "登录或注册" }).waitFor();
+  assert.match(await page.locator(".auth-heading").innerText(), /Blog/);
   await layout(page, "login-desktop");
-  const brand = page.locator(".auth-brand .seer-brand");
+  const brand = page.locator(".auth-toolbar .seer-brand");
   assert.match(
     await brand.evaluate((el) => getComputedStyle(el, "::before").maskImage),
     /visuals\/flower\.svg/,
   );
-  assert.equal(
-    (await page.locator(".password-panel [data-slot=input-group]").first().boundingBox())?.height,
-    50,
-  );
-  assert.equal((await button(page, "登录并继续").boundingBox())?.height, 50);
-  // The theme control precedes the login method tabs.
-  await page.locator(".auth-toolbar button").focus();
+  assert.equal((await page.locator('[data-slot="input-group"]').boundingBox())?.height, 46);
+  assert.equal((await button(page, "使用邮箱继续").boundingBox())?.height, 44);
+  await button(page, "使用通行密钥").waitFor();
+  await button(page, "帮助").focus();
+  // Every method is reachable by keyboard, without opening a system prompt.
+  for (const name of ["使用 GitHub 继续", "使用通行密钥"]) {
+    await page.keyboard.press("Tab");
+    assert.ok(await button(page, name).evaluate((el) => el === document.activeElement));
+  }
   await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("role")), "tab");
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("Enter");
-  await button(page, "选择通行密钥").waitFor();
-  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "address");
+  await page.keyboard.press("Tab");
+  assert.ok(await button(page, "使用邮箱继续").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Tab");
+  assert.ok(await button(page, "使用用户名和密码").evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Enter");
   await page.locator("#email:enabled").waitFor();
+  await button(page, "返回").press("Enter");
+  await page.locator("#address:enabled").waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "email");
+  await button(page, "使用用户名和密码").click();
+  await page.locator("#email:enabled").waitFor();
   phase("malformed identifier keeps the transaction usable");
   await page.locator("#email").fill("a?");
   await page.locator("#password").fill("invalid-input");
-  await button(page, "登录并继续").click();
+  await button(page, "登录").click();
   await page.getByText("请输入有效的邮箱或用户名。").waitFor();
-  assert.equal(await button(page, "取消并返回应用").isEnabled(), true);
+  assert.equal(await button(page, "返回").isEnabled(), true);
   assert.equal(await page.locator("#password").inputValue(), "");
   phase("credential rejection");
-  await page.getByLabel("邮箱").fill(user.email);
+  await page.locator("#email").fill(user.email);
   await page.locator("#password").fill("incorrect");
   await button(page, "显示密码").click();
   assert.equal(await page.locator("#password").getAttribute("type"), "text");
   await button(page, "隐藏密码").click();
-  await button(page, "登录并继续").click();
+  await button(page, "登录").click();
   await page
     .getByRole("alert")
-    .getByText(/用户名或密码/)
+    .getByText(/请检查邮箱、用户名和密码/)
     .waitFor();
   assert.equal(await page.locator("#password").inputValue(), "");
-  assert.ok((await page.getByLabel("邮箱").inputValue()) === user.email);
+  assert.ok((await page.locator("#email").inputValue()) === user.email);
 
   phase("A password and consent");
   await signIn(page, user);
@@ -206,10 +236,10 @@ export async function exercise(
   assert.equal(reader.results.callbacks, 2);
   phase("central sign-out, signed back-channel received");
   await page.goto(lab.origin);
-  await button(page, "退出登录").click();
+  await button(page, "退出").click();
   await button(page, "退出当前设备").click();
   await page.waitForURL(`${lab.origin}/sign-in`);
-  await page.locator("#email:enabled").waitFor();
+  await page.locator("#address:enabled").waitFor();
   assert.ok(reader.results.deliveries >= 1);
   assert.ok(reader.results.accepted >= 1);
   assert.equal(reader.sessions(), 0);
@@ -237,12 +267,13 @@ export async function exercise(
   await cancel.goto(abandoned);
   await cancel.getByRole("heading", { name: "登录请求已失效" }).waitFor();
   assert.equal(await cancel.locator("form").count(), 0);
-  phase("terminal error state");
   for (const status of [429, 503]) {
+    phase(`terminal error state ${status}`);
     await cancel.goto(`${lab.reader}/login`);
     await pageAt(cancel, lab.origin, "/sign-in");
+    const endpoint = `${lab.origin}/api/v1/interaction`;
     await cancel.route(
-      `${lab.origin}/api/v1/interaction`,
+      endpoint,
       (route) =>
         route.fulfill({
           status,
@@ -250,9 +281,11 @@ export async function exercise(
         }),
       { times: 1 },
     );
-    await signIn(cancel, user);
+    const [response] = await Promise.all([cancel.waitForResponse(endpoint), signIn(cancel, user)]);
+    assert.equal(response.status(), status);
+    await cancel.getByRole("heading", { name: "未能完成登录" }).waitFor();
     await cancel.getByText(status === 429 ? /次数过多/ : /暂时无法/).waitFor();
-    assert.equal(await button(cancel, "登录并继续").count(), 0);
+    assert.equal(await button(cancel, "登录").count(), 0);
     assert.equal(await cancel.locator("#password,#email").count(), 0);
   }
   console.log(
@@ -280,7 +313,7 @@ export async function exercise(
   assert.ok(operator.totp);
   const code = operator.totp.generate();
   await phone.locator("#code").fill(code);
-  await button(phone, "验证并继续").click();
+  await button(phone, "验证").click();
   await pageAt(phone, lab.origin, "/consent");
   await layout(phone, "consent-mobile");
   await button(phone, "允许并继续").click();
@@ -302,13 +335,13 @@ export async function exercise(
   await otherAdmin.goto(swapped.href);
   await otherAdmin.getByRole("heading", { name: "登录请求已失效" }).waitFor();
   assert.equal(await otherAdmin.locator("#code").count(), 0);
-  await button(otherReader, "拒绝").click();
+  await button(otherReader, "取消").click();
   await pageAt(otherReader, lab.reader, "/denied");
   await status(otherReader, `${lab.reader}/live`, 200);
   await otherReader.close();
   phase("A to B step-up");
   await phone.locator("#code").fill(code);
-  await button(phone, "验证并继续").click();
+  await button(phone, "验证").click();
   await phone
     .getByRole("alert")
     .getByText(/验证码无效/)
@@ -323,7 +356,7 @@ export async function exercise(
     const response = tab.waitForResponse(
       (r) => new URL(r.url()).pathname === "/api/v1/interaction",
     );
-    await button(tab, "验证并继续").click();
+    await button(tab, "验证").click();
     return (await response).status();
   }
   const results = await Promise.all([attempt(phone), attempt(otherAdmin)]);
@@ -355,10 +388,11 @@ export async function exercise(
   phase("back-channel delivery loss");
   admin.dropNotifications(true);
   await phone.goto(lab.origin);
-  await button(phone, "退出登录").click();
+  await button(phone, "打开导航").click();
+  await button(phone, "退出").click();
   await button(phone, "退出当前设备").click();
   await phone.waitForURL(`${lab.origin}/sign-in`);
-  await phone.locator("#email:enabled").waitFor();
+  await phone.locator("#address:enabled").waitFor();
   assert.equal(admin.results.dropped, 1);
   assert.equal(admin.sessions(), 1);
   await status(phone, `${lab.manager}/account`, 403);

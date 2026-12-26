@@ -1,66 +1,94 @@
-import { ArrowLeft, ArrowRight, ChevronRight } from "lucide-react";
 import type { MDXComponents } from "mdx/types";
-import type { ReactNode } from "react";
 import { readPage } from "@/lib/source";
-import { sections, url, type Lang, type NavPage } from "@/lib/navigation";
-import { icons } from "./home";
-import { CopyButton } from "./controls";
-import { Quickstart, ComponentDemo } from "./guides";
+import { label, sections, slugs, url, type Lang } from "@/lib/navigation";
+import { Asset } from "./asset";
+import { CopyButton, MobileCrumb } from "./controls";
+import { Outline } from "./outline";
+import { VersionPicker } from "./preferences";
+import { Quickstart } from "./guides";
+import { ComponentDemo, SessionExample, Commands, ReleaseNotes, AccessExample, Embedded } from "./reference";
 
-export function Sidebar({ lang, path, pages }: { lang: Lang; path: string; pages: NavPage[] }) {
+const icons: Record<string, string> = {
+  quickstarts: "book", sdk: "server", components: "panels", reference: "terminal",
+  access: "shield", "self-host": "settings", identity: "fingerprint", troubleshooting: "link",
+};
+const mobilePages = [...Object.keys(icons), ...slugs.filter(slug => !icons[slug])];
+
+export function Sidebar({ lang, path, mobile = false }: { lang: Lang; path: string; mobile?: boolean }) {
+  function item(slug: string) {
+    return <a key={slug} href={url(lang, slug)} aria-current={path === slug ? "page" : undefined}>
+      {mobile && <span className="tile"><Asset name={icons[slug] ?? "book"}/></span>}
+      {label(lang, slug)}{mobile && <Asset name="next"/>}
+    </a>;
+  }
   return <nav className="sidebar" aria-label={lang === "zh" ? "文档目录" : "Documentation"}>
-    {sections.map((section) => <div key={section.en}>
-      <strong>{section[lang]}</strong>
-      {section.pages.map((slug) => {
-        const Icon = icons[slug as keyof typeof icons];
-        return <a key={slug} href={url(lang, slug)} aria-current={path === slug ? "page" : undefined}>
-          <Icon size={17}/>{pages.find((p) => p.slug === slug)?.title}
-        </a>;
-      })}
-    </div>)}
+    {mobile ? <>{path && <Outline lang={lang} mobile/>}{mobilePages.map(item)}</> : <>
+      <VersionPicker lang={lang}/>
+      {sections.map(section => <div key={section.en}>
+        <strong>{section[lang]}</strong>{section.pages.map(item)}
+      </div>)}
+    </>}
   </nav>;
 }
 
 function components(lang: Lang): MDXComponents {
   return {
-    a: ({ href = "", ...props }) => <a href={href.startsWith("/") ? url(lang, href.slice(1)) : href} {...props}/>,
+    a: ({ href = "", ...props }) => {
+      const [route, anchor] = href.split("#");
+      const to = href.startsWith("/") ? url(lang, route.slice(1)) + (anchor ? "#" + anchor : "") : href;
+      return <a href={to} {...props}/>;
+    },
     h2: ({ id, children }) => <h2 id={id}><a href={"#" + id}>{children}</a></h2>,
-    pre: (props) => <figure className="code">
+    pre: props => <figure className="code">
       <figcaption>{(props as Record<string, string>)["data-language"] || "Code"}<CopyButton lang={lang}/></figcaption>
       <pre {...props} tabIndex={0}/>
     </figure>,
-    table: (props) => <div className="table-wrap" tabIndex={0} role="region" aria-label={lang === "zh" ? "表格" : "Table"}><table {...props}/></div>,
+    table: props => <div className="table-wrap" tabIndex={0} role="region" aria-label={lang === "zh" ? "表格" : "Table"}><table {...props}/></div>,
     Quickstart: () => <Quickstart lang={lang}/>,
+    Embedded,
     ComponentDemo: () => <ComponentDemo lang={lang}/>,
+    SessionExample: () => <SessionExample lang={lang}/>,
+    AccessExample: () => <AccessExample lang={lang}/>,
+    Commands: props => <Commands {...props} lang={lang}/>,
+    ReleaseNotes: ({ children }) => <ReleaseNotes lang={lang}>{children}</ReleaseNotes>,
+    Flow: ({ steps }) => <div className="flow">{steps.map(([title, desc, tone]: string[], i: number) =>
+      <div key={title} className={tone}>{i > 0 && <Asset name="flow-arrow"/>}<strong>{title}</strong>{desc}</div>)}</div>,
+    Notice: ({ children, caution }) => <div className={caution ? "callout warn" : "callout"}>
+      <Asset name={caution ? "caution" : "info"}/><div>{children}</div>
+    </div>,
   };
 }
 
-export function Article({ lang, path, pages, sidebar }: { lang: Lang; path: string; pages: NavPage[]; sidebar: ReactNode }) {
-  const { title, description, toc, body: Body } = readPage(lang, path);
+const pager: Record<string, [string, string]> = {
+  quickstarts: ["", "sdk"], sdk: ["quickstarts", "components"], components: ["sdk", "reference"],
+  reference: ["components", "troubleshooting"], oidc: ["reference", "troubleshooting"],
+  identity: ["quickstarts", "access"], access: ["identity", "sdk"], troubleshooting: ["reference", "self-host"],
+  "self-host": ["troubleshooting", "releases"], releases: ["self-host", "quickstarts"],
+  start: ["", "quickstarts"], manage: ["self-host", "access"],
+};
+
+export function Article({ lang, path }: { lang: Lang; path: string }) {
+  const { title, description, body: Body } = readPage(lang, path);
   const zh = lang === "zh";
-  const index = pages.findIndex((p) => p.slug === path);
-  const prev = pages[index - 1];
-  const next = pages[index + 1];
+  const [prev, next] = pager[path];
+  const group = ["quickstarts", "access", "identity"].includes(path) ? label(lang, path)
+    : path === "components" ? (zh ? "界面组件" : "UI components")
+    : path === "reference" ? (zh ? "API 参考" : "API reference")
+    : sections.find(s => s.pages.includes(path))?.[lang];
   return <div className="reading container">
-    <div className="rail">{sidebar}</div>
-    <main id="main" className="article">
+    <div className="rail"><Sidebar lang={lang} path={path}/></div>
+    <main id="main" className={"article " + path}>
       <div className="crumb">
-        <a href={url(lang)}>{zh ? "文档" : "Docs"}</a>
-        <ChevronRight size={14}/>{sections.find((s) => s.pages.includes(path))?.[lang]}
+        <a href={url(lang)}>{zh ? "文档" : "Docs"}</a><Asset name="chevron"/>{group}
       </div>
-      <h1>{title}</h1>
-      <p className="intro">{description}</p>
-      <div className="prose">
-        <Body components={components(lang)}/>
-      </div>
+      <MobileCrumb lang={lang} path={path}/>
+      {path !== "quickstarts" && path !== "components" && <><h1>{title}</h1><p className="intro">{description}</p></>}
+      <div className="prose"><Body components={components(lang)}/></div>
       <nav className="pager" aria-label={zh ? "相邻文章" : "More guides"}>
-        {prev && <a href={url(lang, prev.slug)}><ArrowLeft size={16}/>{prev.title}</a>}
-        {next && <a href={url(lang, next.slug)}>{next.title}<ArrowRight size={16}/></a>}
+        <a href={url(lang, prev)}>{prev ? label(lang, prev) : zh ? "文档首页" : "Docs home"}<Asset name="left"/></a>
+        <a href={url(lang, next)}>{label(lang, next)}<Asset name="right"/></a>
       </nav>
     </main>
-    <aside className="toc">
-      {toc.length > 0 && <strong>{zh ? "本页内容" : "On this page"}</strong>}
-      {toc.filter((h) => h.depth === 2).map((h) => <a key={h.url} href={h.url}>{h.title}</a>)}
-    </aside>
+    <Outline lang={lang}/>
   </div>;
 }

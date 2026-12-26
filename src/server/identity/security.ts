@@ -17,6 +17,7 @@ import {
   putProof,
   reauthenticate,
 } from "./common";
+import { recentEmail } from "./email-proof";
 import { enqueue } from "./outbox";
 import { proofId } from "./proof-state";
 import { claimStep } from "./totp";
@@ -60,10 +61,14 @@ export async function recentGithub(tx: Tx, app: Identity, actor: Device) {
   return !!proof && (await githubBound(tx, member.id)) && !(await hasCredential(tx, member.id));
 }
 
+export async function recentSetup(tx: Tx, app: Identity, actor: Device) {
+  return (await recentGithub(tx, app, actor)) || recentEmail(tx, app, actor);
+}
+
 export async function reauthenticateSetup(tx: Tx, app: Identity, actor: Device, proof: SetupProof) {
   if (proof.password !== undefined)
     return reauthenticate(tx, app, actor, { password: proof.password, code: proof.code });
-  if (!(await recentGithub(tx, app, actor))) return false;
+  if (!(await recentSetup(tx, app, actor))) return false;
   return (
     !actor.member.twoFactorEnabled ||
     !!(proof.code && (await claimStep(tx, app.settings.secret, actor.member.id, proof.code)))

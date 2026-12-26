@@ -1,7 +1,9 @@
 ---
-title: 协议与错误码
-description: 对照站内 HTTP v1、弹窗时序和增强准入边界。
+title: 读取当前会话
+description: 这个接口由你的网站提供。登录完成后重新读取，确认本站已建立会话。
 ---
+
+<SessionExample />
 
 下列接口部署在业务站点的 **同一源**，默认前缀 `/auth`。每个 POST 都要求浏览器发送与站点精确匹配的 `Origin`。字段使用 `application/x-www-form-urlencoded`。响应禁止共享缓存。OIDC 端点由[身份中心的发现文档](/oidc)提供。
 
@@ -11,7 +13,7 @@ description: 对照站内 HTTP v1、弹窗时序和增强准入边界。
 | --- | --- |
 | GET `/auth/session` | `200`，返回 anonymous 或 authenticated |
 | POST `/auth/login` | 可选站内路径 `returnTo`、`method`（github 或 passkey）和 `attempt`，`303` 跳转授权 |
-| GET `/auth/callback` | 校验事务并换码，成功后整页返回站内路径，或唤醒弹窗发起页 |
+| GET `/auth/callback` | 校验事务并换码，成功后整页返回站内路径，或准备由发起页领取的结果 |
 | POST `/auth/complete` | 表单携带 `attempt`，轮询和领取结果 |
 | POST `/auth/cancel` | 表单携带 `attempt`，成功 `204`，宿主会话并发例外见下文 |
 | POST `/auth/logout` | 清除应用会话，成功 `204` |
@@ -27,14 +29,7 @@ description: 对照站内 HTTP v1、弹窗时序和增强准入边界。
 
 ## 会话数据
 
-`GET /auth/session` 未登录时响应 `{"status":"anonymous"}`。登录态示例如下，`username`、`email` 和 `avatarUrl` 均可缺失。
-
-```json
-{
-  "status": "authenticated",
-  "user": { "id": "user_demo_01", "displayName": "River" }
-}
-```
+`GET /auth/session` 未登录时响应 `{"status":"anonymous"}`。已登录时，`username`、`email` 和 `avatarUrl` 均可缺失。
 
 后端会话包含 `issuer`、`subject`、`user` 和 Unix 毫秒时间戳 `expiresAt`。浏览器只需要公开的 `user`，不应收到内部主体、令牌或会话凭据明文。
 
@@ -44,9 +39,19 @@ description: 对照站内 HTTP v1、弹窗时序和增强准入边界。
 2. 原窗口通过 POST complete 领取。没有频道消息时仍可轮询。`202 pending` 表示继续等待，`200 authenticated` 设置会话 Cookie，随后重读 session。
 3. `403 review` 带 `reference`，仅表示登记待审核，不能发放会话。取消、过期、重复领取或迟到回调不能复活事务。消息本身不能证明登录。
 
+<Embedded>
+
+## 同页登录交接 [#frame-handoff]
+
+配置[登录框和网站来源](/identity#availability)后，浏览器 SDK 向 `POST /auth/login` 提交 `mode=embedded` 和 32 位小写十六进制 `attempt`，省略 `method`。后端返回 `303`，指向已配置的登录框来源。
+
+同源回调向父页面发送 `{ type: "seer:ready", attempt }`。SDK 核对消息来源、窗口和本次 `attempt`，再通过 `POST /auth/complete` 领取结果。消息只用于唤醒检查。等待 `GET /auth/session` 确认本站会话后再继续。
+
+</Embedded>
+
 ## 宿主会话与取消
 
-JS 服务端在开始新登录时撤销旧站点会话。若宿主自行管理会话，完整保存 `StoredSession`，包括弹窗绑定的 `loginAttempt`。这些字段只保留在服务端。
+JS 服务端在开始新登录时撤销旧站点会话。若宿主自行管理会话，完整保存 `StoredSession`，包括绑定登录事务的 `loginAttempt`。这些字段只保留在服务端。
 
 当 `/auth/complete` 和 `/auth/cancel` 并发时，新会话可能已提交，但取消请求还没有携带新 Cookie。遇到 `409 already_committed`，等待领取请求结束，重读 `/auth/session`。自建协议客户端可用相同的 `attempt` 和当前 Cookie 重试取消，再读会话确认结果。浏览器 SDK 显示 `unconfirmed` 时先调用 `getSession()`，不要直接提示已取消。
 

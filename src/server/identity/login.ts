@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loginVersion, readyFactor, type Tx } from "../access/eligibility";
 import { record } from "../admin/audit";
 import { isPrivate } from "../admin/ingress";
-import { authorization } from "../provider/authorization";
+import { authorization, loginBinding } from "../provider/authorization";
 import { flowId, forgetPreviousSteps, readStep } from "../provider/browser-step";
 import { navigate } from "../provider/flow";
 import { signedFields, validateRequest } from "../provider/request";
@@ -29,6 +29,7 @@ import {
   secretToken,
 } from "./common";
 import { logout } from "./devices";
+import { rememberEmail } from "./email-proof";
 import {
   beginSignup,
   clearSignup,
@@ -36,6 +37,7 @@ import {
   sameBrowser,
   spendSignup,
 } from "./github-pending";
+import { eventDevice, portalLogin } from "./portal-events";
 import { rememberGithub } from "./security";
 import { verifyStep } from "./totp";
 
@@ -45,7 +47,7 @@ const ticketSchema = z.strictObject({
   previous: z.string().nullable(),
   previousVersion: z.int().nullable().optional(),
   version: z.number().int(),
-  method: z.enum(["password", "github", "passkey"]),
+  method: z.enum(["password", "github", "passkey", "email"]),
   flow: flowId.optional(),
   policy: z.string().optional(),
   githubTicket: flowId.optional(),
@@ -71,13 +73,17 @@ export async function signIn(app: Identity, req: Request, raw: unknown) {
       !actor ||
       actor.member.email !== found?.email
     ) {
-      await record(tx, {
-        action: "login",
-        target: found?.id,
-        decision: "denied",
-        reason: "invalid_credentials",
-        resource: "password",
-      });
+      await record(
+        tx,
+        {
+          action: "login",
+          target: found?.id,
+          decision: "denied",
+          reason: "invalid_credentials",
+          resource: "password",
+        },
+        found ? await eventDevice(tx, found.id, req.headers.get("user-agent")) : undefined,
+      );
       return invalidLogin();
     }
     return afterFirstFactor(tx, app, actor, req, "password", {
@@ -195,13 +201,17 @@ export async function completeLogin(app: Identity, req: Request, raw: unknown) {
       return invalidLogin();
     const decision = await verifyStep(tx, app.settings.secret, actor.member.id, code);
     if (decision !== "accepted") {
-      await record(tx, {
-        action: "login",
-        target: actor.member.id,
-        decision: "denied",
-        reason: "invalid_factor",
-        resource: proof.data.method,
-      });
+      await record(
+        tx,
+        {
+          action: "login",
+          target: actor.member.id,
+          decision: "denied",
+          reason: "invalid_factor",
+          resource: proof.data.method,
+        },
+        await eventDevice(tx, actor.member.id, req.headers.get("user-agent")),
+      );
       return decision === "limited" ? limited() : invalidLogin();
     }
     return issue(tx, app, actor, req, proof.data, true);
@@ -270,8 +280,13 @@ export async function issue(
     return result;
   }
   if (bound && !(await bound.step.claim())) return rejected(403, "expired_flow");
-  if (prior) await logout(tx, auth, req.headers, prior.session);
-  await forgetPreviousSteps(tx, req.headers, flow);
+  const binding = flow ? await loginBinding(tx, flow, prior?.session.id) : undefined;
+  if (flow && !binding) return rejected(403, "expired_flow");
+  // Deleting the source session revokes both the reservation and unrelated grants.
+  if (!binding?.switchFrom) {
+    if (prior) await logout(tx, auth, req.headers, prior.session);
+    await forgetPreviousSteps(tx, req.headers, flow);
+  }
   const session = await confirmed.run({ id: userId, tx }, () =>
     auth.api.issueVerifiedSession({ returnHeaders: true, headers: req.headers }),
   );
@@ -281,14 +296,22 @@ export async function issue(
     const fresh = await rememberGithub(tx, app.settings.secret, actor, session.response.sessionId);
     if (fresh) session.headers.append("set-cookie", fresh);
   }
-  await record(tx, {
-    action: "login",
-    actor: userId,
-    target: userId,
-    decision: "allowed",
-    reason: verified ? "factor_verified" : "signed_in",
-    resource: ticket.method,
-  });
+  if (ticket.method === "email") {
+    const fresh = await rememberEmail(tx, app.settings.secret, actor, session.response.sessionId);
+    if (fresh) session.headers.append("set-cookie", fresh);
+  }
+  await record(
+    tx,
+    {
+      action: "login",
+      actor: userId,
+      target: userId,
+      decision: "allowed",
+      reason: verified ? "factor_verified" : "signed_in",
+      resource: ticket.method,
+    },
+    await portalLogin(tx, app, actor, req.headers, session.headers),
+  );
   if (!bound || !flow || !policy)
     return reply(
       200,
@@ -304,6 +327,7 @@ export async function issue(
     {
       id: flow,
       params,
+      switchFrom: binding?.switchFrom,
       snapshot: { userId, version: policy },
       authenticatedFactor: verified ? userId : undefined,
     },

@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../access/eligibility";
-import { disableAccount, retireIdentity, setMembership } from "../access/revocation";
+import { disableAccount, prepareMemberships, retireIdentity } from "../access/revocation";
 import { account, session, twoFactor, user } from "../db/auth-schema";
 import {
   adminSession,
@@ -163,18 +163,16 @@ export async function directoryChange(
     if (!(await tx.select().from(directoryGroup).where(eq(directoryGroup.key, groupId))).length)
       return hidden();
     const present = method === "PUT";
-    const [before] = await tx
-      .select()
-      .from(membership)
-      .where(and(eq(membership.group, groupId), eq(membership.userId, target)));
-    if (!!before === present) return fault(409, "membership_changed", requestId);
+    const apply = await prepareMemberships(tx, owner, [{ group: groupId, present }], userId);
+    if (!apply) return fault(409, "membership_changed", requestId);
+    if (typeof apply === "string") return fault(409, apply, requestId);
     return {
       action: present ? "member.add" : "member.remove",
       resource: groupId,
       target,
       version,
       perform: async () => {
-        await setMembership(tx, target, groupId, present, userId);
+        await apply();
         await changed();
         return { status: 204 };
       },
@@ -202,14 +200,22 @@ export async function directoryChange(
       .orderBy(directoryGroup.key)
       .for("share");
     if (known.length !== keys.length) return hidden();
+    const apply = await prepareMemberships(
+      tx,
+      owner,
+      changes.map((group) => ({ group, present: desired.has(group) })),
+      userId,
+    );
+    if (!apply) return fault(409, "membership_changed", requestId);
+    if (typeof apply === "string") return fault(409, apply, requestId);
     return {
       action: "member.update",
       target,
       version,
       perform: async (operationId) => {
+        await apply();
         for (const resource of changes) {
           const present = desired.has(resource);
-          await setMembership(tx, target, resource, present, userId);
           await record(
             tx,
             {

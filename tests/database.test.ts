@@ -9,6 +9,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import EmbeddedPostgres from "embedded-postgres";
 import type { PoolClient } from "pg";
+import { published } from "@/server/access/rules";
 import { createAuthority } from "@/server/authority";
 import { connect } from "@/server/db";
 import * as schema from "@/server/db/auth-schema";
@@ -54,6 +55,78 @@ test("V01 · fresh and repeated migrations preserve a real PostgreSQL account", 
   await migrateDatabase(pool);
   const result = await pool.query('SELECT id FROM "user"');
   assert.deepEqual(result.rows, [{ id: "demo" }]);
+});
+
+test("W6 · upgrading registered clients preserves explicit restrictions and never enrolls later clients", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "seer-bindings-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await cp("drizzle", root, { recursive: true });
+  const path = join(root, "meta/_journal.json");
+  const journal = JSON.parse(await readFile(path, "utf8"));
+  const tag = "0010_legacy_access_bindings";
+  const index = journal.entries.findIndex((entry: { tag: string }) => entry.tag === tag);
+  assert.ok(index > 0);
+  journal.entries.length = index;
+  await writeFile(path, JSON.stringify(journal));
+  const fixture = await testDatabase();
+  t.after(() => fixture.close());
+  const { pool } = fixture;
+  await migrateDatabase(pool, root);
+  await pool.query(`
+    INSERT INTO oauth_client (id, client_id, redirect_uris)
+      SELECT id, id, ARRAY['https://site.test/callback']
+      FROM unnest(ARRAY['site','console','closed','orphan','late']) id;
+    INSERT INTO client_policy (client_id, application, purpose, requires_private, required_group, enabled)
+    VALUES ('site','site','reader',false,NULL,true),
+           ('console','console','admin',true,'operators',true),
+           ('closed','closed','reader',false,NULL,true),
+           ('orphan',NULL,'reader',false,NULL,true);
+  `);
+  const closed = {
+    clientId: "closed",
+    fallback: false,
+    privateNetwork: true,
+    mfa: true,
+    minutes: 10,
+    origins: [],
+    order: [],
+  };
+  await pool.query(
+    "INSERT INTO published_access (version, document, actor) VALUES (4, $1, 'owner')",
+    [{ rules: [], sets: [], apps: [closed] }],
+  );
+  await migrateDatabase(pool);
+  const db = connect(pool);
+  const current = await published(db);
+  assert.equal(current.version, 5);
+  assert.deepEqual(current.book.apps, [
+    closed,
+    {
+      clientId: "console",
+      registeredGroup: true,
+      fallback: false,
+      privateNetwork: true,
+      mfa: true,
+      minutes: 30,
+      origins: [],
+      order: [],
+    },
+    {
+      clientId: "site",
+      fallback: true,
+      privateNetwork: false,
+      mfa: false,
+      minutes: 10080,
+      origins: [],
+      order: [],
+    },
+  ]);
+  await pool.query(
+    "INSERT INTO client_policy (client_id, application, purpose, enabled) VALUES ('late','late','reader',true)",
+  );
+  await migrateDatabase(pool);
+  await pool.query(await readFile(join(root, `${tag}.sql`), "utf8"));
+  assert.deepEqual(await published(db), current);
 });
 
 test("V01 · upgrade an identity-only snapshot without losing the prior user, credentials or session", async (t) => {
@@ -112,7 +185,7 @@ test("V01 · upgrade an identity-only snapshot without losing the prior user, cr
   });
   const cookie = sessionCookie(headers);
   await migrateDatabase(pool);
-  assert.equal(await count(), 32);
+  assert.equal(await count(), 37);
   const server = createAuthority(pool, settings);
   assert.equal((await pool.query("SELECT 1 FROM access_principal")).rowCount, 0);
   const current = await server.auth.api.getSession({ headers: new Headers({ cookie }) });

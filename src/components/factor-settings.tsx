@@ -3,7 +3,7 @@ import { Copy, Download } from "lucide-react";
 import Image from "next/image";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CredentialProof, Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
-import { Task, TaskActions } from "./portal/common";
+import { Icon, Task, TaskActions } from "./portal/common";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Field, FieldLabel } from "./ui/field";
@@ -85,7 +85,7 @@ function BackupCodes({
       </ol>
       <div className="grid grid-cols-2 gap-3">
         <Button className="px-2" variant="outline" onClick={copy}>
-          <Copy aria-hidden="true" />
+          {recovery ? <Copy aria-hidden="true" /> : <Icon name="copy" />}
           复制全部
         </Button>
         <Button className="px-2" variant="outline" onClick={download}>
@@ -118,7 +118,7 @@ function BackupCodes({
   );
   if (!recovery)
     return (
-      <Task title="保管好新的恢复码" description={message}>
+      <Task title="保存恢复码" description={message}>
         {body}
       </Task>
     );
@@ -281,7 +281,9 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
       </>
     );
   const title = setup
-    ? "验证新设备"
+    ? mfa || recovery
+      ? "验证新设备"
+      : "开启双重验证"
     : preview
       ? "保存续接码"
       : resume
@@ -322,6 +324,23 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
               unoptimized
               className="self-center rounded-xl border bg-white p-2"
             />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(setup.key);
+                  setCopied("设置密钥已复制，请妥善保管。");
+                } catch {
+                  setCopied("无法访问剪贴板，请展开下方设置密钥手动复制。");
+                }
+              }}
+            >
+              {mode === "recover" ? <Copy aria-hidden="true" /> : <Icon name="copy-key" />}
+              复制设置密钥
+            </Button>
+            {copied && <p role="status">{copied}</p>}
             <details className="text-center text-sm">
               <summary className="cursor-pointer text-primary">手动输入设置密钥</summary>
               <code className="mt-2 block wrap-anywhere rounded-xl bg-muted p-3 select-all">

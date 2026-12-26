@@ -93,6 +93,12 @@ function events(tx: Tx) {
       ),
     );
 }
+export function recentAccess(tx: Tx) {
+  return events(tx)
+    .where(eq(auditEvent.action, "app.access"))
+    .orderBy(desc(auditEvent.at), desc(auditEvent.id))
+    .limit(5);
+}
 export function recentEvents(tx: Tx) {
   return events(tx).orderBy(desc(auditEvent.at), desc(auditEvent.id)).limit(8);
 }

@@ -1,5 +1,7 @@
 import { and, count, desc, eq, gt, gte, ilike, isNull, lt, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { referencedGroups } from "../../lib/policy";
+import { published } from "../access/rules";
 import { oauthClient, passkey, session, user } from "../db/auth-schema";
 import {
   auditEvent,
@@ -26,6 +28,7 @@ import {
   operations,
   page,
   pagination,
+  recentAccess,
   recentEvents,
   ref,
   searchText,
@@ -148,6 +151,24 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       operation,
       and(eq(operation.userId, userId), eq(operation.state, "unknown")),
     );
+    const weekStart = new Date(updatedAt.getTime() - 7 * 86400_000);
+    const [devices] = await tx
+      .select({ users: sql<number>`count(distinct ${session.userId})::int` })
+      .from(session)
+      .where(gt(session.expiresAt, updatedAt));
+    const [denials] = await tx
+      .select({ apps: sql<number>`count(distinct ${auditEvent.target})::int`, attempts: count() })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.action, "app.access"),
+          eq(auditEvent.decision, "denied"),
+          gte(auditEvent.at, weekStart),
+        ),
+      );
+    const unconfirmed = await tx.$count(outbox, sql`${outbox.state} <> 'sent'`);
+    const inactive = await tx.$count(clientPolicy, eq(clientPolicy.enabled, false));
+    const latest = await recentAccess(tx);
     const active = await tx.$count(session, gt(session.expiresAt, updatedAt));
     const users = await tx.$count(principal);
     const enabled = await tx.$count(clientPolicy, eq(clientPolicy.enabled, true));
@@ -176,6 +197,13 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       users,
       enabled,
       recent,
+      latest,
+      weekStart,
+      unconfirmed,
+      inactive,
+      deniedApps: denials?.apps ?? 0,
+      denials: denials?.attempts ?? 0,
+      activeUsers: devices?.users ?? 0,
       daily: daily.rows,
     });
   }
@@ -201,10 +229,16 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       .from(clientPolicy)
       .innerJoin(oauthClient, eq(oauthClient.clientId, clientPolicy.clientId))
       .orderBy(oauthClient.name);
+    const { book } = await published(tx);
+    const groupsByClient = new Map(
+      apps.map((client) => [client.id, referencedGroups(book, client.id)]),
+    );
     return result(200, {
       items: items.map((row) => ({
         ...row,
-        clients: apps.flatMap(({ group, ...app }) => (group === row.key ? [app] : [])),
+        clients: apps.flatMap(({ group, ...app }) =>
+          group === row.key || groupsByClient.get(app.id)?.has(row.key) ? [app] : [],
+        ),
       })),
     });
   }
@@ -253,6 +287,7 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       .where(id ? eq(clientPolicy.clientId, id) : undefined)
       .orderBy(oauthClient.name);
     const policies = app.settings.catalog ?? {};
+    const { book } = await published(tx);
     const items = rows.map((row) => {
       const policy = registeredPolicy(policies, row);
       const { registration, protocol, ...fields } = row;
@@ -266,7 +301,8 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
           row.delivery === "ready" &&
           validProtocol({ ...fields, ...protocol })
         ),
-        requiresMfa: row.purpose !== "reader",
+        requiresMfa:
+          row.purpose !== "reader" || book.apps.some((a) => a.clientId === row.id && a.mfa),
         listed: policy?.listed ?? false,
       };
     });

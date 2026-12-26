@@ -1,64 +1,40 @@
 "use client";
 
-import {
-  ArrowUpRight,
-  History,
-  House,
-  LayoutGrid,
-  MonitorSmartphone,
-  ShieldCheck,
-  SlidersHorizontal,
-  UserRound,
-} from "lucide-react";
 import { useEffect, useState } from "react";
+import { Brand } from "@/components/brand";
 import type { PublicKeyInfo } from "@/components/credentials";
 import { Security } from "@/components/security";
 import { SignOut } from "@/components/sign-out";
 import { Button } from "@/components/ui/button";
-import { ApiIssue, api, useRestoreGuard, WorkspaceShell } from "@/components/workspace";
+import { DialogFooter } from "@/components/ui/dialog";
+
+import { ApiIssue, api, useRestoreGuard } from "@/components/workspace";
 import { AccountActivity } from "./activity";
-import { Applications } from "./applications";
-import { Task } from "./common";
+import { Applications, Consents } from "./applications";
+import { Icon, Initial, Task } from "./common";
 import { Devices } from "./devices";
 import { Overview } from "./overview";
 import { ProfileSettings } from "./profile";
-import { type Profile, type Section, sections } from "./sections";
+import { type Device, type Profile, type Section, sections } from "./sections";
 import "./account.css";
-
-const icons = {
-  overview: House,
-  profile: UserRound,
-  security: ShieldCheck,
-  sessions: MonitorSmartphone,
-  apps: LayoutGrid,
-  activity: History,
-};
-const mobile: Partial<Record<Section, string>> = {
-  overview: "概览",
-  security: "安全",
-  sessions: "设备",
-  apps: "应用",
-};
 
 export function AccountPortal({
   section,
   welcome,
   profile: initial,
   security,
-  consents,
   edit,
 }: {
   section: Section;
   welcome: boolean;
   profile: Profile;
   security?: { devices: number; keys: PublicKeyInfo[] };
-  consents: boolean;
   edit?: string;
 }) {
   useRestoreGuard();
   const [profile, setProfile] = useState(initial);
-  const [filters, setFilters] = useState(false);
-  const [logout, setLogout] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [logout, setLogout] = useState<boolean | Device>(false);
   const [savingCodes, setSavingCodes] = useState(false);
   useEffect(() => {
     // Enrolling an authenticator retires this session. Do not discard the
@@ -76,13 +52,19 @@ export function AccountPortal({
           if (
             latest.context !== profile.context ||
             latest.changing !== profile.changing ||
+            latest.email !== profile.email ||
             latest.password !== profile.password ||
             latest.mfa !== profile.mfa ||
             latest.passkeys !== profile.passkeys ||
             latest.github !== profile.github
           )
             location.reload();
-          else setProfile((current) => ({ ...current, recentGithub: latest.recentGithub }));
+          else
+            setProfile((current) => ({
+              ...current,
+              recentGithub: latest.recentGithub,
+              recentEmail: latest.recentEmail,
+            }));
         })
         .catch((error) => {
           if (
@@ -101,6 +83,7 @@ export function AccountPortal({
   }, [
     profile.context,
     profile.changing,
+    profile.email,
     profile.password,
     profile.mfa,
     profile.passkeys,
@@ -108,76 +91,102 @@ export function AccountPortal({
     savingCodes,
   ]);
 
-  const items = (Object.keys(sections) as Section[]).map((key) => ({
-    label: sections[key],
-    href: `/account/${key}`,
-    icon: icons[key],
-    active: section === key,
-    group: key === "apps" || key === "activity" ? "访问记录" : "个人中心",
-    mobile: mobile[key],
-  }));
-
-  return (
-    <WorkspaceShell
-      kind="account"
-      title={sections[section]}
-      items={items}
-      user={{
-        name: profile.name,
-        detail: profile.username ? `@${profile.username}` : profile.email,
-        href: "/account/profile",
+  const links = (Object.keys(sections) as Section[])
+    .filter((key) => key !== "profile")
+    .map((key) => (
+      <a key={key} href={`/account/${key}`} aria-current={key === section ? "page" : undefined}>
+        {sections[key]}
+      </a>
+    ));
+  const logoutButton = (
+    <button
+      type="button"
+      className="ac-link"
+      onClick={() => {
+        setMenu(false);
+        setLogout(true);
       }}
-      onLogout={() => setLogout(true)}
-      actions={
-        (profile.admin || section === "activity") && (
-          <>
-            {profile.admin && (
-              <Button
-                nativeButton={false}
-                render={<a href="/admin" />}
-                variant="ghost"
-                size="sm"
-                aria-label="管理控制台"
-              >
-                <span className="ac-desktop">管理控制台</span>
-                <ArrowUpRight aria-hidden="true" />
-              </Button>
-            )}
-            {section === "activity" && (
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="筛选账户活动"
-                onClick={() => setFilters(true)}
-              >
-                <SlidersHorizontal aria-hidden="true" />
-              </Button>
-            )}
-          </>
-        )
-      }
     >
-      <div className="ac-content">
-        {section === "overview" && (
-          <Overview profile={profile} welcome={welcome} logout={() => setLogout(true)} />
-        )}
+      退出
+      <Icon name="exit" />
+    </button>
+  );
+  const admin = profile.admin && (
+    <a href="/admin" aria-label="管理控制台" className="ac-link">
+      管理控制台
+      <Icon name="go" />
+    </a>
+  );
+  return (
+    <div className="ac-shell">
+      <a className="ac-skip" href="#account-main">
+        跳到主要内容
+      </a>
+      <header className="ac-top">
+        <div>
+          <a aria-label="SEER Authority 首页" href="/account/overview">
+            <Brand size="compact" />
+          </a>
+          <nav aria-label="个人中心">{links}</nav>
+          {admin}
+          <a href="/account/profile" aria-label="个人资料">
+            <Initial name={profile.name} avatar={profile.avatar} />
+          </a>
+          {logoutButton}
+          <button
+            type="button"
+            aria-label="打开导航"
+            aria-expanded={menu}
+            onClick={() => setMenu(true)}
+          >
+            <Icon name="menu" />
+          </button>
+        </div>
+      </header>
+      {menu && (
+        <Task title="个人中心" close={() => setMenu(false)}>
+          <nav className="ac-menu">
+            {links}
+            <a href="/account/profile">个人资料</a>
+            {admin}
+            {logoutButton}
+          </nav>
+        </Task>
+      )}
+      <main id="account-main" className="ac-content">
+        {section === "overview" && <Overview profile={profile} welcome={welcome} />}
         {section === "profile" && <ProfileSettings profile={profile} update={setProfile} />}
         {section === "security" && security && (
           <Security profile={profile} {...security} edit={edit} onCodes={setSavingCodes} />
         )}
-        {section === "sessions" && <Devices profile={profile} logout={() => setLogout(true)} />}
-        {section === "apps" && <Applications consents={consents} changing={profile.changing} />}
-        {section === "activity" && <AccountActivity filters={filters} setFilters={setFilters} />}
-      </div>
+        {section === "sessions" && <Devices profile={profile} logout={setLogout} />}
+        {section === "apps" && <Applications profile={profile} />}
+        {section === "consents" && <Consents />}
+        {section === "activity" && <AccountActivity />}
+      </main>
       {logout && (
         <Task
-          title="退出登录？"
-          description="退出后，当前设备需要重新登录。其他应用可能仍保留自己的会话。"
+          icon="exit-dialog"
+          title="退出这台设备？"
+          description="本机的 SEER 会话和关联应用的访问将结束。其他设备不受影响，应用本地可能仍保持登录。"
           close={() => setLogout(false)}
         >
-          <SignOut />
+          {typeof logout === "object" && (
+            <dl className="ac-properties">
+              <div>
+                <dt>{logout.label}</dt>
+                <dd>{logout.apps.map((app) => app.name).join("、") || "无关联应用"}</dd>
+              </div>
+            </dl>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setLogout(false)}>
+              取消
+            </Button>
+            <SignOut />
+          </DialogFooter>
         </Task>
       )}
-    </WorkspaceShell>
+    </div>
   );
 }

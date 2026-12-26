@@ -12,15 +12,18 @@ import {
   Search as SearchIcon,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Loading, Nothing, useResource } from "@/components/workspace";
+import { api, explain, Loading, Nothing, Notice, useResource } from "@/components/workspace";
+import { membershipReview } from "@/lib/membership";
+import { Matrix } from "./application-pages";
+import { type Snapshot, TableList, verdict } from "./blocks";
 import { AvatarName, Details, fields, Heading, Hint, Search, Task, Tile } from "./common";
-import { type Group, groupLabel, type Page, short, type User } from "./model";
+import { type Command, type Group, groupLabel, type Page, short, type User } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
 
@@ -28,6 +31,128 @@ function applications(group: Group) {
   return (
     group.clients.map((client) => client.name || short(client.id)).join("、") || "暂无关联应用"
   );
+}
+
+function MembershipImpact({
+  person,
+  review,
+}: {
+  person: Pick<User, "id" | "name">;
+  review: ReturnType<typeof membershipReview>;
+}) {
+  const { rows, results } = review;
+  const failed = results.filter((test) => !test.passed);
+  return (
+    <div className="grid gap-3">
+      {rows
+        .filter((row) => row.gained || row.shadowed.length)
+        .map(({ app, before, after, gained, shadowed }) => (
+          <div key={app.id}>
+            <strong className={shadowed.length ? "text-destructive" : undefined}>
+              {person.name} · {app.name} · {verdict[before.verdict]} → {verdict[after.verdict]}
+            </strong>
+            {gained && <p>调整后将由「{after.reason}」放行。</p>}
+            {!!shadowed.length && (
+              <>
+                <Notice danger message={shadowed.join(" ")} />
+                <a className="adm-link" href={`/admin/clients/${app.id}?tab=access`}>
+                  检查策略顺序
+                </a>
+              </>
+            )}
+          </div>
+        ))}
+      <h2>已保存的回归测试</h2>
+      <p>
+        {results.length
+          ? `${results.length - failed.length} 项通过，${failed.length} 项未通过。`
+          : "此用户暂无已保存的测试。"}
+      </p>
+      {failed.map((test) => (
+        <div key={test.id}>
+          <a className="adm-link" href={`/admin/tests?case=${test.id}`}>
+            {test.name}
+          </a>
+          <p className="text-destructive">
+            {test.failedNow ? "调整后失败" : "调整前也未通过"} · 预期{verdict[test.expected]}，实际
+            {verdict[test.verdict]} · {test.reason}
+          </p>
+        </div>
+      ))}
+      <h2>各应用的访问依据</h2>
+      <small>假设已连接私网并完成本次验证。回归测试使用各自保存的条件。</small>
+      <TableList
+        heads={["应用", "当前", "调整后", "依据"]}
+        empty="暂无可判断的应用。"
+        rows={rows.map(({ app, before, after }) => ({
+          id: app.id,
+          cells: [
+            <a key="app" href={`/admin/tests?app=${app.id}&user=${person.id}`}>
+              {app.name}
+            </a>,
+            verdict[before.verdict],
+            verdict[after.verdict],
+            after.reason,
+          ],
+        }))}
+      />
+    </div>
+  );
+}
+
+function useMembershipReview() {
+  const { confirm } = useAdmin();
+  const [blocked, setBlocked] = useState<ReactNode>();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function check(user: User, groups: string[], command: Command) {
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    try {
+      const data = await api<Snapshot>("admin/policies", { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const person = data.people.find((p) => p.id === user.id);
+      if (
+        !person ||
+        person.version !== user.version ||
+        person.groups.length !== user.groups.length ||
+        person.groups.some((key) => !user.groups.includes(key))
+      ) {
+        setBlocked(<Notice danger message="成员信息已变化，请刷新后重新检查。" />);
+        return;
+      }
+      const impact = membershipReview(data.book, data.apps, person, groups, data.tests);
+      const review = (
+        <>
+          {command.review}
+          <MembershipImpact person={person} review={impact} />
+        </>
+      );
+      if (impact.conflict) setBlocked(review);
+      else confirm({ ...command, review });
+    } catch (error) {
+      if (!controller.signal.aborted) setBlocked(<Notice danger message={explain(error)} />);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  const close = () => setBlocked(undefined);
+  const problem = blocked && (
+    <Task
+      open
+      close={close}
+      title="分组变更未通过检查"
+      description="尚未保存。请核对访问策略和测试条件后重新检查。"
+    >
+      {blocked}
+      <DialogFooter>
+        <Button onClick={close}>返回编辑</Button>
+      </DialogFooter>
+    </Task>
+  );
+  return { check, busy, problem };
 }
 
 export function EditMembership({
@@ -39,7 +164,7 @@ export function EditMembership({
   groups: Group[];
   close: () => void;
 }) {
-  const { confirm } = useAdmin();
+  const { check, busy, problem } = useMembershipReview();
   const [selected, select] = useState(user.groups);
   const changed = groups.filter(
     (group) => selected.includes(group.key) !== user.groups.includes(group.key),
@@ -51,9 +176,9 @@ export function EditMembership({
     const affected = changed.flatMap((group) =>
       group.clients.map((client) => client.name || client.id),
     );
-    confirm({
+    void check(user, selected, {
       title: "检查分组变更",
-      summary: "请核对变更前后的用户组。保存后，相关应用会重新检查这名用户的访问资格。",
+      summary: "请核对变更前后的权限组。保存后，相关应用会重新检查这名用户的访问资格。",
       review: (
         <Details
           items={[
@@ -78,8 +203,8 @@ export function EditMembership({
     <Task
       open
       close={close}
-      title="调整用户组"
-      description="选择要加入的用户组，可多选。取消全部勾选会移除现有组归属，平台角色保持不变。"
+      title="调整权限组"
+      description="选择要加入的权限组，可多选。取消全部勾选会移除现有组归属，平台角色保持不变。"
     >
       <Details
         items={[
@@ -87,8 +212,9 @@ export function EditMembership({
           ["当前分组", names(user.groups)],
         ]}
       />
-      <FieldSet>
-        <FieldLegend className="sr-only">用户组</FieldLegend>
+      {problem}
+      <FieldSet disabled={busy}>
+        <FieldLegend className="sr-only">权限组</FieldLegend>
         {groups.map((group) => (
           <Field key={group.key} orientation="horizontal">
             <FieldLabel htmlFor={`check-${group.key}`} className="adm-row">
@@ -110,15 +236,15 @@ export function EditMembership({
         ))}
       </FieldSet>
       {selected.length >= 100 && (
-        <p role="alert">一名用户最多可选择 100 个组。请先移除其他用户组。</p>
+        <p role="alert">一名用户最多可选择 100 个组。请先移除其他权限组。</p>
       )}
-      {unknown && <p role="alert">用户组信息已变化，请刷新后重新核对。</p>}
+      {unknown && <p role="alert">权限组信息已变化，请刷新后重新核对。</p>}
       <DialogFooter>
         <Button variant="outline" onClick={close}>
           取消
         </Button>
-        <Button disabled={!changed.length || unknown || oversized} onClick={review}>
-          检查变更
+        <Button disabled={busy || !changed.length || unknown || oversized} onClick={review}>
+          {busy ? "检查中…" : "检查变更"}
         </Button>
       </DialogFooter>
     </Task>
@@ -139,8 +265,8 @@ function GroupEditor({
     event.preventDefault();
     const { name = "", key = "" } = fields(event.currentTarget);
     confirm({
-      title: group ? "更改组名称？" : "新建用户组？",
-      summary: "组标识固定，用户组不会赋予平台管理权限。",
+      title: group ? "更改组名称？" : "新建权限组？",
+      summary: "组标识固定，权限组不会赋予平台管理权限。",
       review: (
         <Details
           items={[
@@ -153,7 +279,7 @@ function GroupEditor({
       path: group ? `groups/${group.key}` : "groups",
       version: group?.version,
       body: group ? { name } : { name, key },
-      success: group ? "用户组已更新。" : "用户组已创建。",
+      success: group ? "权限组已更新。" : "权限组已创建。",
       after: () => done(group?.key ?? key),
     });
   }
@@ -161,7 +287,7 @@ function GroupEditor({
     <Task
       open
       close={close}
-      title={group ? "重命名用户组" : "新建用户组"}
+      title={group ? "重命名权限组" : "新建权限组"}
       description={
         group ? `组标识 ${group.key} 保持不变。` : "创建后可添加成员。应用准入由服务端目录配置。"
       }
@@ -205,7 +331,8 @@ function MemberList({
   mode: "preview" | "all" | "add";
   choose: (mode: "all" | "add") => void;
 }) {
-  const { revision, confirm } = useAdmin();
+  const { revision } = useAdmin();
+  const { check, busy, problem } = useMembershipReview();
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
   const add = mode === "add";
@@ -221,16 +348,19 @@ function MemberList({
     }),
   );
   function change(person: User) {
-    confirm({
-      title: add ? "添加成员？" : "移出用户组？",
+    const groups = add
+      ? [...person.groups, group.key]
+      : person.groups.filter((key) => key !== group.key);
+    void check(person, groups, {
+      title: add ? "添加成员？" : `将${person.name}移出${group.name}？`,
       summary: add
-        ? "用户加入后，相关应用会按准入规则判断访问资格。"
+        ? "用户加入后，相关应用会按访问策略判断访问资格。"
         : "移出后，相关应用将重新核对访问资格。平台角色保持不变。",
       review: (
         <Details
           items={[
             ["用户", person.name],
-            ["用户组", group.name],
+            ["权限组", group.name],
             ["关联应用", applications(group)],
           ]}
         />
@@ -239,7 +369,7 @@ function MemberList({
       path: `groups/${group.key}/members/${person.id}`,
       version: person.version,
       danger: !add,
-      success: add ? "已添加成员。" : "已移出用户组。",
+      success: add ? "已添加成员。" : "已移出权限组。",
       after: () => {
         if (!add && result.data?.items.length === 1) setPages(pages.slice(0, -1));
       },
@@ -248,6 +378,7 @@ function MemberList({
   const data = result.data;
   return (
     <>
+      {problem}
       <form
         method="post"
         className={preview ? "adm-wide" : undefined}
@@ -286,7 +417,7 @@ function MemberList({
                   type="button"
                   className="adm-link"
                   data-danger={!add}
-                  disabled={included}
+                  disabled={included || busy}
                   onClick={() => change(user)}
                 >
                   {included ? (
@@ -295,7 +426,7 @@ function MemberList({
                     "添加"
                   ) : (
                     <>
-                      <span className="adm-wide">移出用户组</span>
+                      <span className="adm-wide">移出权限组</span>
                       <span className="adm-narrow">移除</span>
                     </>
                   )}
@@ -368,8 +499,8 @@ function GroupList({
   return (
     <>
       <Search
-        label="搜索用户组"
-        placeholder="搜索用户组"
+        label="搜索权限组"
+        placeholder="搜索权限组"
         value={query}
         onChange={(e) => filter(e.target.value)}
       />
@@ -396,7 +527,7 @@ function GroupList({
             </button>
           );
         })}
-        {!visible.length && <Nothing title="没有匹配的用户组" />}
+        {!visible.length && <Nothing title="没有匹配的权限组" />}
       </div>
     </>
   );
@@ -430,41 +561,38 @@ export function Groups() {
             size="icon"
             onClick={() => setMode("switch")}
             disabled={!current}
-            aria-label="查找用户组"
+            aria-label="查找权限组"
           >
             <SearchIcon />
           </Button>
-          <Button variant="ghost" size="icon" onClick={create} aria-label="新建用户组">
+          <Button variant="ghost" size="icon" onClick={create} aria-label="新建权限组">
             <Plus />
           </Button>
         </>
       }
     >
-      <Heading
-        title="用户组"
-        description="用用户组控制应用准入。组内成员不会因此获得平台管理员权限。"
-      >
+      <Heading title="权限组" description="权限组用于选择成员。每个应用分别判断谁能访问。">
         <Button onClick={create}>
           <Plus data-icon="inline-start" />
-          新建用户组
+          新建权限组
         </Button>
       </Heading>
       {!groups ? (
         <Loading {...result} />
       ) : !current ? (
-        <Nothing title="暂无用户组" hint="新建用户组后可添加成员。" />
+        <Nothing title="暂无权限组" hint="新建权限组后可添加成员。" />
       ) : (
         <div className="adm-split adm-group-split">
           <div className="adm-stack adm-wide">
             <section className="adm-card">
               <div className="adm-between">
-                <h2>全部用户组</h2>
+                <h2>全部权限组</h2>
                 <span>{groups.length} 个</span>
               </div>
               <GroupList groups={groups} current={current} select={select} />
             </section>
             <Hint title="先检查访问影响" href="/admin/deliveries" label="查看操作与通知">
-              成员调整完成后，应用会按新的准入规则判断访问。可在操作与通知里跟踪撤权进度。
+              成员调整完成后，应用会按新的访问策略判断访问。可在操作与通知里跟踪撤权进度。
             </Hint>
           </div>
           <div className="adm-stack">
@@ -480,7 +608,7 @@ export function Groups() {
                 </Button>
                 <Button variant="outline" onClick={() => setMode("switch")} className="adm-narrow">
                   <ChevronsUpDown data-icon="inline-start" />
-                  切换用户组
+                  切换权限组
                 </Button>
               </div>
               <div className="adm-rows">
@@ -503,11 +631,12 @@ export function Groups() {
                 </a>
                 <button type="button" className="adm-row adm-narrow" onClick={rename}>
                   <Tile icon={PenLine} />
-                  <span className="adm-label">重命名用户组</span>
+                  <span className="adm-label">重命名权限组</span>
                   <ChevronRight />
                 </button>
               </div>
             </section>
+            <Matrix group={current.key} />
             <section className="adm-card adm-members">
               <div className="adm-between">
                 <h2>组内成员</h2>
@@ -519,7 +648,7 @@ export function Groups() {
             </section>
             <p className="adm-note adm-narrow">
               <Info />
-              用户组只控制业务应用的访问资格。
+              权限组只控制业务应用的访问资格。
             </p>
           </div>
         </div>
@@ -528,7 +657,7 @@ export function Groups() {
         <GroupEditor group={mode === "new" ? undefined : current} close={close} done={select} />
       )}
       {current && groups && (
-        <Task open={mode === "switch"} close={close} title="切换用户组">
+        <Task open={mode === "switch"} close={close} title="切换权限组">
           <GroupList groups={groups} current={current} select={select} />
         </Task>
       )}

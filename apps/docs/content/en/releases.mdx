@@ -1,27 +1,17 @@
 ---
-title: Releases and upgrades
-description: Check preview artifacts, compatibility, migrations and rollback.
+title: Changelog
+description: Review changes by project. Install commands follow the selected SDK version.
 ---
 
-## v0.1.0 public preview
+<ReleaseNotes>
 
-| Project | Version | Distribution boundary |
-| --- | --- | --- |
-| SEER Authority | 0.1.0 | [v0.1.0](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0) includes the Linux AMD64 web and jobs image archive, digests and checksums. See [self-hosting](/self-host) |
-| JavaScript SDK | 0.1.0 | All nine JS packages are published on [npm](https://www.npmjs.com/package/@seeridia/authority/v/0.1.0). [GitHub Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) provides matching tgz files |
-| Python SDK | 0.1.0 | Published on [PyPI](https://pypi.org/project/seer-authority/0.1.0/). `seer-authority[fastapi]==0.1.0` passed a clean install |
-| Site protocol | HTTP v1 | Matching preview versions. Cross-version compatibility unverified |
-
-Both repositories use Apache-2.0. The public preview covers selected stacks. The [two-app demo](/start) and [native Spring Security OIDC](/oidc) passed local Playwright tests with a real Authority instance. SDK tests covered two-user isolation in Next.js and Nuxt production builds and simulated sign-in for four UI pairs plus Vue + FastAPI. See the [interoperability matrix](/quickstarts) for the scope of each test.
+Both repositories use Apache-2.0. These test records cover the 0.1.0 preview. The [two-app demo](/start) and [native Spring Security OIDC](/oidc) passed local Playwright tests with a real Authority instance. SDK tests covered two-user isolation in Next.js and Nuxt production builds and simulated sign-in for four UI pairs plus Vue + FastAPI. See the [interoperability matrix](/quickstarts) for the scope of each test.
 
 ## Download and verify the SDK
 
-The SDK Release has **13 assets** covering nine JS packages, `seer-blog-lab-0.1.0.tgz`, a Python wheel, a Python source archive and `SHA256SUMS`. Download them to an empty directory from the release page or use GitHub CLI to fetch and check all 12 archives. Run the following from the parent directory of your app.
+A complete SDK Release contains **13 assets** covering nine JS packages, the matching Blog archive, a Python wheel, a Python source archive and `SHA256SUMS`. Download them to an empty directory from the release page or use GitHub CLI to fetch and check all 12 archives. Run the following from the parent directory of your app.
 
-```bash
-gh release download v0.1.0 --repo Seeridia/seer-sdk --dir seer-sdk/dist
-(cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)
-```
+<Commands name="download" />
 
 After verification, select “Local tgz” in the [stack picker](/quickstarts) and run the generated command in the app root. If your npm registry lacks a pinned version, select “GitHub Release” to install the matching archives directly. Keep the core and adapters on the same version.
 
@@ -29,15 +19,11 @@ After verification, select “Local tgz” in the [stack picker](/quickstarts) a
 
 For a local build, use Node.js 24 and check out the matching SDK tag in a separate directory. This produces JS and Blog archives. Keep the local and downloaded manifests separate.
 
-```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-sdk.git
-cd seer-sdk
-npm ci --ignore-scripts
-npm run pack
-(cd dist && shasum -a 256 -c SHA256SUMS)
-```
+<Commands name="pack" />
 
-With GNU tools use `sha256sum -c SHA256SUMS` inside `dist`. The adjacent manifest checks local file integrity. Verify downloads separately against a trusted release record. The Authority demo also requires the three pinned archives to match `tests/support/sdk.sha256` in the Authority checkout.
+With GNU tools use `sha256sum -c SHA256SUMS` inside `dist`. The adjacent manifest checks local file integrity. Verify downloads separately against a trusted release record. The Authority demo requires the three SDK 0.1.0 archives to match `tests/support/sdk.sha256` in the Authority checkout.
+
+</ReleaseNotes>
 
 ## Before upgrading
 
@@ -48,6 +34,8 @@ Record Authority, SDK, protocol and image or source versions and artifact digest
 1. Pin the target revision in staging. Preserve issuer, callback and client identity. Run migrations once per release instructions, then start services.
 2. Verify readiness, discovery, consent, denial, sign-out and two-user isolation. Update clients with matching packages. Start with limited traffic.
 3. On failure, stop new writes. Roll back binaries alone only if schema compatibility is established. Otherwise restore the tested database, configuration and keys together, then repeat checks. Account for data after the restore point.
+
+For a community directory, restore a backup in isolation and compare contributors, submissions, credits, account links and contribution counts. Test both allowed and denied operations for each existing role. Switch only after confirming that access has not expanded.
 
 Changing the issuer changes identity keys. Review `(issuer, subject)` mappings and ownership conflicts before switching. Never auto-migrate accounts by email alone.
 

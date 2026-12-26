@@ -1,39 +1,33 @@
 "use client";
-
 import {
+  Activity,
   Bell,
-  ContactRound,
+  ChevronRight,
   House,
   LayoutGrid,
   ListChecks,
+  ListFilter,
   LogOut,
+  Menu,
   RefreshCw,
-  ScrollText,
+  Settings,
   ShieldCheck,
   UsersRound,
+  X,
 } from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState } from "react";
+import { Brand, ThemeToggle } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import { Notice, WorkspaceShell, when } from "@/components/workspace";
-import { AvatarName, Details, Task } from "./common";
-import { clock, nav, type Section } from "./model";
+import { Notice, when } from "@/components/workspace";
+import { Details, Task } from "./common";
+import { nav, type Section } from "./model";
 import { useAdmin } from "./proof";
 
-const icons = {
-  overview: House,
-  users: UsersRound,
-  groups: ContactRound,
-  clients: LayoutGrid,
-  audit: ScrollText,
-  deliveries: ListChecks,
-};
-
-const narrow = "(max-width: 899px)";
-function subscribe(resize: () => void) {
-  const media = window.matchMedia(narrow);
-  media.addEventListener("change", resize);
-  return () => media.removeEventListener("change", resize);
-}
+const groups = [
+  ["工作区", ["overview", House], ["clients", LayoutGrid], ["users", UsersRound]],
+  ["访问控制", ["policies", ShieldCheck], ["sets", ListFilter], ["tests", ListChecks]],
+  ["记录与设置", ["audit", Activity], ["settings", Settings]],
+] as const;
 export function Screen({
   page,
   title,
@@ -46,99 +40,133 @@ export function Screen({
   children: ReactNode;
 }) {
   const { admin, logout, logoutError, refresh, message } = useAdmin();
-  const [session, showSession] = useState(false);
-  const verified = admin.verifiedAt ? `${clock(admin.verifiedAt)} 已验证` : "需要重新验证";
-  const records = page === "audit" || page === "deliveries";
-  const mobileRecords =
-    useSyncExternalStore(
-      subscribe,
-      () => window.matchMedia(narrow).matches,
-      () => false,
-    ) && records;
-  const items = (Object.keys(nav) as Section[]).map((key) => ({
-    label: nav[key],
-    href: key === "overview" ? "/admin" : `/admin/${key}`,
-    icon: mobileRecords && key === "audit" ? ListChecks : icons[key],
-    group: key === "audit" || key === "deliveries" ? "监督与记录" : "控制台",
-    active: mobileRecords ? key === "audit" : page === key,
-    mobile: key === "audit" ? "记录" : key === "deliveries" ? undefined : nav[key],
-  }));
+  const [session, show] = useState(false);
+  const [open, menu] = useState(false);
+  const active =
+    page === "groups"
+      ? "users"
+      : page === "setup"
+        ? "clients"
+        : page === "deliveries"
+          ? "audit"
+          : page;
   return (
-    <WorkspaceShell
-      kind="admin"
-      title={mobileRecords ? "记录" : (title ?? nav[page])}
-      items={items}
-      user={{ name: admin.name, detail: "平台管理员", href: "/account/overview" }}
-      onLogout={logout}
-      footer={
-        <button type="button" className="adm-session" onClick={() => showSession(true)}>
-          <strong>
-            <ShieldCheck />
-            管理身份已验证
-          </strong>
-          <span>内网连接 · {verified}</span>
-        </button>
-      }
-      actions={
-        <>
-          <Button
-            className={tools ? "adm-wide" : undefined}
-            variant="ghost"
-            size="icon"
-            nativeButton={false}
-            render={<a href="/admin/deliveries" />}
-            aria-label="查看操作与通知"
+    <div className="sa-shell">
+      {open && (
+        <button
+          className="sa-shade"
+          type="button"
+          onClick={() => menu(false)}
+          aria-label="关闭导航"
+        />
+      )}
+      <aside className="sa-rail ws-sidebar" data-open={open}>
+        <a href="/admin" className="sa-home">
+          <Brand size="compact" />
+        </a>
+        <nav>
+          {groups.map(([label, ...items]) => (
+            <div key={label}>
+              <small>{label}</small>
+              {items.map(([key, Icon]) => (
+                <a
+                  key={key}
+                  aria-current={active === key ? "page" : undefined}
+                  href={key === "overview" ? "/admin" : "/admin/" + key}
+                >
+                  <Icon />
+                  {nav[key]}
+                </a>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <footer>
+          <button
+            className="adm-session"
+            type="button"
+            onClick={() => {
+              menu(false);
+              show(true);
+            }}
           >
+            <b>{admin.name.slice(0, 1)}</b>
+            <span>
+              {admin.name}
+              <small>管理员</small>
+            </span>
+          </button>
+          <button type="button" onClick={logout} aria-label="退出管理端">
+            <LogOut />
+          </button>
+        </footer>
+      </aside>
+      <div className="sa-main">
+        <header className="sa-bar">
+          <button
+            className="sa-burger"
+            type="button"
+            aria-label="切换导航"
+            aria-expanded={open}
+            onClick={() => menu(!open)}
+          >
+            {open ? <X /> : <Menu />}
+          </button>
+          <a href="/admin">控制台</a>
+          <ChevronRight />
+          <a href={"/admin/" + active}>{nav[active]}</a>
+          {title && title !== nav[active] && (
+            <>
+              <ChevronRight />
+              <strong>{title}</strong>
+            </>
+          )}
+          <span />
+          <button type="button" onClick={() => show(true)}>
+            <ShieldCheck />
+            已连接私网
+          </button>
+          <ThemeToggle />
+          <a href="/admin/deliveries" aria-label="操作与通知">
             <Bell />
-          </Button>
-          {tools && <div className="adm-narrow adm-tools">{tools}</div>}
-        </>
-      }
-    >
-      <div className="adm-page" data-section={page}>
-        {logoutError && <Notice danger message={logoutError} />}
-        {message && <Notice message={message.text} reference={message.reference} />}
-        {page === "overview" && (
-          <div className="adm-narrow adm-between adm-overview-user">
-            <AvatarName
-              name={admin.name}
-              title={`${admin.name} · 平台管理员`}
-              subtitle={`私有网络 · ${verified}`}
-              tone="warning"
-            />
-            <button type="button" className="adm-link" onClick={() => showSession(true)}>
-              会话详情
-            </button>
-          </div>
-        )}
-        {records && (
-          <nav className="adm-narrow adm-records" aria-label="记录">
-            <a href="/admin/audit" aria-current={page === "audit" ? "page" : undefined}>
-              审计日志
-            </a>
-            <a href="/admin/deliveries" aria-current={page === "deliveries" ? "page" : undefined}>
-              操作与通知
-            </a>
-          </nav>
-        )}
-        {children}
-        {page === "overview" && (
-          <Button className="adm-narrow adm-exit" variant="ghost" onClick={logout}>
-            <LogOut data-icon="inline-start" />
-            退出管理端
-          </Button>
-        )}
+          </a>
+          {tools && <div className="adm-narrow">{tools}</div>}
+        </header>
+        <main className="adm-page" data-section={page}>
+          {logoutError && <Notice message={logoutError} danger />}
+          {message && <Notice message={message.text} reference={message.reference} />}
+          {(page === "users" || page === "groups") && (
+            <nav className="sa-tabs">
+              <a aria-current={page === "users"} href="/admin/users">
+                用户
+              </a>
+              <a aria-current={page === "groups"} href="/admin/groups">
+                权限组
+              </a>
+            </nav>
+          )}
+          {(page === "audit" || page === "deliveries") && (
+            <nav className="sa-tabs">
+              <a href="/admin/audit?action=app.access">访问记录</a>
+              <a href="/admin/audit">管理审计</a>
+              <a href="/admin/deliveries" aria-current={page === "deliveries"}>
+                操作与通知
+              </a>
+            </nav>
+          )}
+          {children}
+        </main>
       </div>
       <Task
         open={session}
-        close={() => showSession(false)}
+        close={() => show(false)}
         title="管理会话"
-        description="管理权限仅在私有网络中有效。连续 30 分钟未操作会结束管理会话。"
+        description="仅限私网访问。连续 30 分钟未操作会退出管理端。"
       >
         <Details
           items={[
             ["管理员", admin.name],
-            ["最近验证", admin.verifiedAt ? when(admin.verifiedAt) : "未记录"],
+            ["最近验证", admin.verifiedAt ? when(admin.verifiedAt) : "尚未验证"],
             ["最晚到期", when(admin.expiresAt)],
           ]}
         />
@@ -147,18 +175,17 @@ export function Screen({
             variant="outline"
             onClick={() => {
               refresh();
-              showSession(false);
+              show(false);
             }}
           >
-            <RefreshCw data-icon="inline-start" />
+            <RefreshCw />
             刷新数据
           </Button>
-          <Button variant="destructive" onClick={logout}>
+          <Button variant="outline" onClick={logout}>
             退出管理端
           </Button>
         </div>
-        {logoutError && <Notice danger message={logoutError} />}
       </Task>
-    </WorkspaceShell>
+    </div>
   );
 }

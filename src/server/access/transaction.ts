@@ -38,7 +38,7 @@ export async function currentTransaction(
   )
     return;
   if (
-    access.purpose !== "reader" &&
+    access.proofRequired &&
     flow.state !== "pending" &&
     (!flow.verifiedAt || now.getTime() >= flow.verifiedAt.getTime() + 300_000)
   )

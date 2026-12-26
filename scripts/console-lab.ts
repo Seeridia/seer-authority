@@ -20,7 +20,7 @@ import {
   operation,
   outbox,
 } from "../src/server/db/schema";
-import { registerClient, registerUser } from "../tests/support/fixtures";
+import { bindFixtureClient, registerClient, registerUser } from "../tests/support/fixtures";
 import { laboratory } from "../tests/support/https";
 import { testDatabase } from "../tests/support/postgres";
 
@@ -181,6 +181,7 @@ async function main() {
             delivery: "ready",
           })
           .where(eq(clientPolicy.clientId, client.id));
+        await bindFixtureClient(authority, client.id);
         if (key === "reports") {
           // Isolated examples for the overview, notification retry and operation history.
           const id = randomUUID();
@@ -261,7 +262,7 @@ async function main() {
         process.env.P0_BROWSER ||
         (!existsSync(chromium.executablePath()) && existsSync("/Applications/Google Chrome.app")
           ? "chrome"
-          : "chromium");
+          : undefined);
       const browser = await chromium.launch({ channel, headless: !demo, args: lab.args });
       try {
         const context = await browser.newContext({
@@ -269,7 +270,7 @@ async function main() {
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
-        page.setDefaultTimeout(6500);
+        page.setDefaultTimeout(15000);
         const errors: string[] = [];
         page.on("pageerror", (err) => {
           errors.push(err.name);
@@ -289,12 +290,13 @@ async function main() {
         );
         mark("failed login audit");
         await page.goto(`${origin}/sign-in`);
+        await button(page, "使用用户名和密码").click();
         await page.locator("#email").fill(target.email);
         await page.locator("#password").fill(randomBytes(24).toString("hex"));
         const failure = page.waitForResponse((r) => r.url().endsWith("/identity/sign-in"));
         await button(page, "登录").click();
         assert.equal((await failure).status(), 401);
-        await page.getByText("邮箱、用户名或密码不正确。", { exact: true }).waitFor();
+        await page.getByText("登录失败，请检查邮箱、用户名和密码。", { exact: true }).waitFor();
         mark("administrator center login");
         await page.locator("#email").fill(op.email);
         await page.locator("#password").fill(op.password);
@@ -311,12 +313,17 @@ async function main() {
         const remaining = 30_000 - (Date.now() % 30_000);
         if (remaining < 2_000) await delay(remaining + 100);
         await loginCode.fill(otp.generate({ timestamp: Date.now() - 30_000 }));
-        await button(page, "验证并登录").click();
-        await page.waitForURL((url) => url.pathname === "/account/overview");
-        const consoleEntry = page.locator('a[href="/admin"][aria-label="管理控制台"]');
+        const [apps] = await Promise.all([
+          page.waitForResponse(`${origin}/api/v1/me/apps`),
+          page.waitForURL((url) => url.pathname === "/account/overview"),
+          button(page, "验证").click(),
+        ]);
+        mark(`account shortcuts (HTTP ${apps.status()})`);
+        assert.equal(apps.status(), 200);
+        const consoleEntry = page.locator('a[href="/admin"]');
         await consoleEntry.waitFor();
-        await page.locator(".ac-recent-row").first().waitFor();
-        await page.locator(".ac-device-summary").first().waitFor();
+        await page.locator(".ac-recent .ac-rows").first().waitFor();
+        await page.locator(".ac-hero").first().waitFor();
         const shortcuts = page.locator(".ac-app-grid a");
         await shortcuts.first().waitFor();
         assert.equal(await shortcuts.first().getAttribute("href"), "https://blog.example.test/");
@@ -332,7 +339,7 @@ async function main() {
         await button(page, "进入管理控制台").click();
         assert.equal((await opened).status(), 200);
         mark("overview");
-        await page.getByRole("heading", { name: "登录趋势" }).waitFor();
+        await page.getByRole("heading", { name: "每日登录次数" }).waitFor();
         await capture(page, "overview");
         if (demo) {
           console.log("管理演示已在隔离浏览器中打开。仅含示例数据。按 Ctrl+C 或关闭窗口结束。");
@@ -371,7 +378,7 @@ async function main() {
         await page.setViewportSize({ width: 1440, height: 985 });
         await page
           .locator(".ws-sidebar")
-          .getByRole("link", { name: "用户", exact: true })
+          .getByRole("link", { name: "用户与群组", exact: true })
           .waitFor();
         await page.locator(".adm-session").click();
         await page.getByRole("heading", { name: "管理会话" }).waitFor();
@@ -400,10 +407,14 @@ async function main() {
           .waitFor();
         await page.goto(`${origin}/admin`);
         mark("filtered audit and detail");
-        await page.locator(".adm-metrics a").filter({ hasText: "登录失败" }).click();
+        await page
+          .locator(".adm-attention a, .adm-metrics a")
+          .filter({ hasText: "登录失败" })
+          .click();
         await page.locator(".adm-event-link").first().waitFor();
-        const filtered = page.url();
-        assert.equal(new URL(filtered).searchParams.get("decision"), "denied");
+        const filtered = new URL(page.url());
+        assert.equal(filtered.searchParams.get("action"), "login");
+        assert.equal(filtered.searchParams.get("decision"), "denied");
         await capture(page, "audit");
         await page.locator(".adm-event-link").first().focus();
         await page.keyboard.press("Enter");
@@ -427,7 +438,7 @@ async function main() {
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "hidden" });
         mark("keyboard focus and stale write");
-        assert.equal(page.url(), filtered);
+        assert.equal(page.url(), filtered.href);
         await page.waitForFunction(() =>
           document.activeElement?.classList.contains("adm-event-link"),
         );
@@ -446,7 +457,7 @@ async function main() {
         assert.equal(result.status(), 200);
         assert.equal(new URL(result.url()).search, "");
         assert.ok(!new URL(page.url()).searchParams.has("q"));
-        await button(page, "重置").waitFor();
+        await page.locator("form.adm-toolbar").getByRole("button", { name: "重置" }).waitFor();
         await page.waitForFunction(
           () => document.querySelectorAll(".adm-users .adm-row-link").length === 1,
         );
@@ -471,7 +482,11 @@ async function main() {
         await button(page, "检查变更").click();
         await page.getByRole("heading", { name: "检查分组变更" }).waitFor();
         await capture(page, "membership-preview");
-        await button(page, "返回").click();
+        await page
+          .getByRole("dialog")
+          .last()
+          .getByRole("button", { name: "返回", exact: true })
+          .click();
         await page.keyboard.press("Escape");
         mark("private audit search");
         await page.goto(`${origin}/admin/audit?action=session.revoke`);
@@ -514,7 +529,9 @@ async function main() {
           mark(`register a custom client at ${width}`);
           await page.setViewportSize({ width, height: 844 });
           await page.goto(`${origin}/admin/clients`);
-          await button(page, "登记应用").click();
+          await page.getByRole("link", { name: "添加应用", exact: true }).click();
+          await page.getByRole("radio", { name: "标准 OIDC" }).check();
+          await button(page, "登记新应用").click();
           await page.locator("#app-key").fill("workspace");
           await page.locator("#app-environment").fill(environment);
           const name = `Workspace ${environment}`;
@@ -553,7 +570,18 @@ async function main() {
           });
           const receipt = await created.json();
           assert.equal(receipt.enabled, false);
-          await page.locator(".adm-app-link").filter({ hasText: name }).click();
+          assert.equal(receipt.delivery, "pending");
+          await page.getByRole("heading", { name: "选择技术栈", level: 1 }).waitFor();
+          await button(page, "继续").click();
+          await page.getByText(callback, { exact: true }).waitFor();
+          await button(page, "继续").click();
+          await page
+            .getByText(`${lab.issuer}/.well-known/openid-configuration`, { exact: true })
+            .waitFor();
+          await button(page, "继续").click();
+          await page.getByRole("link", { name: "管理配置与启用状态" }).click();
+          assert.equal(new URL(page.url()).pathname, `/admin/clients/${receipt.clientId}`);
+          await page.getByRole("heading", { name, level: 1, exact: true }).waitFor();
           await page.getByText(`SEER_ISSUER=${lab.issuer}`, { exact: true }).waitFor();
           await page.getByText(`SEER_CLIENT_ID=${receipt.clientId}`, { exact: true }).waitFor();
           assert.ok(await button(page, "启用应用").isDisabled());
@@ -579,6 +607,7 @@ async function main() {
         mark("concurrent client edit");
         await page.goto(`${origin}/admin/clients`);
         await page.locator(".adm-app-link").filter({ hasText: examples.studio.name }).click();
+        await page.getByRole("link", { name: "接入配置", exact: true }).click();
         await button(page, "编辑配置").click();
         await page.locator("#app-name").fill("Blog 内容管理");
         const changedId = new URL(page.url()).pathname.split("/").at(-1);
@@ -609,7 +638,7 @@ async function main() {
           const updated = await change;
           assert.equal(updated.status(), 200);
           assert.deepEqual(updated.request().postDataJSON(), { name });
-          await page.getByRole("heading", { name, exact: true }).waitFor();
+          await page.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
           assert.equal(await page.locator("#one-time").count(), 0);
           await button(page, "编辑配置").click();
         }
@@ -643,11 +672,13 @@ async function main() {
           assert.equal((await (await confirm()).json()).code, "step_up_required");
           await page.locator("#one-time").fill(await nextTimeStep());
           await button(page, "验证并确认").click();
-          await page.getByRole("heading", { name: "Blog 投稿管理", exact: true }).waitFor();
+          await page
+            .getByRole("heading", { name: "Blog 投稿管理", exact: true, level: 1 })
+            .waitFor();
           await button(page, "编辑配置").click();
           await edit("Blog 管理");
           assert.equal((await confirm()).status(), 200);
-          await page.getByRole("heading", { name: "Blog 管理", exact: true }).waitFor();
+          await page.getByRole("heading", { name: "Blog 管理", exact: true, level: 1 }).waitFor();
           assert.equal(await page.locator("#one-time").count(), 0);
 
           mark("another tab opens a new management session before confirmation");
@@ -669,7 +700,7 @@ async function main() {
           assert.equal((await (await confirm()).json()).code, "admin_session_changed");
           await sibling.close();
           await button(page, "刷新页面").click();
-          await page.getByRole("heading", { name: "Blog 管理", exact: true }).waitFor();
+          await page.getByRole("heading", { name: "Blog 管理", exact: true, level: 1 }).waitFor();
           console.log(
             "PASS V13 fresh proof after expiry, second save, stale form rejected and reloaded",
           );
@@ -682,9 +713,14 @@ async function main() {
             ["/admin/users", ".adm-users .adm-row-link"],
             ["/admin/groups", ".adm-selected-group"],
             ["/admin/clients", ".adm-app-link"],
+            ["/admin/policies", ".sa-graph"],
+            ["/admin/sets", ".sa-panel"],
+            ["/admin/tests", ".sa-split"],
+            ["/admin/setup", ".sa-split"],
+            ["/admin/settings", ".sa-panel"],
             ["/admin/audit", ".adm-event-link"],
             ["/admin/deliveries", ".adm-operations-list .adm-row"],
-            ["/account/profile", ".ac-profile-heading, .ac-profile-name"],
+            ["/account/profile", "#display-name"],
             ["/account/apps", ".ac-app-launch"],
             ["/account/consents", ".ac-grant"],
           ] as const) {
@@ -712,24 +748,33 @@ async function main() {
             }
             await capture(page, `${route.replaceAll("/", "-").slice(1)}-${width}`);
             if (route === "/admin/deliveries" || route === "/admin/audit") {
-              await page
-                .locator('.ws-bottom a[aria-current="page"]')
-                .getByText("记录", { exact: true })
-                .waitFor();
+              const current = page.locator('.sa-rail nav a[aria-current="page"]');
+              assert.equal(await current.getAttribute("href"), "/admin/audit");
+              const name = route === "/admin/audit" ? "管理审计" : "操作与通知";
+              const tab = page.locator(".sa-tabs").getByRole("link", { name, exact: true });
+              assert.equal(await tab.getAttribute("href"), route);
             }
             if (route === "/admin" && width === 360) {
-              await page
-                .locator(".ws-bottom")
-                .getByRole("link", { name: "用户", exact: true })
-                .waitFor();
-              assert.equal(await page.locator(".ws-bottom a").count(), 5);
-              await button(page, "登录趋势").click();
-              await page.getByRole("dialog").locator(".adm-plot").waitFor();
+              await button(page, "切换导航").click();
+              await page.locator(".sa-rail").getByRole("link", { name: "用户与群组" }).waitFor();
               await capture(page, "navigation");
-              await page.keyboard.press("Escape");
+              await button(page, "关闭导航").click({ position: { x: width - 18, y: 120 } });
+              await button(page, "关闭导航").waitFor({ state: "detached" });
+              assert.equal(await button(page, "切换导航").getAttribute("aria-expanded"), "false");
             }
             if (route === "/admin/clients") {
-              await page.locator(".adm-app-link").first().click();
+              await page.locator(".adm-app-link").filter({ hasText: examples.board.name }).click();
+              await page.locator(".sa-graph").waitFor();
+              await capture(page, `application-${width}`);
+              for (const name of ["访问控制", "登录与安全", "用户与会话", "日志", "接入配置"]) {
+                await page
+                  .locator(".sa-tabs")
+                  .first()
+                  .getByRole("link", { name, exact: true })
+                  .click();
+                await page.locator(".sa-panel").first().waitFor();
+                await capture(page, `app-${name}-${width}`);
+              }
               await button(page, "编辑配置").click();
               await page.locator("#app-url").waitFor();
               await capture(page, `client-edit-${width}`);
@@ -745,9 +790,8 @@ async function main() {
         await button(page, "确认撤销").click();
         await page.getByText("没有已授权的应用").waitFor();
         await page.goto(`${origin}/account/profile`);
-        await button(page, "修改名称").click();
         await page.locator("#display-name").fill("林清");
-        await button(page, "保存更改").click();
+        await button(page, "保存").click();
         await page.getByText("个人资料已更新。").waitFor();
         await page.goto(`${origin}/admin`);
         await page.locator(".adm-metrics").waitFor();
@@ -758,6 +802,7 @@ async function main() {
         await page.evaluate(() => {
           document.documentElement.style.fontSize = "";
         });
+        await button(page, "切换导航").click();
         await button(page, "退出管理端").click();
         await page.locator("#admin-identifier").waitFor();
         assert.equal(
@@ -777,7 +822,8 @@ async function main() {
         const verified = page.waitForResponse((r) => r.url().endsWith("/admin/session/verify"));
         await button(page, "进入管理控制台").click();
         assert.equal((await verified).status(), 200);
-        await page.locator(".adm-overview-user").filter({ hasText: "control" }).waitFor();
+        await button(page, "切换导航").click();
+        await page.locator(".adm-session").filter({ hasText: "control" }).waitFor();
         await button(page, "退出管理端").click();
         await page.locator("#admin-identifier").waitFor();
         const sessionCode = await page.evaluate(

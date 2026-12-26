@@ -14,7 +14,7 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import type { Method, Profile } from "./protocol";
@@ -30,7 +30,7 @@ type Phase =
   | "cancelled"
   | "failed"
   | "expired";
-type Attempt = { id?: string; popup: Window | null; timer?: number };
+type Attempt = { id?: string; frame?: string; popup: Window | null; timer?: number };
 type Result =
   | { status: "waiting" | "checking" | "denied" | "failed" | "expired"; method?: Method }
   | { status: "signed-in"; profile: Profile };
@@ -62,11 +62,18 @@ async function post<T>(path: string, data: object = {}): Promise<T> {
 }
 
 export function useSeer(target: string, canLeave: () => boolean = () => true) {
+  const embedded = document.documentElement.hasAttribute("data-embedded");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [confirmedKey, setConfirmedKey] = useState<string>();
   const confirmed = !!profile && profile.key === confirmedKey;
   const pending = useRef<Attempt | null>(null);
+  const position = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (position.current === null || ["starting", "waiting", "checking"].includes(phase)) return;
+    window.scrollTo({ top: position.current, behavior: "instant" });
+    position.current = null;
+  }, [phase]);
   const method = useRef<Method>("seer");
   // A session lookup started before a login or logout cannot replace the newer result.
   const revision = useRef(0);
@@ -79,7 +86,10 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
       setProfile(state.profile);
       setPhase(next ?? (state.expired ? "expired" : "idle"));
     } catch {
-      if (lookup === revision.current) setPhase("failed");
+      if (lookup === revision.current) {
+        setProfile(null);
+        setPhase("failed");
+      }
     }
   }, []);
 
@@ -105,6 +115,11 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
           attempt.timer = window.setTimeout(() => check(attempt), 700);
           return;
         }
+        if (attempt.frame && result.status === "signed-in") {
+          const state = await post<{ profile: Profile | null }>("/embed/session");
+          if (pending.current !== attempt) return;
+          if (state.profile?.key !== result.profile.key) throw new Error("Unconfirmed session");
+        }
         pending.current = null;
         closeLocal(attempt.popup);
         if (result.status === "signed-in") {
@@ -118,7 +133,10 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
       } catch {
         if (pending.current === attempt) {
           stop(attempt);
-          await refresh("failed");
+          if (attempt.frame) {
+            setProfile(null);
+            setPhase("failed");
+          } else await refresh("failed");
         }
       }
     },
@@ -151,12 +169,15 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
     window.addEventListener("pageshow", resume);
     return () => {
       window.removeEventListener("pageshow", resume);
-      if (pending.current?.popup) stop(pending.current);
+      if (pending.current?.popup || pending.current?.frame) stop(pending.current);
       else if (pending.current) window.clearTimeout(pending.current.timer);
     };
   }, [poll, refresh, stop, target]);
 
-  async function launch(choice: Method, mode: "popup" | "page" = "popup") {
+  async function launch(
+    choice: Method,
+    mode: "popup" | "page" | "embedded" = embedded ? "embedded" : "popup",
+  ) {
     if (pending.current) stop(pending.current);
     revision.current++;
     method.current = choice;
@@ -170,7 +191,7 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
         closeLocal(popup);
         popup = null;
       }
-    } else if (!canLeave()) {
+    } else if (mode === "page" && !canLeave()) {
       setPhase("blocked");
       return;
     }
@@ -178,6 +199,7 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
       setPhase("blocked");
       return;
     }
+    if (mode === "embedded") position.current = window.scrollY;
     const attempt: Attempt = { popup };
     pending.current = attempt;
     setPhase("starting");
@@ -189,7 +211,16 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
       });
       attempt.id = data.attempt;
       if (pending.current !== attempt) return stop(attempt);
-      if (popup) {
+      if (mode === "embedded") {
+        if (
+          data.authorize !== `/embed/frame?attempt=${data.attempt}` ||
+          !/^[\w-]{43}$/.test(data.attempt)
+        )
+          throw new Error("Invalid frame");
+        attempt.frame = data.authorize;
+        setPhase("waiting");
+        attempt.timer = window.setTimeout(() => poll(attempt), 450);
+      } else if (popup) {
         if (popup.closed) {
           stop(attempt);
           setPhase("blocked");
@@ -234,6 +265,8 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
     setPhase(next);
   }
   return {
+    embedded,
+    frame: pending.current?.frame,
     profile,
     phase,
     confirmed,
@@ -281,6 +314,52 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+export function EmbeddedLogin({ auth }: { auth: Auth }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const active = ["starting", "waiting", "checking"].includes(auth.phase);
+  useEffect(() => {
+    if (!active) return;
+    const current = dialog.current;
+    current?.showModal();
+    return () => current?.close();
+  }, [active]);
+  return (
+    <>
+      <dialog
+        ref={dialog}
+        className="seer-frame-dialog"
+        aria-label="SEER 登录"
+        onCancel={() => auth.cancel("idle")}
+      >
+        {auth.frame ? (
+          <iframe
+            title="SEER Authority 登录"
+            src={auth.frame}
+            sandbox="allow-scripts allow-forms allow-same-origin"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <p role="status">正在连接 SEER…</p>
+        )}
+        <button type="button" onClick={() => auth.cancel("idle")}>
+          取消本次登录
+        </button>
+      </dialog>
+      {auth.phase === "failed" && (
+        <div className="seer-message" role="alert">
+          <strong>尚未确认登录</strong>
+          <p>草稿已保留。请稍后重新检查。</p>
+          <Button variant="outline" onClick={() => auth.refresh()}>
+            重新检查
+          </Button>
+        </div>
+      )}
+      {auth.phase === "expired" && <p role="status">登录已过期，请重新登录。</p>}
+      {auth.phase === "cancelled" && <p role="status">已取消登录，草稿已保留。</p>}
+    </>
+  );
+}
+
 export function LoginCard({
   auth,
   variant = "card",
@@ -294,6 +373,26 @@ export function LoginCard({
     if (phase === "blocked" || phase === "failed" || phase === "cancelled" || phase === "expired")
       card.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [phase]);
+  if (auth.embedded)
+    return (
+      <section className="seer-login" data-thin="true">
+        {profile ? (
+          <>
+            <Identity user={profile} />
+            <Button onClick={() => launch("switch")}>切换账户</Button>
+            <Button variant="link" onClick={logout}>
+              退出此网站
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" onClick={() => launch("seer")}>
+            <Brand size="mark" />
+            使用 SEER 登录
+          </Button>
+        )}
+        <EmbeddedLogin auth={auth} />
+      </section>
+    );
   const more = (
     <Button variant="link" onClick={() => cancel("choices")}>
       其他方式

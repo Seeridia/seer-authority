@@ -995,7 +995,7 @@
   font: 500 14px / 22px var(--font-sans);
 }
 @media (min-width: 900px) {
-  :is(.workspace-admin, .adm-gate, .adm-dialog) .adm-narrow {
+  :is(.workspace-admin, .sa-shell, .adm-gate, .adm-dialog) .adm-narrow {
     display: none;
   }
 }
@@ -1048,7 +1048,7 @@
 }
 
 @media (max-width: 899px) {
-  :is(.workspace-admin, .adm-gate, .adm-dialog) .adm-wide {
+  :is(.workspace-admin, .sa-shell, .adm-gate, .adm-dialog) .adm-wide {
     display: none;
   }
   .adm-tools {

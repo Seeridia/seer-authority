@@ -10,7 +10,7 @@ export default async function Layout({ children, params }: { children: ReactNode
   const { lang } = route((await params).slug);
   return <html lang={lang === "zh" ? "zh-CN" : "en"} suppressHydrationWarning>
     <head>
-      <link rel="icon" type="image/svg+xml" href={prefix + "/mark.svg"}/>
+      <link rel="icon" type="image/svg+xml" href={prefix + "/design/flower.svg"}/>
       <script dangerouslySetInnerHTML={{ __html: initTheme }}/>
     </head>
     <body>{children}</body>

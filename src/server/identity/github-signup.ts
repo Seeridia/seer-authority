@@ -1,17 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { loginVersion, readyFactor, type Tx } from "../access/eligibility";
 import { retireIdentity } from "../access/revocation";
-import { selfEvent } from "../admin/audit";
-import { user } from "../db/auth-schema";
-import { principal } from "../db/schema";
 import { flowId } from "../provider/browser-step";
-import { githubBound, placeholderEmail } from "./address";
+import { githubBound } from "./address";
 import {
   allowAttempts,
   denied,
-  findIdentity,
   type Identity,
   limited,
   lockMember,
@@ -19,9 +13,16 @@ import {
   reply,
   username,
 } from "./common";
-import { attachGithub, clearSignup, pendingSignup, spendSignup } from "./github-pending";
+import {
+  attachGithub,
+  beginSignup,
+  clearSignup,
+  pendingSignup,
+  spendSignup,
+} from "./github-pending";
 import { afterFirstFactor, issue, loginStep } from "./login";
 import { enqueue } from "./outbox";
+import { registerVerified } from "./registration";
 
 const ticketFields = z.strictObject({ ticket: flowId });
 const signupFields = ticketFields.extend({ username });
@@ -31,27 +32,8 @@ type Pending = NonNullable<Awaited<ReturnType<typeof pendingSignup>>>;
 async function create(tx: Tx, app: Identity, req: Request, pending: Pending, handle: string) {
   const { subject } = pending.data;
   if (pending.data.account) return invalid();
-  // Share the namespace lock with verified email registrations. A collision
-  // may be retried with another handle within the same original deadline.
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${handle}, 0))`);
-  if (await findIdentity(tx, handle)) return rejected(409, "username_unavailable");
   if (!(await spendSignup(tx, pending))) return invalid();
-  const id = randomUUID();
-  const [created] = await tx
-    .insert(user)
-    .values({
-      id,
-      username: handle,
-      displayUsername: handle,
-      name: handle,
-      email: placeholderEmail(id),
-      emailVerified: false,
-    })
-    .onConflictDoNothing()
-    .returning({ id: user.id });
-  if (!created) throw rejected(409, "username_unavailable");
-  await tx.insert(principal).values({ userId: id });
-  await selfEvent(tx, id, "account.register");
+  const id = await registerVerified(tx, handle);
   if (!(await attachGithub(tx, id, subject))) throw invalid();
   const actor = await lockMember(tx, id);
   if (!actor) throw denied();
@@ -73,9 +55,26 @@ async function resolve(
   }
   const bound = flow ? await loginStep(tx, app, req.headers, flow) : undefined;
   if (flow && !bound) return rejected(403, "expired_flow");
+  if (action === "github/back") {
+    if (!account || !(await spendSignup(tx, pending))) return invalid();
+    return beginSignup(
+      tx,
+      app,
+      {
+        login,
+        subject,
+        previous,
+        flow,
+        previousVersion: pending.data.previousVersion,
+      },
+      pending.expiresAt,
+    );
+  }
   if (handle) return create(tx, app, req, pending, handle);
   if (!account)
-    return action === "github/pending" ? reply(200, { login, account: null }) : invalid();
+    return action === "github/pending"
+      ? reply(200, { login, account: null, appName: bound?.client.name })
+      : invalid();
 
   const { userId, version, verified, policy, method } = account;
   const actor = await lockMember(tx, userId);
@@ -117,7 +116,15 @@ async function resolve(
 }
 
 export async function signupRequest(app: Identity, req: Request, action: string, raw: unknown) {
-  if (!["github/pending", "github/cancel", "github/signup", "github/associate"].includes(action))
+  if (
+    ![
+      "github/pending",
+      "github/cancel",
+      "github/back",
+      "github/signup",
+      "github/associate",
+    ].includes(action)
+  )
     return rejected(404);
   const parsed = (action === "github/signup" ? signupFields : ticketFields).safeParse(raw);
   if (!parsed.success) return rejected();

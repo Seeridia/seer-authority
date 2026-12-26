@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRight, RotateCcw } from "lucide-react";
-import { sdk, url, version, type Lang } from "@/lib/navigation";
+import contracts from "@/lib/sdk-contract.json";
+import { sdk, url, type Lang } from "@/lib/navigation";
 import {
-  backend, backends, defaultPackageSource, frontend, frontends, install,
+  backend, backends, defaultPackageSource, embeddedRequirement, frontend, frontends, install,
   matrix, packageSources, pythonInstall, tested, type PackageSource, type Pair,
 } from "@/lib/examples";
-import { CopyButton } from "./controls";
+import { Asset } from "./asset";
+import { readPreference, savePreference, useVersion } from "./preferences";
+import { CopyButton, ThemeToggle } from "./controls";
 import { Code } from "./code";
 
-const options = { frontend: "", backend: "", status: "", pair: "", identity: "", access: "" };
+const options = { frontend: "", backend: "", status: "", pair: "", identity: "", access: "", mode: "" };
 type Filters = typeof options & { packages: PackageSource };
 const initial: Filters = { ...options, packages: defaultPackageSource };
 const key = (p: Pair) => p.front + "-" + p.back;
@@ -22,12 +25,15 @@ function parseFilters() {
   const params = new URLSearchParams(location.search);
   const allowed: Record<keyof typeof options, string[]> = {
     frontend: Object.keys(frontends), backend: Object.keys(backends), status: ["preview", ...matrix.map((p) => p.status)],
-    pair: matrix.map(key), identity: ["existing"], access: ["enhanced"],
+    pair: matrix.map(key), identity: ["existing"], access: ["enhanced"], mode: ["embedded"],
   };
   const state = { ...initial, packages: packageSources.find((s) => s === params.get("packages")) ?? defaultPackageSource };
   for (const name of Object.keys(allowed) as (keyof typeof options)[]) {
     const value = params.get(name);
     if (value && allowed[name].includes(value)) state[name] = value;
+  }
+  if (!params.has("pair") && !params.has("frontend") && !params.has("backend") && !params.has("status")) {
+    state.pair = matrix.map(key).find(id => id === readPreference("seer-docs-pair")) ?? "";
   }
   return state;
 }
@@ -40,36 +46,48 @@ function encode(state: Partial<Filters>) {
 
 export function Quickstart({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
+  const { release } = useVersion();
   const [filters, setFilters] = useState(initial);
   useEffect(() => {
-    const read = () => setFilters(parseFilters());
+    const read = () => {
+      const next = parseFilters();
+      const rows = matches(next);
+      const chosen = rows.find(p => key(p) === next.pair) ?? rows[0];
+      if (chosen) savePreference("seer-docs-pair", key(chosen));
+      setFilters(next);
+    };
     read();
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);
-  // The exported page initially has every pair. Re-align the fragment after
-  // hydration changes the height of the matrix and replaces the chosen guide.
   useEffect(() => {
     if (filters === initial || !location.hash) return;
-    const target = location.hash === "#selected-guide"
-      ? document.getElementById("selected-guide")
-      : document.querySelector(":target");
-    target?.scrollIntoView({ block: "start" });
+    document.querySelector(":target")?.scrollIntoView({ block: "start" });
   }, [filters]);
+  useEffect(() => {
+    if (!filters.mode || contracts[release].embedded) return;
+    const address = new URL(location.href);
+    address.searchParams.delete("mode");
+    history.replaceState(history.state, "", address);
+    setFilters(previous => ({ ...previous, mode: "" }));
+  }, [filters.mode, release]);
   function change(patch: Partial<Filters>) {
     const next = { ...filters, ...patch };
-    if (!matches(next).some((p) => key(p) === next.pair)) next.pair = "";
-    history.replaceState(history.state, "", location.pathname + encode(next));
+    const rows = matches(next);
+    if (!rows.some(p => key(p) === next.pair)) next.pair = "";
+    savePreference("seer-docs-pair", next.pair || (rows.length ? key(rows[0]) : ""));
+    history.replaceState(history.state, "", location.pathname + encode(next) + "&version=" + release);
     setFilters(next);
   }
   function reset() {
+    savePreference("seer-docs-pair", "");
     history.replaceState(history.state, "", location.pathname);
     setFilters(initial);
   }
   const rows = matches(filters);
   const pair = rows.find((p) => key(p) === filters.pair) ?? rows[0];
   const statuses = {
-    preview: zh ? "有预览教程" : "Preview guides",
+    preview: zh ? "有接入教程" : "Integration guides",
     lab: zh ? "真实中心示例" : "Local issuer demo",
     build: zh ? "双用户生产构建" : "Two-user build",
     simulated: zh ? "模拟登录" : "Simulated login",
@@ -77,9 +95,11 @@ export function Quickstart({ lang }: { lang: Lang }) {
     protocol: zh ? "仅协议参考" : "Protocol only",
   };
   const share: Partial<Filters> = { ...filters, pair: pair ? key(pair) : "" };
+  if (!contracts[release].embedded) share.mode = "";
   if (!pair || pair.status === "protocol" || pair.back === "fastapi") share.access = "";
   if (!pair || pair.status === "protocol") {
     share.identity = "";
+    share.mode = "";
     delete share.packages;
   }
   const labels = [
@@ -87,8 +107,32 @@ export function Quickstart({ lang }: { lang: Lang }) {
     ["backend", zh ? "后端" : "Backend", backends],
     ["status", zh ? "状态" : "Status", statuses],
   ] as const;
+  const front = pair && frontends[pair.front];
+  const back = pair && backends[pair.back].split(" ")[0];
   return <>
-    <div className="picker">
+    <h1>
+      <span className="wide">{!pair ? (zh ? "选择技术栈" : "Choose a stack") :
+        zh ? `使用 ${front} 与 ${back} 登录` : `Sign in with ${front} and ${back}`}</span>
+      <span className="narrow">{zh ? "接入 SEER 登录" : "Add SEER sign-in"}</span>
+    </h1>
+    <p className="intro"><span className="wide">{zh ? "把登录按钮放进 Blog，登录成功后从本站获取用户信息。" : "Add a sign-in button to Blog and read the user from your site."}</span>
+      <span className="narrow">{pair ? front + " + " + back : "SDK " + release}</span></p>
+    <div className="tabs">
+      {["express", "fastapi"].map((id, i) => <button key={id} aria-pressed={pair?.front === "react" && pair.back === id}
+        onClick={() => change({ frontend: "", backend: "", status: "", pair: "react-" + id })}>
+        <span className="wide">React + </span>{i ? "FastAPI" : "Express"}
+      </button>)}
+      <a href="#matrix">{zh ? "其他框架" : "Other stacks"}</a>
+    </div>
+    {!pair ? <p className="notice">{zh ? "此筛选没有已收录组合。重置筛选，或使用" : "No listed combinations match. Reset filters or use "}<a href={url(lang, "oidc")}>{zh ? "标准 OIDC" : "standard OIDC"}</a>{zh ? '。' : '.'}</p> :
+      <section key={key(pair)} id="selected-guide">
+        <h3 className="pair-title">{frontends[pair.front]} + {backends[pair.back]}</h3>
+        {pair.status !== "protocol" ? <Steps pair={pair} lang={lang} filters={filters} change={change}/> :
+          <p>{zh ? "这两个适配器共享 HTTP v1，尚无联合验证，不生成安装教程。可参考" : "These adapters target HTTP v1. This pair has no verified guide. Review the "}
+            <a href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</a>{zh ? "，或切换到有教程的组合。" : " or switch to a pair with a guide."}</p>}
+      </section>}
+
+    <div className="picker" id="matrix" data-section={zh ? "其他框架" : "Other stacks"}>
       <div className="picker-head">
         <strong>{zh ? "互操作矩阵" : "Interoperability"}</strong>
         <button type="button" onClick={reset}><RotateCcw size={14}/>{zh ? "重置" : "Reset"}</button>
@@ -103,23 +147,21 @@ export function Quickstart({ lang }: { lang: Lang }) {
       </div>
       <div className="pairs" role="group" aria-label={zh ? "选择组合" : "Select a pair"}>
         {rows.map((p) => <button type="button" key={key(p)} aria-pressed={p === pair}
-          onClick={() => change({ pair: key(p) })}>
+          onClick={() => {
+            change({ pair: key(p) });
+            requestAnimationFrame(() => document.querySelector(".quickstarts h1")?.scrollIntoView());
+          }}>
           <span>{frontends[p.front]} <ArrowRight size={13}/> {backends[p.back]}</span>
           <small>{statuses[p.status]}</small>
         </button>)}
       </div>
       <div className="picker-bottom">
         <span role="status">{zh ? `匹配 ${rows.length} 个组合` : `${rows.length} matching pairs`}</span>
-        <CopyButton lang={lang} query={encode(share)}/>
+        <CopyButton lang={lang} query={encode(share) + "&version=" + release}/>
       </div>
     </div>
-    {!pair ? <p className="notice">{zh ? "此筛选没有已收录组合。重置筛选，或使用" : "No listed combinations match. Reset filters or use "}<a href={url(lang, "oidc")}>{zh ? "标准 OIDC" : "standard OIDC"}</a>{zh ? '。' : '.'}</p> :
-      <section key={key(pair)} id="selected-guide">
-        <h3>{frontends[pair.front]} + {backends[pair.back]}</h3>
-        {pair.status !== "protocol" ? <Steps pair={pair} lang={lang} filters={filters} change={change}/> :
-          <p>{zh ? "这两个适配器共享 HTTP v1，尚无联合验证，不生成安装教程。可参考" : "These adapters target HTTP v1. This pair has no verified guide. Review the "}
-            <a href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</a>{zh ? "，或切换到有教程的组合。" : " or switch to a pair with a guide."}</p>}
-      </section>}
+
+    <a href={url(lang, "sdk")}>{zh ? "查看全部 SDK" : "Explore all SDKs"} <Asset name="right"/></a>
   </>;
 }
 
@@ -127,9 +169,10 @@ function Evidence({ pair, lang }: { pair: Pair; lang: Lang }) {
   const zh = lang === "zh";
   const python = pair.back === "fastapi";
   const example = pair.status === "build" ? pair.back : pair.front === "browser" ? "html" : pair.front;
+  const version = "0.1.0";
   const tree = sdk + "/tree/v" + version;
   const summary = {
-    lab: zh ? "Blog 和 Notes 已在本机通过真实中心联调。下方 Node.js 示例另用通用适配器，仅测了匿名访问。" :
+    lab: zh ? "Blog 和 Notes 已在本机通过真实中心联调。上方 Node.js 示例另用通用适配器，仅测了匿名访问。" :
       "Blog and Notes passed against a real local Authority instance. The generic Node.js adapter below was checked for anonymous access only.",
     build: zh ? "SDK 的生产构建已验证双用户会话隔离，登录使用模拟身份中心。" :
       "The SDK production build passed two-user session isolation checks with a simulated issuer.",
@@ -140,7 +183,7 @@ function Evidence({ pair, lang }: { pair: Pair; lang: Lang }) {
     protocol: "",
   };
   return <>
-    <p className="notice">v{version} {zh ? "公开预览" : "public preview"} · {summary[pair.status]}</p>
+    <p className="notice">{zh ? "验证记录" : "Test record"} · v{version} {zh ? "公开预览" : "public preview"} · {summary[pair.status]}</p>
     <details className="evidence">
       <summary>{zh ? "验证范围与源码" : "Test scope and source"} · {tested[pair.front]} + {tested[pair.back]}</summary>
       {pair.status === "lab" && <p>
@@ -187,56 +230,43 @@ function Steps({ pair, lang, filters, change }: {
   const enhanced = !python && filters.access === "enhanced";
   const fullstack = pair.back === "next" || pair.back === "nuxt";
   const sources = { release: "GitHub Release", npm: zh ? "npm 精确版本" : "npm exact version", local: zh ? "本地 tgz" : "Local tgz" };
-  const [name, code] = frontend(pair.front, lang, pair.back);
+  const { release: version } = useVersion();
+  const embedded = contracts[version].embedded && filters.mode === "embedded";
+  const [name, code] = frontend(pair.front, lang, pair.back, version, embedded);
   return <>
-    <Evidence pair={pair} lang={lang}/>
-    <div className="options">
-      <label><input type="checkbox" checked={filters.identity === "existing"} onChange={(e) => change({ identity: e.target.checked ? "existing" : "" })}/>
-        {zh ? "已有用户表" : "Existing users"}</label>
-      {!python && <label><input type="checkbox" checked={filters.access === "enhanced"} onChange={(e) => change({ access: e.target.checked ? "enhanced" : "" })}/>
-        {zh ? "增强准入" : "Enhanced admission"}</label>}
-    </div>
-    {python && <p>{zh ? "Python 示例仅提供标准登录。反向代理必须保留公开 Host 和 HTTPS 协议，Uvicorn 只应信任已知代理。" : "The Python example uses standard login only. Preserve the public Host and HTTPS scheme, and trust forwarded headers only from your proxy in Uvicorn."}</p>}
-    <h4>{zh ? "1. 登记应用，配置服务器" : "1. Register the app and set server variables"}</h4>
-    <p>{zh ? "使用 Node.js 24+ 和已有的前端项目。在" : "Use Node.js 24+ and an existing frontend. In "}
+    <h2 id="install" className="step" data-step="01">{zh ? "安装依赖" : "Install packages"}</h2>
+    <p className="wide">{python ? (zh ? "使用 Node.js 24+ 和 Python 3.11+ 虚拟环境，分别安装前后端依赖。" : "Use Node.js 24+ and a Python 3.11+ virtual environment.") :
+      (zh ? "使用 Node.js 24 或更高版本，在现有项目中安装依赖。" : "Use Node.js 24 or later in your existing project.")}</p>
+    <Code lang={lang} title={"JavaScript · " + (filters.packages === "npm" ? "npm" : sources[filters.packages])} mobileTitle={python ? "Node.js 24+ · Python 3.11+" : "Node.js 24+"}>{install(pair, filters.packages, enhanced, version)}</Code>
+    {python && <Code lang={lang} title="Python · PyPI">{pythonInstall(version)}</Code>}
+    <h2 id="configure" className="step" data-step="02">{zh ? "配置应用" : "Configure the app"}</h2>
+    <p>{zh ? "在" : "In "}
       <a href={url(lang, "manage")}>{zh ? "管理端" : "administration"}</a>
       {zh ? "登记 openid 和 profile，回调填写 " : " register openid and profile. Set the callback to "}
       <code>https://blog.example.com/auth/callback</code>{zh ? "。把示例替换为真实配置，仅在后端注入。" : ". Replace the examples on the server only."}</p>
-    <Code lang={lang} title={zh ? "服务端环境变量" : "Server environment"}>{`SEER_ISSUER=https://id.example.com/api/auth
+    {contracts[version].embedded && <div className="options">
+      <label><input type="checkbox" checked={embedded} onChange={e => change({ mode: e.target.checked ? "embedded" : "" })}/>
+        {zh ? "同页登录" : "Embedded sign-in"}</label>
+      <a href={url(lang, "identity") + "?version=" + version + "#availability"}>{zh ? "检查登录框域名与网站来源" : "Check the frame and parent origins"}</a>
+    </div>}
+    {embedded && <p>{embeddedRequirement[lang]}</p>}
+    <div className="config">
+      <div id="environment"><Code lang={lang} compact title={zh ? "服务端环境变量" : "Server environment"}>{`SEER_ISSUER=https://id.example.com/api/auth
 SEER_CLIENT_ID=REPLACE_WITH_CLIENT_ID
 SEER_CLIENT_SECRET=REPLACE_WITH_SECRET
-SEER_APP_URL=https://blog.example.com
+SEER_APP_URL=https://blog.example.com${embedded ? "\nSEER_FRAME_ORIGIN=https://login.example.com" : ""}
 ${python ? "SEER_SQLITE_PATH=/var/lib/example/sessions.sqlite" : "NODE_ENV=production\nDATABASE_URL=REPLACE_WITH_SITE_POSTGRES_URL"}${python && filters.identity ? "\nSITE_DB_PATH=/var/lib/example/site.sqlite" : ""}${enhanced ? `
 SEER_SERVICE_ORIGIN=https://access.id.example.com
 SEER_SERVICE_KEY=REPLACE_WITH_SERVICE_KEY
 SEER_CERT_FILE=/run/secrets/client.crt
 SEER_KEY_FILE=/run/secrets/client.key
-SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code>
-    <h4>{zh ? "2. 安装同版依赖" : "2. Install matching dependencies"}</h4>
-    <div className="options sources" role="radiogroup" aria-label={zh ? "JavaScript 安装来源" : "JavaScript source"}>
-      {packageSources.map((source) => <label key={source}>
-        <input type="radio" name="source" value={source} checked={filters.packages === source} onChange={() => change({ packages: source })}/>
-        {sources[source]}{source === defaultPackageSource && <small aria-hidden="true">{zh ? "首选" : "Preferred"}</small>}
-      </label>)}
+SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
+      <div className="callout warn"><Asset name="warning"/>{zh ? "密钥仅保存在服务端。" : "Keep secrets on the server."}</div>
+      <div className="mobile-reading"><a href="#environment">{zh ? "继续阅读" : "Keep reading"}<Asset name="right"/></a><ThemeToggle lang={lang} text/></div>
     </div>
-    {filters.packages === "release" && <p>
-      <a href={sdk + "/releases/tag/v" + version}>SDK v{version}</a>
-      {zh ? " 已发布。用同一条命令安装所需归档。使用本地文件前可先" : " is published. Install all required archives together. For local copies, first "}
-      <a href={url(lang, "releases")}>{zh ? "核对 SHA256SUMS" : "verify SHA256SUMS"}</a>{zh ? "。" : "."}
-    </p>}
-    {filters.packages === "npm" && <p>
-      {zh ? `9 个 JS 包均已在 npm 发布。下方命令将所选 SDK 包固定到 ${version}，只安装当前组合需要的依赖。` :
-        `All nine JS packages are published on npm at ${version}. This command pins only the packages needed for your stack.`}
-    </p>}
-    {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<a href={url(lang, "releases")}>{zh ? "下载或打包步骤" : "download or pack steps"}</a>{zh ? "将归档放到相邻的 ../seer-sdk/dist。下列命令在应用根目录执行。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
-    <Code lang={lang} title="JavaScript · npm" wrap>{install(pair, filters.packages, enhanced)}</Code>
-    {python ? <>
-      <p>{zh ? "在 Python 3.11+ 虚拟环境中从 " : "In a Python 3.11+ virtual environment, install the backend from "}
-        <a href={"https://pypi.org/project/seer-authority/" + version + "/"}>PyPI</a>
-        {zh ? " 安装后端。为 SQLite 预先创建私有可写目录。" : ". Create a private writable directory for SQLite."}</p>
-      <Code lang={lang} title="Python · PyPI" wrap>{pythonInstall}</Code>
-    </> : <p>{zh ? "新数据库先执行" : "Run the "}<a href={url(lang, "sdk")}>{zh ? "持久存储初始化" : "store setup"}</a>{zh ? "中的 store.setup()。先挂载认证路由，再注册解析表单的全局中间件。" : " with store.setup() before starting. Mount auth before global form parsers."}</p>}
-    <h4>{zh ? "3. 挂载后端和受保护接口" : "3. Mount the backend and protected API"}</h4>
+    <h2 id="server" className="step" data-step="03">{zh ? "启动服务端" : "Start the backend"}</h2>
+    {python ? <p>{zh ? "为 SQLite 预先创建私有可写目录。Python 示例不包含增强准入，Uvicorn 只应信任已知代理。" : "Create a private writable directory for SQLite. This example omits enhanced admission. Only trust known proxies in Uvicorn."}</p> :
+      <p>{zh ? "先按" : "Follow "}<a href={url(lang, "sdk")}>{zh ? "持久存储初始化" : "store setup"}</a>{zh ? "执行 store.setup()。先挂载认证路由，再注册全局表单中间件。" : " to run store.setup(). Mount auth before global form parsers."}</p>}
     {filters.identity && <p>{zh ? "本例假设业务库里有 site_identity(issuer, subject, active) 绑定表，前两列组成唯一键。按已有表结构调整查询，事先用可信流程绑定测试用户。" : "This example assumes a site_identity(issuer, subject, active) table in your app database, uniquely keyed by the first two columns. Adapt the query and link a test account through a trusted process first."}</p>}
     {backend(pair.back, enhanced, Boolean(filters.identity)).map(([title, source]) => <Code key={title} title={title} lang={lang}>{source}</Code>)}
     {filters.identity && <p>{zh ? "上线前按 issuer 与 subject 的组合关联本地记录。未绑定时拒绝。使用 " : "Link local records by issuer and subject and deny unmapped users. Use "}
@@ -245,42 +275,44 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code>
       <a href={url(lang, "sdk")}>{zh ? "账号关联" : "identity mapping"}</a>{zh ? '。' : '.'}</p>}
     {enhanced && <p>{zh ? "示例使用服务器端的增强准入包。将私有入口、服务密钥及三个 PEM 文件路径注入示例指定的环境变量，确保服务身份已登记。模拟撤权与网络失败，确认两者都阻止访问。参见" : "Inject the service origin, key and the three PEM file paths through the indicated server variables. Register this service identity first. Test denial on revocation and network failure. See "}
       <a href={url(lang, "reference")}>{zh ? "增强准入" : "enhanced admission"}</a>{zh ? '。' : '.'}</p>}
-    <h4>{zh ? "4. 加入登录入口" : "4. Add the sign-in control"}</h4>
+
+    {!fullstack && <Code lang={lang} title="Shell">{python ? "python -m uvicorn app:app --host 127.0.0.1 --port 4100 --no-access-log" : "node server.mjs"}</Code>}
+    {fullstack && <p>{zh ? "沿用项目的开发或生产启动命令。在 Node 服务器上运行，确保框架收到正确的对外 HTTPS 源。不能使用纯静态导出承载认证路由。" : "Use your app's normal scripts on a Node server. Ensure the framework sees the public HTTPS origin. Auth routes require a runtime server."}</p>}
+    <h2 id="button" className="step" data-step="04">{zh ? "添加登录按钮" : "Add the sign-in button"}</h2>
     {pair.front === "browser" && <p>{zh ? "在页面放置 " : "Add "}<code>{'<div id="sign-in"></div>'}</code>{zh ? "，通过打包工具加载模块。页面卸载时调用 cleanup()。" : " before loading the bundled module. Call cleanup() on unmount."}</p>}
     {pair.back === "next" && <p>{zh ? "本例使用 App Router。保留根布局 app/layout.jsx 或 app/layout.tsx，登录组件运行在客户端。" : "This example uses App Router. Keep your root app/layout.jsx or app/layout.tsx. The sign-in control is a Client Component."}</p>}
     {pair.back === "nuxt" && <p>{zh ? "如果项目有 app/app.vue，在它的模板中加入 " : "If your project has app/app.vue, include "}<code>{"<NuxtPage />"}</code>{zh ? "，让路由页面能够渲染。" : " in its template so the route can render."}</p>}
     <Code lang={lang} title={name}>{code}</Code>
-    <p>{zh ? "将组件放在 /articles 页面。启动应用后，通过 HTTPS 站点测试登录并访问 /api/me。" : "Render this on /articles. Start the site, sign in over HTTPS and request /api/me."}</p>
-    {!fullstack && <Code lang={lang} title="Shell">{python ? "python -m uvicorn app:app --host 127.0.0.1 --port 4100 --no-access-log" : "node server.mjs"}</Code>}
-    {fullstack && <p>{zh ? "沿用项目的开发或生产启动命令。在 Node 服务器上运行，确保框架收到正确的对外 HTTPS 源。不能使用纯静态导出承载认证路由。" : "Use your app's normal scripts on a Node server. Ensure the framework sees the public HTTPS origin. Auth routes require a runtime server."}</p>}
-  </>;
-}
-
-export function ComponentDemo({ lang }: { lang: Lang }) {
-  const [front, setFront] = useState<Pair["front"]>("browser");
-  const [phase, setPhase] = useState("idle");
-  const [title, code] = frontend(front, lang);
-  const zh = lang === "zh";
-  const states = {
-    idle: zh ? "登录" : "Sign in",
-    waiting: zh ? "正在等待，可取消" : "Waiting, cancel available",
-    blocked: zh ? "弹窗被阻止，改用整页登录" : "Popup blocked. Try redirect",
-    review: zh ? "等待审核 · DEMO-01" : "Pending review · DEMO-01",
-    authenticated: zh ? "River · 退出此应用" : "River · Sign out",
-  };
-  return <>
-    <div className="options">
-      {Object.entries(frontends).map(([value, label]) => <button type="button" key={value}
-        aria-pressed={front === value} onClick={() => setFront(value as Pair["front"])}>{label}</button>)}
+    <h2 id="verify" className="step" data-step="05">{zh ? "验证登录" : "Verify sign-in"}</h2>
+    <p>{zh ? "在 /articles 渲染组件，配置下方同源代理。登录后确认 /auth/session 的 status 为 authenticated，并访问 /api/me。退出后再次访问应返回 401。" :
+      "Render the component on /articles and set up the same-origin proxy below. Sign in, check for authenticated at /auth/session, then visit /api/me. Expect 401 after signing out."}</p>
+    <a href={url(lang, "reference")}>{zh ? "查看会话响应" : "See the session response"} <Asset name="right"/></a>
+    <Evidence pair={pair} lang={lang}/>
+    <div className="guide-options">
+      <h2 id="options">{zh ? "安装来源与接入选项" : "Package sources and integration options"}</h2>
+      <div className="options sources" role="radiogroup" aria-label={zh ? "JavaScript 安装来源" : "JavaScript source"}>
+        {packageSources.map((source) => <label key={source}>
+          <input type="radio" name="source" value={source} checked={filters.packages === source} onChange={() => change({ packages: source })}/>
+          {sources[source]}{source === defaultPackageSource && <small aria-hidden="true">{zh ? "首选" : "Preferred"}</small>}
+        </label>)}
+      </div>
+      {filters.packages === "release" && <p>
+        <a href={sdk + "/releases/tag/v" + version}>SDK v{version}</a>
+        {zh ? " 的归档需一起安装。使用本地文件前先" : " · Install all required archives together. For local copies, first "}
+        <a href={url(lang, "releases")}>{zh ? "核对 SHA256SUMS" : "verify SHA256SUMS"}</a>{zh ? "。" : "."}
+      </p>}
+      {filters.packages === "npm" && <p>
+        {zh ? `第 1 步的 npm 命令将所选 SDK 包固定到 ${version}，只安装当前组合需要的依赖。` :
+          `The npm command pins the SDK packages for your stack to ${version}.`}
+      </p>}
+      {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<a href={url(lang, "releases")}>{zh ? "下载或打包步骤" : "download or pack steps"}</a>{zh ? "将归档放到相邻的 ../seer-sdk/dist。在应用根目录执行第 1 步。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
+      <div className="options">
+        <label><input type="checkbox" checked={filters.identity === "existing"} onChange={(e) => change({ identity: e.target.checked ? "existing" : "" })}/>
+          {zh ? "已有用户表" : "Existing users"}</label>
+        {!python && <label><input type="checkbox" checked={filters.access === "enhanced"} onChange={(e) => change({ access: e.target.checked ? "enhanced" : "" })}/>
+          {zh ? "增强准入" : "Enhanced admission"}</label>}
+      </div>
+      <a href="#install">{zh ? "返回安装命令" : "Back to install command"} <Asset name="right"/></a>
     </div>
-    <div className="preview">
-      <label>{zh ? "状态示意 · 不发起登录" : "Preview only · no login"}
-        <select value={phase} onChange={(e) => setPhase(e.target.value)}>
-          {Object.keys(states).map((name) => <option key={name}>{name}</option>)}
-        </select>
-      </label>
-      <span role="status">{states[phase as keyof typeof states]}</span>
-    </div>
-    <Code lang={lang} title={title}>{code}</Code>
   </>;
 }

@@ -1,23 +1,34 @@
 export type Lang = "zh" | "en";
 export const languages: Lang[] = ["zh", "en"];
-export const version = "0.1.0";
+export const authorityVersion = "0.1.0";
+export const sdkVersions = ["0.2.0", "0.1.4", "0.1.0"] as const;
+export type SdkVersion = typeof sdkVersions[number];
+export const version: SdkVersion = sdkVersions[0];
 export const authority = "https://github.com/Seeridia/seer-authority-oss";
 export const sdk = "https://github.com/Seeridia/seer-sdk";
 export const prefix = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-
 export function url(lang: Lang, path = "") {
   return prefix + (lang === "en" ? "/en" : "") + "/" + (path ? path + "/" : "");
 }
 
 export const sections = [
-  { zh: "开始使用", en: "Getting started", pages: ["start", "quickstarts", "oidc"] },
-  { zh: "应用开发", en: "Development", pages: ["sdk", "components", "reference"] },
-  { zh: "部署与运维", en: "Operations", pages: ["self-host", "manage", "troubleshooting", "releases"] },
+  { zh: "开始使用", en: "Getting started", pages: ["quickstarts", "sdk"] },
+  { zh: "身份与应用", en: "Identity and apps", pages: ["identity", "access"] },
+  { zh: "开发参考", en: "Reference", pages: ["components", "reference", "oidc"] },
+  { zh: "部署与维护", en: "Operations", pages: ["self-host", "troubleshooting", "releases"] },
+  { zh: "更多指南", en: "More guides", pages: ["start", "manage"] },
 ];
+export const labels: Record<string, [string, string]> = {
+  quickstarts: ["快速开始", "Quickstart"], sdk: ["选择 SDK", "Choose an SDK"],
+  identity: ["登录与注册", "Sign-in and registration"], access: ["应用访问", "App access"],
+  components: ["登录按钮", "Sign-in components"], reference: ["会话 API", "Session API"],
+  oidc: ["OIDC 接入", "OpenID Connect"], "self-host": ["自托管", "Self-host"],
+  troubleshooting: ["排查问题", "Troubleshooting"], releases: ["更新日志", "Changelog"],
+  start: ["本地体验", "Local demo"], manage: ["管理与应用登记", "Administration"],
+};
+export const label = (lang: Lang, path: string) => labels[path][lang === "zh" ? 0 : 1];
 export const slugs = sections.flatMap((section) => section.pages);
-export type NavPage = { slug: string; title: string; description: string };
-export type SearchItem = { lang: Lang; slug: string; title: string; id: string; heading: string; body: string; query?: string };
-
+export type SearchItem = { lang: Lang; slug: string; title: string; id: string; heading: string; body: string; query?: string; version?: SdkVersion };
 export function route(slug: string[] = []) {
   const lang: Lang = slug[0] === "en" ? "en" : "zh";
   return { lang, path: slug.slice(lang === "en" ? 1 : 0).join("/") };

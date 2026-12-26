@@ -2,7 +2,7 @@
 
 [中文文档](https://authority-docs.seeridia.top/) · [SDK 源码](https://github.com/Seeridia/seer-sdk) · [版本与镜像](https://github.com/Seeridia/seer-authority-oss/releases) · [English](README.md)
 
-0.1 公开预览包含自托管身份中心、个人账户安全、独立管理控制台，以及可在其他网站内使用的同源登录组件。支持密码、通行密钥、TOTP 和 GitHub 首次无邮箱注册。网站自行判断用户能否访问业务资源。
+公开预览包含自托管身份中心、个人账户安全、独立管理控制台，以及可在其他网站内使用的同源登录组件。支持密码、通行密钥、TOTP 和 GitHub 首次无邮箱注册。网站自行判断用户能否访问业务资源。
 
 ## 本地体验
 
@@ -20,6 +20,6 @@ npm run demo:sso
 
 在 Linux AMD64 上可下载 [v0.1.0 镜像归档](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0)。先用 `SHA256SUMS` 校验，再按[离线安装步骤](https://authority-docs.seeridia.top/self-host/)载入两个应用镜像。
 
-请先阅读[自托管指南](docs/self-host.md)。管理入口和服务准入分别使用受限的 TLS 入口，首次管理员需要离线授权和多项凭据验证。没有默认管理员。新应用默认停用，按环境登记完整回调，选择最小权限并单独交付凭据。支持标准 OIDC 客户端和[官方 SDK](https://github.com/Seeridia/seer-sdk/blob/main/README.zh-CN.md)。
+请先阅读[自托管指南](docs/self-host.md)。管理入口和服务准入分别使用受限的 TLS 入口，首次管理员需要离线授权和多项凭据验证。没有默认管理员。新应用默认停用，按环境登记完整回调、绑定访问策略并单独交付凭据。新账户自动适用每个应用的默认访问设置。同页登录需要从当前主分支构建身份中心，配合 SDK 0.2.0 使用。v0.1.0 镜像不支持同页登录。详见[自托管指南](docs/self-host.md)。支持标准 OIDC 客户端和[官方 SDK](https://github.com/Seeridia/seer-sdk/blob/main/README.zh-CN.md)。
 
 公开版本面向新实例。已有部署应先使用脱敏环境演练迁移，明确检查所有权限和撤销路径。文档入口位于 [apps/docs](apps/docs)，发布使用 GitHub Actions。请通过[私密安全入口](SECURITY.md)报告漏洞。

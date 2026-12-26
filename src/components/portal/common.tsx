@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronRight, Info, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,23 +16,15 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({
-  title,
-  description,
-  action,
-}: {
-  title: string;
-  description: string;
-  action?: ReactNode;
-}) {
+export function Icon({ name }: { name: string }) {
+  return <span aria-hidden="true" className={`ac-icon ac-icon-${name}`} />;
+}
+export function More({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <header className="ac-page-heading ac-desktop">
-      <div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action}
-    </header>
+    <a href={href} className="ac-link">
+      {children}
+      <Icon name="arrow" />
+    </a>
   );
 }
 
@@ -61,16 +52,17 @@ export function Panel({
   );
 }
 
-export function Initial({ name }: { name: string }) {
+export function Initial({ name, avatar }: { name: string; avatar?: string | null }) {
   return (
     <Avatar className="ac-initial" aria-hidden="true">
+      {avatar && <AvatarImage alt="" src={avatar} />}
       <AvatarFallback>{Array.from(name)[0]?.toUpperCase()}</AvatarFallback>
     </Avatar>
   );
 }
 
 export function GithubMark() {
-  return <span className="github-mark" aria-hidden="true" />;
+  return <Icon name="github" />;
 }
 
 export type Tone = "info" | "neutral" | "success" | "warning" | "danger";
@@ -123,7 +115,7 @@ export function Row({
       <Tile tone={tone}>{icon}</Tile>
       <Detail title={title} detail={detail} />
       {trailing}
-      {(href || onClick) && <ChevronRight className="ac-chevron" aria-hidden="true" />}
+      {(href || onClick) && <Icon name="next" />}
     </>
   );
   if (href)
@@ -141,30 +133,15 @@ export function Row({
   return <div className="ac-row">{body}</div>;
 }
 
-export function Note({
-  children,
-  icon: Icon = Info,
-  className,
-}: {
-  children: ReactNode;
-  icon?: LucideIcon;
-  className?: string;
-}) {
-  return (
-    <p className={cn("ac-note", className)}>
-      <Icon aria-hidden="true" />
-      {children}
-    </p>
-  );
-}
-
 export function Task({
+  icon,
   title,
   description,
   children,
   close,
   busy = false,
 }: {
+  icon?: string;
   title: ReactNode;
   description?: ReactNode;
   children: ReactNode;
@@ -179,6 +156,11 @@ export function Task({
       }}
     >
       <DialogContent className="ac-task" showCloseButton={!!close && !busy}>
+        {icon && (
+          <Tile tone={icon === "success-dialog" ? "success" : "info"}>
+            <Icon name={icon} />
+          </Tile>
+        )}
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

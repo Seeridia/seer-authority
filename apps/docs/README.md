@@ -11,7 +11,7 @@ npm ci --ignore-scripts --workspaces=false
 npm run dev
 ```
 
-Open `http://127.0.0.1:3000/`. Use `npm run typecheck` to check the route and component types.
+Open `http://127.0.0.1:3000/`. Leave `NEXT_PUBLIC_CONSOLE_URL` unset by default so the Console link opens the administration guide. Any value set at build time is included in the static export and visible to every reader. Only use a URL intended for public disclosure. Never include private admin addresses or credentials. Use `npm run typecheck` to check the route and component types.
 
 ## Static hosting
 
@@ -50,9 +50,33 @@ npm test
 - To switch the JavaScript install default, change only `defaultPackageSource` in `lib/examples.ts` to `"npm"`, `"release"` or `"local"` and rebuild. This controls initial selection, reset and unknown source values in both languages. Shared guides keep an explicit `packages=` value. FastAPI uses the pinned PyPI package independently.
 - `app/search.json/route.ts` builds a local, bilingual index from the public documents and selected code identifiers. Use synthetic data only. Shared route links are built from enumerated choices.
 
+## SDK reference and versions
+
+The sidebar and mobile directory select SDK **0.2.0** by default. Use `?version=0.1.4` or `?version=0.1.0` for earlier releases. Shared guides include the SDK version, package source and optional `mode=embedded`. The Authority release, signed-off Blog demo and matrix test records retain their own 0.1.0 pins.
+
+| SDK | Sign-in | Brand exports | CLI |
+| --- | --- | --- | --- |
+| 0.2.0 | Redirect, popup and embedded | Button kit and eight pairs of SVGs | Backend and frontend examples, embedded diagnostics |
+| 0.1.4 | Redirect and popup | Button kit | Backend examples |
+| 0.1.0 | Redirect and popup | None | Backend examples |
+
+Quickstarts use popup until you opt into embedded sign-in. Embedded sign-in requires SDK 0.2.0 and an issuer built from the current Authority `main` source with a registered parent origin and matching backend configuration. The prebuilt Authority v0.1.0 images lack the frame endpoint. Button, session and policy previews are local illustrations. They make no authentication calls.
+
+The static build reads `lib/sdk-contract.json`. The reference check reads only Git tags from a trusted SDK checkout at `../../../seer-sdk` or `SEER_SDK_DIR`. When adding a version, update `sdkVersions` in `lib/navigation.ts`, review the tagged types, package exports, HTTP contract and CLI flags, then regenerate and inspect the per-version snapshot.
+
+```sh
+node scripts/sdk-reference.mjs --write
+node scripts/sdk-reference.mjs
+npm run typecheck
+npm run build
+npm test
+```
+
+The Pages workflow runs the check without `--write`. A matching snapshot verifies the tagged interfaces only. Check release assets and registry availability separately.
+
 ## Updating the interoperability matrix
 
-“All listed pairs” includes the explicit matrix rows. “Preview guides” excludes protocol-only rows. A preview describes distribution maturity. Each row records the evidence for that particular example.
+“All listed pairs” includes the explicit matrix rows. “Integration guides” excludes protocol-only rows. Each row records the evidence for that particular example.
 
 | Status | Scope |
 | --- | --- |
@@ -65,3 +89,7 @@ npm test
 Spring Security has its own native OIDC page. It uses the Authority repository’s `test:standard` suite independently of the SDK matrix.
 
 The site tests check static licenses, guide links, release facts, install commands and the interface at desktop and narrow widths. They do not run an identity provider, connect to a database or fetch SDK releases. Recheck archives and example behavior separately when updating versions.
+
+## Updating artwork
+
+Both local development and static builds copy the eight pairs of SVGs from `../../public/visuals`. Update the original files there. The generated files under `apps/docs/public/visuals` are ignored.

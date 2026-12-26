@@ -14,8 +14,13 @@ export async function AuthorizationPage({
   searchParams: Query;
 }) {
   const params = await searchParams;
-  const { flow } = params;
-  const direct = stage === "login" && Object.keys(params).length === 0;
+  const { flow, mode, ...rest } = params;
+  if (
+    Object.keys(rest).length ||
+    (mode !== undefined && (stage !== "login" || (mode !== "email" && mode !== "password")))
+  )
+    return <Expired />;
+  const direct = stage === "login" && flow === undefined;
   let mail = false;
   let github = false;
   const request = await headers();
@@ -25,12 +30,12 @@ export async function AuthorizationPage({
     if (request.get("host") !== new URL(settings.origin).host) return <Expired />;
     mail = !!settings.mailer;
     github = !!settings.github;
-    if (direct) return <AuthForm github={github} mail={mail} />;
-    if (typeof flow !== "string" || Object.keys(params).length !== 1) return <Expired />;
+    if (direct) return <AuthForm github={github} mail={mail} mode={mode} />;
+    if (typeof flow !== "string") return <Expired />;
     step = await describeStep(server, settings.secret, request, flow);
   } catch {
     return <Unavailable />;
   }
   if (!step || step.stage !== stage) return <Expired />;
-  return <AuthForm github={github} mail={mail} step={step} />;
+  return <AuthForm key={step.id} github={github} mail={mail} step={step} mode={mode} />;
 }

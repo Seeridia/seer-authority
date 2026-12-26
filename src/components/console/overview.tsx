@@ -16,8 +16,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Loading, Nothing, useResource } from "@/components/workspace";
 import { EventTable } from "./audit";
-import { AuditLink, Heading, Status, Task, Tile } from "./common";
-import { clock, day, type Metrics, short } from "./model";
+import { Chart } from "./blocks";
+import { Heading, Status, Task, Tile } from "./common";
+import { clock, type Metrics, short } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
 
@@ -115,12 +116,25 @@ function Tasks({ data }: { data: Metrics }) {
       </div>
       <section className="adm-card adm-attention">
         <div className="adm-wide adm-row">
-          <h2>待处理</h2>
+          <h2>需要处理</h2>
           <a href="/admin/deliveries">
             <Status>查看全部</Status>
           </a>
         </div>
         <div className="adm-rows">
+          {data.failures > 0 && (
+            <a
+              className="adm-row"
+              href={`/admin/audit?action=login&decision=denied&since=${encodeURIComponent(data.since)}`}
+            >
+              <Tile icon={ShieldAlert} tone="warning" />
+              <div className="adm-label">
+                <strong>登录失败</strong>
+                <small>过去 24 小时内有 {data.failures} 次失败</small>
+              </div>
+              <ChevronRight />
+            </a>
+          )}
           {data.missingMfa > 0 && (
             <a href="/admin/users?role=authority_admin&mfa=disabled" className="adm-row">
               <Tile icon={ShieldAlert} tone="warning" />
@@ -154,7 +168,7 @@ function Tasks({ data }: { data: Metrics }) {
               <ChevronRight />
             </a>
           )}
-          {!data.unknown && !data.failed && !data.missingMfa && (
+          {!data.unknown && !data.failed && !data.failures && !data.missingMfa && (
             <Nothing title="暂无待处理事项" hint="没有待核实操作、失败通知或验证器提醒。" />
           )}
         </div>
@@ -174,25 +188,35 @@ export function Overview() {
       </Screen>
     );
   const cards = [
-    { label: "用户总数", count: data.users, icon: UsersRound, href: "/admin/users" },
-    {
-      label: "活跃会话",
-      count: data.active,
-      icon: MonitorSmartphone,
-      href: "/admin/users?sessions=active",
-    },
     {
       label: "已启用应用",
       count: data.enabled,
+      detail: data.inactive + " 个未启用",
       icon: LayoutGrid,
       href: "/admin/clients?status=enabled",
     },
     {
-      label: "24 小时登录失败",
-      mobile: "登录失败 · 24h",
-      count: data.failures,
+      label: "活跃用户",
+      count: data.activeUsers,
+      detail: data.active + " 个活跃会话",
+      icon: UsersRound,
+      href: "/admin/users?sessions=active",
+    },
+    {
+      label: "拒绝访问",
+      count: data.denials,
+      detail: "涉及 " + data.deniedApps + " 个应用",
       icon: ShieldAlert,
-      href: `/admin/audit?action=login&decision=denied&since=${encodeURIComponent(data.since)}`,
+      href:
+        "/admin/audit?action=app.access&decision=denied&since=" +
+        encodeURIComponent(data.weekStart),
+    },
+    {
+      label: "待确认退出",
+      count: data.unconfirmed,
+      detail: data.failed + " 条通知发送失败",
+      icon: MonitorSmartphone,
+      href: "/admin/deliveries",
     },
   ];
   return (
@@ -201,47 +225,48 @@ export function Overview() {
         title="概览"
         description={
           <>
-            {day(data.updatedAt, true)}　·　
+            最近 7 天　·　
             <button type="button" onClick={refresh} aria-label="刷新数据">
               数据更新于 {clock(data.updatedAt)}
             </button>
           </>
         }
       >
-        <AuditLink />
+        <a className="sa-primary" href="/admin/setup">
+          添加应用
+        </a>
       </Heading>
       <div className="adm-metrics">
-        {cards.map(({ label, mobile, icon: Icon, count, href }) => (
+        {cards.map(({ label, detail, icon: Icon, count, href }) => (
           <a key={label} href={href} className="adm-card">
             <div className="adm-between">
-              {mobile ? (
-                <>
-                  <span className="adm-wide">{label}</span>
-                  <span className="adm-narrow">{mobile}</span>
-                </>
-              ) : (
-                <span>{label}</span>
-              )}
+              <span>{label}</span>
               <Icon />
             </div>
             <strong>{count.toLocaleString("zh-CN")}</strong>
+            <small>{detail}</small>
           </a>
         ))}
       </div>
       <div className="adm-split adm-overview">
         <section className="adm-card adm-wide">
-          <Trends daily={data.daily} />
+          <h2>每日登录次数</h2>
+          <Chart values={data.daily.map((v) => ({ day: v.day, count: v.allowed }))} />
         </section>
         <Tasks data={data} />
       </div>
       <section className="adm-card adm-wide adm-recent-card">
         <div className="adm-between">
-          <h2>最近事件</h2>
-          <a className="adm-link" href="/admin/audit">
-            全部事件
+          <h2>最近访问</h2>
+          <a className="adm-link" href="/admin/audit?action=app.access">
+            全部记录
           </a>
         </div>
-        <EventTable items={data.recent.slice(0, 3)} recent />
+        {data.latest.length ? (
+          <EventTable items={data.latest} recent />
+        ) : (
+          <Nothing title="还没有应用访问记录" />
+        )}
       </section>
       <div className="adm-narrow adm-pair">
         <Button variant="outline" onClick={() => show(true)}>

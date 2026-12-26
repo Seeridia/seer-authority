@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { privateRequired } from "../access/rules";
 import { type Catalog, callback, registeredPolicy } from "../admin/catalog";
 import { clientFields, protocolFields, validProtocol } from "../admin/client-record";
 import type { Database } from "../db";
@@ -76,5 +77,6 @@ export async function validateRequest(
     !scopes.every((s) => app.scopes?.includes(s))
   )
     return;
+  if (!privateNetwork && (await privateRequired(db, query.client_id))) return;
   return { query, name: app.name, purpose: app.purpose, host: redirect.host };
 }

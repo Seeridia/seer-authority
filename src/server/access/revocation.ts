@@ -1,10 +1,19 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { membershipReview } from "../../lib/membership";
 import type { Database } from "../db";
 import { oauthAccessToken, oauthClient, oauthConsent, session, user } from "../db/auth-schema";
-import { clientPolicy, grantVersion, membership, pending, principal } from "../db/schema";
+import {
+  accessTests,
+  clientPolicy,
+  grantVersion,
+  membership,
+  pending,
+  principal,
+} from "../db/schema";
 import { expireAccountProofs } from "../identity/proof-state";
-import type { Tx } from "./eligibility";
+import { readyFactor, type Tx } from "./eligibility";
+import { application, groupsOf, membershipAllows, published } from "./rules";
 
 // Shared by protocol checks, the administrator API and isolated verification.
 export async function lockOwner(tx: Tx, userId: string) {
@@ -50,7 +59,7 @@ export async function retire(tx: Tx, scope: Scope) {
     );
 }
 
-async function invalidate(tx: Tx, userId: string, clientId: string) {
+export async function invalidate(tx: Tx, userId: string, clientId: string) {
   await tx
     .insert(grantVersion)
     .values({ userId, clientId, version: 2 })
@@ -75,27 +84,84 @@ export function setMembership(
   present: boolean,
   assignedBy?: string,
 ) {
+  return updateMemberships(db, userId, [{ group, present }], assignedBy);
+}
+type MembershipChange = { group: string; present: boolean };
+
+export function updateMemberships(
+  db: Database,
+  userId: string,
+  changes: MembershipChange[],
+  assignedBy?: string,
+) {
   return db.transaction(async (tx) => {
-    await lockOwner(tx, userId);
-    const affected = present
-      ? await tx
-          .insert(membership)
-          .values({ userId, group, assignedBy })
-          .onConflictDoNothing()
-          .returning()
-      : await tx
-          .delete(membership)
-          .where(and(eq(membership.userId, userId), eq(membership.group, group)))
-          .returning();
-    if (!affected.length) return;
-    const apps = await tx
-      .select({ id: clientPolicy.clientId })
-      .from(clientPolicy)
-      .where(eq(clientPolicy.requiredGroup, group))
-      .orderBy(clientPolicy.clientId)
-      .for("share");
-    for (const app of apps) await invalidate(tx, userId, app.id);
+    const owner = await lockOwner(tx, userId);
+    const apply = await prepareMemberships(tx, owner, changes, assignedBy);
+    if (typeof apply === "string") throw new Error(apply);
+    await apply?.();
   });
+}
+
+// The caller holds the principal lock through approval and execution. Admin
+// commands prepare again on every request, including after a step-up challenge.
+export async function prepareMemberships(
+  tx: Tx,
+  owner: typeof principal.$inferSelect,
+  changes: MembershipChange[],
+  assignedBy?: string,
+) {
+  const { userId, disabled } = owner;
+  const before = await groupsOf(tx, userId);
+  const desired = new Set(before);
+  for (const { group, present } of changes) {
+    if (present) desired.add(group);
+    else desired.delete(group);
+  }
+  const after = [...desired];
+  const added = after.filter((group) => !before.includes(group));
+  const removed = before.filter((group) => !desired.has(group));
+  if (!added.length && !removed.length) return;
+
+  const [member] = await tx
+    .select({
+      id: user.id,
+      name: user.name,
+      emailVerified: user.emailVerified,
+      enabled: user.twoFactorEnabled,
+    })
+    .from(user)
+    .where(eq(user.id, userId))
+    .for("share");
+  if (!member) throw new Error("Missing account");
+  const person = {
+    ...member,
+    disabled,
+    groups: before,
+    mfa: !!member.enabled && (await readyFactor(tx, userId)),
+  };
+  const rows = await tx.select().from(clientPolicy).orderBy(clientPolicy.clientId).for("share");
+  const apps = rows.map((row) => application(row));
+  const { book } = await published(tx);
+  const [suite] = await tx.select().from(accessTests).where(eq(accessTests.key, "suite"));
+  const { conflict } = membershipReview(book, apps, person, after, suite?.cases ?? []);
+  if (conflict) return conflict;
+
+  return async () => {
+    for (const group of removed) {
+      await tx
+        .delete(membership)
+        .where(and(eq(membership.userId, userId), eq(membership.group, group)));
+    }
+    if (added.length)
+      await tx.insert(membership).values(added.map((group) => ({ userId, group, assignedBy })));
+    for (const app of apps) {
+      if (
+        membershipAllows(book, app, userId, before) &&
+        !membershipAllows(book, app, userId, after)
+      )
+        await invalidate(tx, userId, app.id);
+    }
+  };
 }
 
 export function enableClient(db: Database, clientId: string, enabled: boolean) {

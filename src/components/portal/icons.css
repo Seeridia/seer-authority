@@ -1,0 +1,153 @@
+.ac-icon {
+  display: inline-block;
+  width: var(--icon-size, 18.72px);
+  height: var(--icon-size, 18.72px);
+  background: currentColor;
+  mask: var(--icon) center no-repeat;
+  flex: none;
+}
+.ac-icon-arrow {
+  --icon: url("./art/arrow.svg");
+  --icon-size: 15px;
+}
+.ac-icon-bell {
+  --icon: url("./art/bell.svg");
+}
+.ac-icon-book-dialog {
+  --icon: url("./art/book-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-book-row {
+  --icon: url("./art/book-row.svg");
+}
+.ac-icon-book {
+  --icon: url("./art/book.svg");
+  --icon-size: 21.84px;
+}
+.ac-icon-chart-restricted {
+  --icon: url("./art/chart-restricted.svg");
+}
+.ac-icon-chart-row {
+  --icon: url("./art/chart-row.svg");
+}
+.ac-icon-chart {
+  --icon: url("./art/chart.svg");
+  --icon-size: 21.84px;
+}
+.ac-icon-chevron {
+  --icon: url("./art/chevron.svg");
+  --icon-size: 17px;
+}
+.ac-icon-copy-key {
+  --icon: url("./art/copy-key.svg");
+  --icon-size: 18px;
+}
+.ac-icon-copy {
+  --icon: url("./art/copy.svg");
+  --icon-size: 16px;
+}
+.ac-icon-devices-dialog {
+  --icon: url("./art/devices-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-exit-dialog {
+  --icon: url("./art/exit-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-exit {
+  --icon: url("./art/exit.svg");
+  --icon-size: 15px;
+}
+.ac-icon-fingerprint-dialog {
+  --icon: url("./art/fingerprint-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-fingerprint {
+  --icon: url("./art/fingerprint.svg");
+}
+.ac-icon-github-dialog {
+  --icon: url("./art/github-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-github {
+  --icon: url("./art/github.svg");
+}
+.ac-icon-go {
+  --icon: url("./art/go.svg");
+  --icon-size: 17px;
+}
+.ac-icon-grid-row {
+  --icon: url("./art/grid-row.svg");
+}
+.ac-icon-grid {
+  --icon: url("./art/grid.svg");
+  --icon-size: 21.84px;
+}
+.ac-icon-key {
+  --icon: url("./art/key.svg");
+}
+.ac-icon-laptop {
+  --icon: url("./art/laptop.svg");
+}
+.ac-icon-link {
+  --icon: url("./art/link.svg");
+}
+.ac-icon-mail-action {
+  --icon: url("./art/mail-action.svg");
+  --icon-size: 18px;
+}
+.ac-icon-mail {
+  --icon: url("./art/mail.svg");
+}
+.ac-icon-menu {
+  --icon: url("./art/menu.svg");
+  --icon-size: 18px;
+}
+.ac-icon-monitor-choice {
+  --icon: url("./art/monitor-choice.svg");
+  --icon-size: 20px;
+}
+.ac-icon-monitor {
+  --icon: url("./art/monitor.svg");
+}
+.ac-icon-moon-choice {
+  --icon: url("./art/moon-choice.svg");
+  --icon-size: 20px;
+}
+.ac-icon-moon {
+  --icon: url("./art/moon.svg");
+}
+.ac-icon-next {
+  --icon: url("./art/next.svg");
+  --icon-size: 16px;
+}
+.ac-icon-phone {
+  --icon: url("./art/phone.svg");
+}
+.ac-icon-search {
+  --icon: url("./art/search.svg");
+  --icon-size: 18px;
+}
+.ac-icon-selected {
+  --icon: url("./art/selected.svg");
+  --icon-size: 17px;
+}
+.ac-icon-shield-dialog {
+  --icon: url("./art/shield-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-shield {
+  --icon: url("./art/shield.svg");
+}
+.ac-icon-success-dialog {
+  --icon: url("./art/success-dialog.svg");
+  --icon-size: 23.92px;
+}
+.ac-icon-sun {
+  --icon: url("./art/sun.svg");
+  --icon-size: 20px;
+}
+.ac-icon-unlink-dialog {
+  --icon: url("./art/unlink-dialog.svg");
+  --icon-size: 23.92px;
+}

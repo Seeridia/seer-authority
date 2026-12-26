@@ -1,0 +1,354 @@
+import { randomBytes } from "node:crypto";
+
+function esc(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+import { styles } from "./frame-styles";
+import type { DisplayStep } from "./presentation";
+
+export type FrameApp = {
+  callback: string;
+  name: string;
+  managed: boolean;
+  privateNetwork: boolean;
+  mail: boolean;
+};
+export type FrameView = {
+  step?: DisplayStep;
+  panel?:
+    | "email"
+    | "signup"
+    | "sent"
+    | "password"
+    | "factor"
+    | "denied"
+    | "expired"
+    | "network"
+    | "unavailable"
+    | "blocked";
+  ticket?: string;
+  address?: string;
+  error?: string;
+  retry?: boolean;
+  recheck?: string;
+};
+
+const icon = (name: string) => `<img alt="" src="/api/v1/frame/assets/${name}">`;
+const link = (to: string, label: string, style = "link") =>
+  `<button type="button" data-show="${to}" class="${style}">${label}</button>`;
+const hidden = (name: string, value: string) =>
+  `<input type="hidden" name="${name}" value="${esc(value)}">`;
+const submit = (label: string, style = "") =>
+  `<button class="${style}" type="submit">${label}</button>`;
+const cancel = (label = "取消") =>
+  `<button class="link center" type="submit" form="cancel">${label}</button>`;
+const lead = (title: string, text = "") =>
+  `<div class="lead"><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>`;
+const mail = (label = "邮箱") =>
+  `<label class="email">${label}${icon("mail")}<input type="email" name="email" maxlength="254" placeholder="输入邮箱地址" autocomplete="email" required></label>`;
+const code = (label: string) =>
+  `<div class="otp">${'<span aria-hidden="true"></span>'.repeat(6)}<input name="code" aria-label="${label}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>`;
+const grants = new Map<string, [string, string, string]>([
+  ["openid", ["key", "账户标识", "用于识别你的账户。"]],
+  ["profile", ["user", "显示名称和用户名", "用于显示你的公开署名。"]],
+  ["email", ["mail", "邮箱和验证状态", "用于确认你的联系邮箱。"]],
+  ["groups", ["key", "应用管理组成员身份", "用于确认此应用的访问权限。"]],
+]);
+
+function permissions(scopes: string[]) {
+  return scopes
+    .map((scope) => {
+      const grant = grants.get(scope);
+      if (!grant) throw new TypeError("Unknown scope");
+      const [image, title, note] = grant;
+      return `<div class="permission"><span class="tile">${icon(image)}</span><div class="stack"><strong>${title}</strong><small>${note}</small></div>${scope === "openid" ? '<span class="tag">必需</span>' : ""}</div>`;
+    })
+    .join("");
+}
+
+function help(app: FrameApp, blocked = false) {
+  return `${lead("暂时不能在这里使用 GitHub", "这个页面无法读取你的 GitHub 登录状态。")}
+  <div class="step"><code>01</code><div class="lead"><strong>在这个浏览器中登录 SEER</strong><p>自行打开 SEER 账户中心，用 GitHub 登录。</p></div></div>
+  <div class="step"><code>02</code><div class="lead"><strong>添加其他登录方式</strong><p>在「登录与安全」中验证邮箱，再回到这里登录。</p></div></div>
+  <div class="note">${icon("info")}请先绑定原账户，避免重复注册。</div>
+  ${blocked ? link("blocked", "返回", "outline") : app.mail ? link("bound", "已绑定，使用邮箱", "") : link("password", "使用已设置的密码", "outline")}
+  ${blocked ? "" : cancel("保留草稿并关闭")}`;
+}
+
+function panels(app: FrameApp, view: FrameView) {
+  const { step, panel, ticket, address } = view;
+  const name = esc(app.name);
+  const screens = new Map<string, string>();
+  const add = (id: string, body: string) => screens.set(id, body);
+  const reload = (label: string) =>
+    `<button type="button" data-reload="${esc(view.recheck ?? "")}">${label}</button>`;
+  if (!step) {
+    if (panel === "network")
+      add(
+        "network",
+        lead("请先连接私网", "连接 EasyTier 后，在此重新检查。") + reload("重新检查网络"),
+      );
+    else if (panel === "blocked") {
+      add(
+        "blocked",
+        lead("此浏览器暂时无法在这里登录", "请允许此页使用隔离的登录存储，或查看登录帮助。") +
+          link("help", "查看登录帮助", "outline"),
+      );
+      add("help", help(app, true));
+    } else if (panel === "unavailable")
+      add(
+        "unavailable",
+        lead("暂时无法检查权限", "请稍后重试，或关闭后重新发起登录。") +
+          (view.retry ? reload("重试") : ""),
+      );
+    else add("expired", lead("请重新登录", "原会话已结束。请关闭此页并重新登录。"));
+  } else {
+    const form = (action: string, body: string, id = "") =>
+      `<form ${id ? `id="${id}"` : ""} method="post" action="/api/v1/frame" autocapitalize="none" spellcheck="false">${hidden("flow", step.id)}${hidden("action", action)}${body}</form>`;
+    const { identity } = step;
+    const person =
+      identity &&
+      `<span class="avatar">${esc(Array.from(identity.name)[0] ?? "")}</span>
+      <span class="stack"><strong><bdi>${esc(identity.name)}</bdi></strong><small><bdi>${esc(identity.username ? `@${identity.username}` : (identity.email ?? "SEER 账户"))}</bdi></small></span>${icon("next")}`;
+    const primary = step.stage === "login";
+    const challenge = step.stage === "totp" || panel === "factor";
+    const choose = !!person && step.choose;
+    const inside = challenge ? "factor" : primary ? "login" : "consent";
+    const entry = choose ? "choose" : inside;
+    if (panel === "denied")
+      add(
+        "denied",
+        lead("当前账户无法访问此应用", "请切换账户，或联系应用管理员。") +
+          link("login", "切换账户", "") +
+          cancel(),
+      );
+    if (app.privateNetwork && (primary || choose) && !panel) {
+      add(
+        "private",
+        lead(`登录${name}`, app.managed ? "本次登录需要双重验证。" : "") +
+          '<span class="tag ok">已连接私网</span>' +
+          link(entry, "使用 SEER 登录", "") +
+          reload("检查网络"),
+      );
+    }
+    if (person && choose) {
+      add(
+        "choose",
+        lead(
+          app.managed ? "选择账户" : `继续登录 ${name}`,
+          app.managed ? "仅切换这次登录使用的账户。" : "",
+        ) +
+          link(inside, person, "person") +
+          link("switch", `${icon("plus")}使用其他账户`, "outline") +
+          cancel(),
+      );
+    }
+    if (challenge) {
+      const label = identity ? `<span class="tag"><bdi>${esc(identity.name)}</bdi></span>` : "";
+      add(
+        "factor",
+        label +
+          lead("双重验证", "输入验证器中的 6 位动态码。") +
+          form(
+            ticket ? "complete" : "totp",
+            (ticket ? hidden("ticket", ticket) : "") + code("6 位动态码") + submit("验证"),
+          ) +
+          link("switch", "切换账户", "link center"),
+      );
+    } else if (primary) {
+      if (panel === "email" && ticket && address) {
+        const [local, domain] = address.split("@");
+        add(
+          "email",
+          lead(
+            "查看邮箱",
+            `输入发到 <bdi>${esc(local?.[0] ?? "")}•••@${esc(domain ?? "")}</bdi> 的验证码。`,
+          ) +
+            form(
+              "verify",
+              hidden("ticket", ticket) +
+                code("邮箱验证码") +
+                `<div class="row"><button type="submit" class="outline" form="back">返回</button>${submit("继续")}</div>`,
+            ) +
+            form("resend", hidden("ticket", ticket) + submit("重新发送", "link")) +
+            form("back", hidden("ticket", ticket), "back"),
+        );
+      }
+      if (panel === "signup" && ticket)
+        add(
+          "signup",
+          lead("设置用户名", "以后可以使用刚才的邮箱登录。") +
+            form(
+              "create",
+              hidden("ticket", ticket) +
+                '<label>用户名<input name="username" autocomplete="username" minlength="3" maxlength="30" pattern="[a-zA-Z0-9._]{3,30}" required></label><p>创建账户即表示你同意使用条款并已阅读隐私说明。</p><div class="row">' +
+                '<button class="outline" type="submit" form="cancel">取消</button>' +
+                submit("创建账户") +
+                "</div>",
+            ),
+        );
+      if (panel === "sent")
+        add(
+          "sent",
+          lead("查看邮箱", "如果这个邮箱已绑定账户，你会收到重设密码的邮件。") +
+            link("password", "回到登录", "outline"),
+        );
+      add(
+        "login",
+        lead(app.managed || !app.mail ? "登录" : "登录或注册") +
+          (app.mail
+            ? form("email", mail(app.managed ? "已绑定的邮箱" : "邮箱") + submit("使用邮箱继续"))
+            : "") +
+          link("password", "使用密码", app.mail ? "link" : "") +
+          link("help", `我只用过 GitHub${icon("help")}`),
+      );
+      add(
+        "password",
+        form(
+          "login",
+          `<label>邮箱或用户名<input name="email" type="text" maxlength="254" autocomplete="username" required></label>
+        <label>密码<input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>${submit("登录")}`,
+        ) +
+          (app.mail ? link("forgot", "忘记密码？") : "") +
+          link("login", "其他方式"),
+      );
+      add("help", help(app));
+      if (app.mail) {
+        add(
+          "bound",
+          lead("使用绑定的邮箱", "请输入刚在 SEER 账户中心验证的邮箱。") +
+            form("bound", mail() + submit("发送验证码")) +
+            link("help", "返回登录帮助"),
+        );
+        add(
+          "forgot",
+          lead("重设密码", "输入已绑定的邮箱。") +
+            form(
+              "forgot",
+              mail() +
+                `<div class="row">${link("password", "返回", "outline")}${submit("发送邮件")}</div>`,
+            ),
+        );
+      }
+    } else if (person) {
+      add(
+        "consent",
+        lead(
+          `使用 SEER 登录 ${name}`,
+          step.scopes.length ? `${name} 将读取以下账户资料。` : "你已同意共享本次登录所需的资料。",
+        ) +
+          link("switch", person, "person") +
+          permissions(step.scopes) +
+          form(
+            "consent",
+            hidden("accept", "true") +
+              `<div class="row"><button type="submit" form="cancel" class="outline">取消</button>${submit(step.scopes.length ? "允许并继续" : "继续登录")}</div>`,
+          ),
+      );
+    }
+    if (challenge || person)
+      add(
+        "switch",
+        lead(
+          "切换账户？",
+          `切换后不会显示${identity ? esc(identity.name) : "当前账户"}的个人资料和私人草稿。其他站点保持登录。`,
+        ) +
+          form(
+            "switch",
+            `<div class="row">${link(entry, "取消", "outline")}${submit("继续切换")}</div>`,
+          ),
+      );
+  }
+  const initial = panel && screens.has(panel) ? panel : screens.keys().next().value;
+  return [...screens]
+    .map(
+      ([id, content]) =>
+        `<section id="${id}" tabindex="-1"${id === initial ? "" : " hidden"}>${view.error && initial === id ? `<p role="alert">${esc(view.error)}</p>` : ""}${content}</section>`,
+    )
+    .join("");
+}
+
+const script = `
+  for (const btn of document.querySelectorAll('[data-show]')) {
+    btn.addEventListener('click', () => {
+      const next = document.getElementById(btn.dataset.show);
+      if (!next) return;
+      for (const screen of document.querySelectorAll('section')) screen.hidden = screen !== next;
+      for (const input of document.querySelectorAll('input[type=password],.otp input')) {
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+      }
+      next.focus({preventScroll:true});
+      window.scrollTo(0,0);
+    });
+  }
+  for (const field of document.querySelectorAll('.otp input')) {
+    field.addEventListener('input', () => {
+      field.value = field.value.replace(/[^0-9]/g,'').slice(0,6);
+      field.parentNode.querySelectorAll('span').forEach((cell,i) => cell.textContent = field.value[i] || '');
+    });
+  }
+  for (const btn of document.querySelectorAll('[data-reload]')) {
+    btn.addEventListener('click', () => {
+      // After a disconnected POST, re-open the original GET instead of
+      // asking the browser to resubmit the password or verification code.
+      if (btn.dataset.reload) location.replace('/api/v1/frame?' + btn.dataset.reload);
+      else location.reload();
+    });
+  }
+  document.addEventListener('submit', event => {
+    if (document.body.hasAttribute('aria-busy')) event.preventDefault();
+    else document.body.setAttribute('aria-busy','true');
+  });
+  window.addEventListener('pageshow',event => {
+    document.body.removeAttribute('aria-busy');
+    if (event.persisted) document.querySelector('article').textContent='请关闭并重新登录。';
+  });
+`;
+
+export function embeddedPage(app: FrameApp, view: FrameView, status = 200) {
+  const url = new URL(app.callback);
+  if (
+    url.protocol !== "https:" ||
+    url.origin + url.pathname !== app.callback ||
+    /[*;,\s]/.test(app.callback)
+  )
+    throw new TypeError("Invalid callback");
+  const nonce = randomBytes(18).toString("base64");
+  const { step } = view;
+  return new Response(
+    `<!doctype html><html lang="zh-CN"><head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>SEER Authority · 登录</title><style nonce="${nonce}">${styles}</style></head><body><main>
+    ${step ? `<form id="cancel" method="post" action="/api/v1/frame" hidden>${hidden("flow", step.id)}${hidden("action", "cancel")}</form>` : ""}
+    <header>${icon(app.managed ? "flask" : "book")}<bdi>${esc(app.name)}</bdi>
+    ${step ? `<button form="cancel" type="submit" aria-label="关闭" class="close">${icon("close")}</button>` : ""}</header>
+    <article><div class="brand">${icon("flower")}SEER Authority</div>${panels(app, view)}</article>
+    <footer>${icon("lock")}身份由 SEER Authority 验证</footer>
+    </main><script nonce="${nonce}">${script}</script></body></html>`,
+    {
+      status,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "private, no-store",
+        "referrer-policy": "strict-origin",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": [
+          "default-src 'none'",
+          "base-uri 'none'",
+          "img-src 'self'",
+          step ? `form-action 'self' ${app.callback}` : "form-action 'none'",
+          `frame-ancestors ${url.origin}`,
+          `style-src 'nonce-${nonce}'`,
+          `script-src 'nonce-${nonce}'`,
+        ].join("; "),
+      },
+    },
+  );
+}

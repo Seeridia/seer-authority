@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { alignRegistration, bookSchema } from "../../lib/policy";
 import { retire } from "../access/revocation";
+import { published } from "../access/rules";
 import { oauthClient } from "../db/auth-schema";
-import { clientPolicy, directoryGroup, operation } from "../db/schema";
+import { clientPolicy, directoryGroup, operation, publishedAccess } from "../db/schema";
 import { fault } from "./audit";
 import {
   approvedClient,
@@ -66,11 +68,22 @@ export async function clientChange(
       return invalid();
     const uri = `${new URL(redirectUris[0]).origin}/`;
     if (await occupied(redirectUris[0])) return fault(409, "client_exists", requestId);
+    const clientId = `seer_${randomUUID().replaceAll("-", "")}`;
+    const { version, book } = await published(tx);
+    book.apps.push({
+      clientId,
+      fallback: false,
+      privateNetwork: policy.private,
+      mfa: policy.purpose !== "reader",
+      order: [],
+      origins: [],
+      minutes: policy.purpose === "reader" ? 480 : 30,
+    });
+    if (!bookSchema.safeParse(book).success) return fault(409, "policy_limit", requestId);
     return {
       action: "client.create",
       target: application,
       perform: async () => {
-        const clientId = `seer_${randomUUID().replaceAll("-", "")}`;
         await tx.insert(oauthClient).values({
           id: randomUUID(),
           clientId,
@@ -110,6 +123,9 @@ export async function clientChange(
               }),
           delivery: "pending",
         });
+        await tx
+          .insert(publishedAccess)
+          .values({ version: version + 1, actor: ctx.userId, document: book });
         return {
           status: 201,
           pending: true,
@@ -250,6 +266,26 @@ export async function clientChange(
             verified.scopes?.join(" ") !== scopes?.join(" ")))
       )
         throw new Error("Client check failed");
+      if (!stop) {
+        const { version: previous, book } = await published(tx);
+        const binding = book.apps.find((b) => b.clientId === id);
+        if (binding) {
+          const next = alignRegistration(
+            binding,
+            verified.purpose !== "reader",
+            verified.private,
+            verified.redirectUris,
+          );
+          if (JSON.stringify(next) !== JSON.stringify(binding)) {
+            Object.assign(binding, next);
+            await tx.insert(publishedAccess).values({
+              version: previous + 1,
+              actor: ctx.userId,
+              document: bookSchema.parse(book),
+            });
+          }
+        }
+      }
       await retire(tx, { clientId: id });
       return { status: 200, data: { version: version + 1, enabled } };
     },

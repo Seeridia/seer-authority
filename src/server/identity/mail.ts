@@ -5,8 +5,10 @@ import { createTransport } from "nodemailer";
 import { z } from "zod";
 
 export type Mail =
+  | { to: string; kind: "verify"; code: string }
   | { to: string; kind: "verify" | "change" | "reset" | "github"; url: string }
-  | { to: string; kind: "password-changed" | "email-changed" | "factor-changed" };
+  | { to: string; kind: "password-changed" | "email-changed" | "factor-changed" }
+  | { to: string; kind: "new-login"; device: string; at: string };
 
 export type Mailer = (message: Mail) => Promise<void>;
 
@@ -30,18 +32,59 @@ const templates: Record<Mail["kind"], { title: string; body: string; path?: stri
   },
   reset: {
     title: "重置密码",
-    body: "请在 15 分钟内打开链接，设置新密码。完成后，所有设备将退出登录。",
+    body: "你申请了重设 SEER 密码。请在 15 分钟内使用下方链接设置新密码。完成后，所有设备将退出登录。",
     path: "/reset-password",
   },
   "password-changed": { title: "密码已更改", body: "你的账户已设置新密码。" },
   "email-changed": { title: "邮箱已更改", body: "你的账户已更换登录邮箱。" },
+  "new-login": {
+    title: "新设备登录提醒",
+    body: "你的 SEER 账户刚刚在新的浏览器或设备上登录。你可以在个人中心的「设备与会话」中查看并退出陌生设备。",
+  },
   "factor-changed": { title: "安全验证方式已更改", body: "你的账户已更新安全验证方式。" },
 };
 
 function render(message: Mail, origin: string) {
   if (!address.safeParse(message.to).success || !Object.hasOwn(templates, message.kind))
     throw new Error("Invalid mail");
-  const { title, body, path } = templates[message.kind];
+  const otp = "code" in message;
+  if (
+    otp &&
+    (message.kind !== "verify" ||
+      typeof message.code !== "string" ||
+      !/^\d{6}$/.test(message.code) ||
+      "url" in message)
+  )
+    throw new Error("Invalid mail");
+  const {
+    title,
+    body: template,
+    path,
+  } = otp
+    ? {
+        title: "验证你的邮箱",
+        body: "请在 5 分钟内回到发起验证的页面输入验证码。",
+        path: undefined,
+      }
+    : templates[message.kind];
+  let body = template;
+  if (message.kind === "new-login") {
+    if (
+      !z.iso.datetime().safeParse(message.at).success ||
+      !z
+        .string()
+        .regex(/^[A-Za-z0-9 ·未知设备]{1,40}$/)
+        .safeParse(message.device).success
+    )
+      throw new Error("Invalid mail");
+    const time = new Date(message.at).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      dateStyle: "medium",
+      timeStyle: "short",
+      hour12: false,
+    });
+    body = `${time}（北京时间） · ${message.device}。${template}`;
+  }
   const url = "url" in message ? message.url : undefined;
   if (path) {
     const prefix = `${origin}${path}#token=`;
@@ -53,17 +96,30 @@ function render(message: Mail, origin: string) {
       throw new Error("Invalid mail");
   } else if ("url" in message) throw new Error("Invalid mail");
 
-  const note = url
-    ? "链接仅供本人使用，请勿转发。若非本人操作，请忽略这封邮件。"
-    : "若非本人操作，请立即从常用入口登录 SEER Authority，检查账户安全设置并联系管理员。";
+  const note = otp
+    ? "验证码仅供本人使用，请勿转发。没有申请验证码？请忽略这封邮件。"
+    : url
+      ? "链接仅供本人使用，请勿转发。若非本人操作，请忽略这封邮件。"
+      : "若非本人操作，请立即从常用入口登录 SEER Authority，检查账户安全设置并联系管理员。";
   const subject = `SEER Authority · ${title}`;
-  const text = [subject, body, url, note].filter(Boolean).join("\n\n");
-  const heading = message.kind === "verify" ? "确认你的邮箱地址" : title;
-  const button = message.kind === "verify" ? "确认邮箱并继续" : title;
-  const action = url
-    ? `<p style="margin:24px 0 18px"><a href="${url}" style="display:block;background:#1e53b0;color:#fff;font-size:15px;font-weight:500;text-align:center;line-height:24px;padding:12px 20px;border-radius:40px;text-decoration:none">${button}</a></p>
+  const text = [subject, otp && `验证码为 ${message.code}。`, body, url, note]
+    .filter(Boolean)
+    .join("\n\n");
+  const heading = otp
+    ? title
+    : message.kind === "verify"
+      ? "确认你的邮箱地址"
+      : message.kind === "reset"
+        ? "重设你的密码"
+        : title;
+  const button =
+    message.kind === "verify" ? "确认邮箱并继续" : message.kind === "reset" ? "重设密码" : title;
+  const action = otp
+    ? `<p style="font:600 30px/1.5 monospace;letter-spacing:5px;text-align:center;color:#1e53b0">${message.code}</p>`
+    : url
+      ? `<p style="margin:24px 0 18px"><a href="${url}" style="display:block;background:#1e53b0;color:#fff;font-size:15px;font-weight:500;text-align:center;line-height:24px;padding:12px 20px;border-radius:40px;text-decoration:none">${button}</a></p>
     <p style="font-size:13px;color:#505b6d">如重复申请，请使用最新一封邮件中的链接。</p>`
-    : "";
+      : "";
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${subject}</title></head>
 <body style="margin:0;color:#121317;font:16px/1.65 'PingFang SC','Microsoft YaHei',sans-serif;background:#f5f7f6">
   <div style="padding:32px 12px">
@@ -88,11 +144,11 @@ async function mailArtwork() {
   const assets = join(process.cwd(), "public", "visuals");
   const [brand, visual] = await Promise.all([
     readFile(join(assets, "brand-header.png")),
-    readFile(join(assets, "a.png")),
+    readFile(join(assets, "a-wide.svg")),
   ]);
   return [
     { filename: "seer.png", content: brand, cid: "brand@seer", contentType: "image/png" },
-    { filename: "visual.png", content: visual, cid: "visual@seer", contentType: "image/png" },
+    { filename: "visual.svg", content: visual, cid: "visual@seer", contentType: "image/svg+xml" },
   ];
 }
 

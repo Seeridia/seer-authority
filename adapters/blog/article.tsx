@@ -15,14 +15,15 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Brand } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Cover } from "./cover";
-import { type Auth, Initial, LoginCard, useSeer } from "./login";
+import { type Auth, EmbeddedLogin, Initial, LoginCard, useSeer } from "./login";
 import type { Profile } from "./protocol";
 import type { Reading, Reply, SiteData } from "./site";
 
@@ -636,12 +637,151 @@ function Discussion({
   );
 }
 
+function InlineArticle({
+  auth,
+  replies,
+  write,
+  busy,
+  error,
+}: {
+  auth: Auth;
+  replies: Reply[];
+  write: Write;
+  busy: boolean;
+  error: string;
+}) {
+  const user = auth.profile;
+  const [anonymous, editAnonymous] = useDraft("public-comment");
+  const [personal, editPersonal] = useDraft(`comment.${user?.key ?? "guest"}`);
+  const [posted, setPosted] = useState("");
+  const text = user && personal ? personal : anonymous;
+  const login = () => auth.launch("seer");
+  const sign = (
+    <Button className="blog-action sign" onClick={login} disabled={auth.phase === "loading"}>
+      <Brand size="mark" />
+      使用 SEER 登录
+    </Button>
+  );
+  return (
+    <div className="blog-inline">
+      <header>
+        <nav>
+          <a className="blog-logo" href="/">
+            <BookOpen />
+            Blog
+          </a>
+          <a href="/">文章</a>
+          <a href="#discussion">讨论</a>
+          {user ? (
+            <button type="button" aria-label="切换账户" onClick={() => auth.launch("switch")}>
+              <Initial name={user.name} />
+            </button>
+          ) : (
+            sign
+          )}
+        </nav>
+      </header>
+      <main>
+        <article>
+          <small>设计笔记　/　8 月 12 日</small>
+          <h1>一组花瓣的八种变化</h1>
+          <div className="petals" role="img" aria-label="由蓝色几何花瓣层层叠出的图案" />
+          <p>
+            从一个简单的几何形状开始，改变它的旋转角度、重复次数和色彩，就能得到完全不同的图案。
+          </p>
+          <p>
+            第一步是确定旋转中心。我把花瓣的一端放在画布中央，每次转动相同的角度，再观察花瓣之间的留白。
+          </p>
+        </article>
+        <section id="discussion" aria-label="讨论">
+          <h3>讨论 · {replies.length}</h3>
+          {replies.map((reply) => (
+            <Comment key={reply.id} name={reply.author} text={reply.text} />
+          ))}
+          <hr />
+          {posted ? (
+            <div className="feedback" role="status">
+              <CircleCheck />
+              <div>
+                <strong>评论已发表</strong>
+                <p>{posted}</p>
+                <button type="button" onClick={() => setPosted("")}>
+                  回到文章
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <label htmlFor="draft">你的评论</label>
+              <Textarea
+                id="draft"
+                maxLength={1000}
+                value={text}
+                disabled={busy}
+                onChange={(event) => {
+                  if (user) {
+                    editPersonal(event.target.value);
+                    if (!personal && anonymous) editAnonymous("");
+                  } else editAnonymous(event.target.value);
+                }}
+              />
+              {user ? (
+                <>
+                  <div className="profile">
+                    <Initial name={user.name} />
+                    <div>
+                      <strong>{user.name}</strong>
+                      <p>{user.username ? `@${user.username}` : "SEER 账户"}</p>
+                    </div>
+                    <Badge>已登录</Badge>
+                  </div>
+                  <Button
+                    className="blog-action"
+                    disabled={!text.trim() || busy}
+                    onClick={async () => {
+                      if (await write({ action: "reply", text })) {
+                        if (personal) editPersonal("");
+                        else editAnonymous("");
+                        setPosted(text);
+                      }
+                    }}
+                  >
+                    发表评论
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p>登录后即可发表评论。</p>
+                  {sign}
+                  <button type="button" onClick={login}>
+                    其他登录方式
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          {user && <Exit auth={auth} />}
+          {!!error && <p role="alert">{error}</p>}
+          <EmbeddedLogin auth={auth} />
+        </section>
+      </main>
+    </div>
+  );
+}
+
 function Blog() {
   const auth = useSeer(
     discussion ? "discussion" : "article",
     () => !Array.from(unsaved.values()).some(Boolean),
   );
-  return <Reader key={auth.profile?.key ?? "guest"} auth={auth} />;
+  const owner = useRef<string | undefined>(undefined);
+  const key = auth.profile?.key;
+  useEffect(() => {
+    if (!auth.embedded || auth.phase === "failed") return;
+    if (owner.current && owner.current !== key) storage(`comment.${owner.current}`, "");
+    owner.current = key;
+  }, [auth.embedded, auth.phase, key]);
+  return <Reader key={key ?? "guest"} auth={auth} />;
 }
 
 function Reader({ auth }: { auth: Auth }) {
@@ -716,6 +856,8 @@ function Reader({ auth }: { auth: Auth }) {
       setBusy(false);
     }
   }
+  if (auth.embedded)
+    return <InlineArticle auth={auth} replies={replies} write={write} busy={busy} error={error} />;
   return (
     <>
       <Header auth={auth} />

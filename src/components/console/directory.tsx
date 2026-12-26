@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
+import { Matrix } from "./application-pages";
 import {
   AvatarName,
   Choice,
@@ -190,7 +191,7 @@ export function Directory() {
           <Table className="adm-table adm-users" aria-label="用户目录">
             <TableHeader>
               <TableRow>
-                {["账户", "平台角色", "用户组", "双重验证", "最近登录", "账户状态"].map((label) => (
+                {["账户", "平台角色", "权限组", "双重验证", "最近登录", "账户状态"].map((label) => (
                   <TableHead key={label}>{label}</TableHead>
                 ))}
                 <TableHead aria-label="详情" />
@@ -237,7 +238,7 @@ export function Directory() {
         open={open}
         close={() => setOpen(false)}
         title="筛选用户"
-        description="按账户、平台角色、用户组或登录保护状态查找。"
+        description="按账户、平台角色、权限组或登录保护状态查找。"
       >
         <form
           className="adm-form"
@@ -291,14 +292,14 @@ export function Directory() {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="group">用户组</FieldLabel>
+              <FieldLabel htmlFor="group">权限组</FieldLabel>
               {groups.data ? (
                 <Choice
                   id="group"
                   name="group"
-                  label="用户组"
+                  label="权限组"
                   items={{
-                    "": "全部用户组",
+                    "": "全部权限组",
                     ...Object.fromEntries(groups.data.items.map((g) => [g.key, g.name])),
                   }}
                   defaultValue={list.value("group")}
@@ -456,6 +457,7 @@ export function Person({ id }: { id: string }) {
           {disabled ? "启用账户" : "停用账户"}
         </Button>
       </section>
+      <Matrix user={{ ...detail, disabled: detail.status === "disabled" }} />
       <div className="adm-split adm-person-split">
         <div className="adm-stack">
           <section className="adm-card">

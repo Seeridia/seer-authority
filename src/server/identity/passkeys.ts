@@ -32,7 +32,7 @@ import {
   factorChanged,
   hasCredential,
   protectedChange,
-  recentGithub,
+  recentSetup,
   setupFields,
 } from "./security";
 
@@ -48,7 +48,7 @@ const ceremony = z.strictObject({
       device: z.string(),
       version: z.number().int(),
       name: z.string(),
-      githubProof: z.boolean(),
+      setupProof: z.boolean(),
     }),
     z.strictObject({
       type: z.literal("login"),
@@ -220,7 +220,7 @@ export async function passkeyRequest(
             device: actor.device.id,
             version: actor.p.securityVersion,
             name: input.data.name,
-            githubProof: input.data.password === undefined,
+            setupProof: input.data.password === undefined,
           },
           actor,
         );
@@ -296,7 +296,7 @@ export async function passkeyRequest(
           actor.member.id !== intent.userId ||
           actor.device.id !== intent.device ||
           actor.p.securityVersion !== intent.version ||
-          (intent.githubProof && !(await recentGithub(tx, app, actor)))
+          (intent.setupProof && !(await recentSetup(tx, app, actor)))
         )
           return denied();
         await onVerifiedDevice(tx, auth, actor, headers, (h) =>

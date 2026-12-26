@@ -16,7 +16,8 @@ export default async function Page({
   searchParams: Promise<{ edit?: string; tab?: string; welcome?: string }>;
 }) {
   const { section } = await params;
-  const active = section === "consents" ? "apps" : section;
+  const { edit, tab, welcome: requested } = await searchParams;
+  const active = section === "apps" && tab === "consents" ? "consents" : section;
   if (!Object.hasOwn(sections, active)) notFound();
   const { settings, server } = getRuntime();
   const h = await headers();
@@ -32,7 +33,6 @@ export default async function Page({
   if (profile.status === 401) redirect("/sign-in");
   if (!profile.ok) return <Unavailable />;
   const info = (await profile.json()) as Profile;
-  const { edit, tab, welcome: requested } = await searchParams;
   // Limit onboarding to the initial GitHub verification window, even if
   // someone signs in with GitHub as their only credential much later.
   const welcome =
@@ -55,7 +55,6 @@ export default async function Page({
       profile={info}
       security={security}
       edit={edit}
-      consents={section === "consents" || tab === "consents"}
     />
   );
 }

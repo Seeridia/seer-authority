@@ -1,35 +1,13 @@
 "use client";
 
-import {
-  ArrowRight,
-  Fingerprint,
-  History,
-  KeyRound,
-  LockKeyhole,
-  Mail,
-  MonitorSmartphone,
-  ShieldCheck,
-  Smartphone,
-} from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Credentials, type PublicKeyInfo } from "./credentials";
 import { FactorSettings } from "./factor-settings";
 import { Issue, postIdentity, problem } from "./identity-ui";
-import {
-  Detail,
-  GithubMark,
-  Note,
-  PageHeader,
-  Panel,
-  Row,
-  StatusBadge,
-  Task,
-  TaskActions,
-  Tile,
-  type Tone,
-} from "./portal/common";
+import { Icon, More, Panel, Row, StatusBadge, Task, TaskActions } from "./portal/common";
 import type { Profile } from "./portal/sections";
 import { Button } from "./ui/button";
+import { DialogFooter } from "./ui/dialog";
 import { Notice } from "./workspace";
 
 type PanelId = "github" | "passkey" | "password" | "email" | "factor" | "codes";
@@ -110,50 +88,6 @@ function PendingEmail({ close, profile }: { close: () => void; profile: Profile 
   );
 }
 
-function Setting({
-  icon,
-  title,
-  detail,
-  mobileDetail,
-  action,
-  open,
-  tone,
-  badge,
-  className,
-}: {
-  icon: ReactNode;
-  title: string;
-  detail: string;
-  mobileDetail?: string;
-  action: string;
-  open: () => void;
-  tone?: Tone;
-  badge?: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={className}>
-      <div className="ac-setting ac-desktop">
-        {icon}
-        <Detail title={title} detail={detail} />
-        <Button size="sm" variant="outline" aria-label={`${title}，${action}`} onClick={open}>
-          {action}
-        </Button>
-      </div>
-      <div className="ac-mobile">
-        <Row
-          icon={icon}
-          tone={tone}
-          title={title}
-          detail={mobileDetail ?? detail}
-          trailing={badge}
-          onClick={open}
-        />
-      </div>
-    </div>
-  );
-}
-
 export function Security({
   profile,
   keys,
@@ -181,8 +115,38 @@ export function Security({
     if (!panel) return null;
     if (profile.changing) return <PendingEmail close={close} profile={profile} />;
     if (
+      panel === "github" &&
+      profile.github &&
+      !profile.confirmed &&
+      !profile.password &&
+      !profile.passkeys
+    ) {
+      return (
+        <Task
+          icon="github-dialog"
+          title="暂时不能解除关联"
+          close={close}
+          description={
+            profile.mail
+              ? "GitHub 是你唯一的登录方式。请先验证联系邮箱并设置密码。"
+              : "GitHub 是你唯一的登录方式。可以先添加通行密钥作为备用方式。"
+          }
+        >
+          <DialogFooter>
+            <Button variant="outline" onClick={close}>
+              取消
+            </Button>
+            <Button onClick={() => setPanel(profile.mail ? "email" : "passkey")}>
+              {profile.mail ? "验证邮箱" : "添加通行密钥"}
+            </Button>
+          </DialogFooter>
+        </Task>
+      );
+    }
+    if (
       (needsAnchor && (!profile.confirmed || !profile.password)) ||
-      (panel === "email" && profile.confirmed && !profile.password)
+      (panel === "email" && profile.confirmed && !profile.password) ||
+      (panel === "github" && !profile.password)
     ) {
       const needMail = !profile.confirmed;
       return (
@@ -191,7 +155,7 @@ export function Security({
           description={
             needMail
               ? "为避免失去账户访问权限，此操作需要已确认的邮箱和登录密码。"
-              : "此操作需要使用密码确认身份。设置密码后，你仍可以通过 GitHub 登录。"
+              : "此操作需要使用密码确认身份。设置密码后，原有登录方式仍然有效。"
           }
           close={close}
         >
@@ -212,150 +176,130 @@ export function Security({
       <Credentials provider={panel} profile={profile} keys={keys} addKey={addKey} back={close} />
     );
   }
+  const onlyGithub = profile.github && !profile.password && !profile.passkeys && !profile.confirmed;
+  const openKey = () => {
+    setAddKey(true);
+    setPanel("passkey");
+  };
   return (
     <>
-      <PageHeader
-        title="登录与安全"
-        description="你可以保留多种登录方式。更改安全设置时，还需再确认一次身份。"
-      />
+      <h1>登录与安全</h1>
       {profile.changing && (
-        <div className="flex flex-wrap items-center gap-3">
+        <>
           <Notice message="新邮箱待确认，当前已暂停应用授权。请检查新邮箱。" />
           <Button variant="outline" onClick={() => setPanel("email")}>
             查看邮箱变更
           </Button>
-        </div>
+        </>
       )}
-      <div className="ac-columns">
-        <div className="ac-stack ac-settings">
-          <h2 className="ac-mobile">登录方式</h2>
+      <div className="ac-columns ac-security">
+        <div className="ac-stack">
           <Panel title="登录方式">
-            <div className="ac-setting-list">
+            <div className="ac-rows">
               {(profile.githubAvailable || profile.github) && (
-                <Setting
+                <Row
+                  icon={<Icon name="github" />}
+                  tone={profile.github ? "success" : "info"}
                   title="GitHub"
-                  icon={<GithubMark />}
-                  tone="neutral"
-                  detail={profile.github ? "已关联，可使用 GitHub 登录" : "未绑定"}
-                  action={profile.github ? "管理" : "绑定"}
-                  open={() => setPanel("github")}
+                  detail={profile.github ? "可以使用 GitHub 登录" : "关联后可以使用 GitHub 登录。"}
+                  trailing={
+                    <StatusBadge tone={profile.github ? "success" : "info"}>
+                      {profile.github ? "已关联" : "关联"}
+                    </StatusBadge>
+                  }
+                  onClick={() => setPanel("github")}
                 />
               )}
-              <Setting
+              {(profile.mail || profile.changing || profile.confirmed) && (
+                <Row
+                  icon={<Icon name="mail" />}
+                  title="邮箱验证码"
+                  detail={
+                    profile.changing ? "等待确认新邮箱" : profile.email || "添加后可用于同页登录。"
+                  }
+                  trailing={
+                    <StatusBadge tone={profile.confirmed ? "success" : "info"}>
+                      {profile.changing ? "查看" : profile.confirmed ? "已验证" : "验证邮箱"}
+                    </StatusBadge>
+                  }
+                  onClick={profile.mail || profile.changing ? () => setPanel("email") : undefined}
+                />
+              )}
+              <Row
+                icon={<Icon name="fingerprint" />}
                 title="通行密钥"
-                icon={<Fingerprint />}
-                className="ac-passkey-row"
                 detail={
                   keys.length
                     ? `${keys.length} 枚 · ${keys[0]?.name}`
-                    : "未添加，可用指纹、面容或锁屏密码登录"
+                    : "使用指纹、面容或设备密码。"
                 }
-                mobileDetail={keys.length ? "用指纹、面容或锁屏密码登录" : "未添加"}
-                action={keys.length ? "管理" : "添加"}
-                open={() => setPanel("passkey")}
+                trailing={<StatusBadge tone="info">{keys.length ? "管理" : "添加"}</StatusBadge>}
+                onClick={() => setPanel("passkey")}
               />
-              <Setting
+              <Row
+                icon={<Icon name="key" />}
                 title="登录密码"
-                icon={<LockKeyhole />}
-                tone={profile.password ? "info" : "warning"}
-                detail={profile.password ? "已设置，可使用密码登录" : "尚未设置，可继续使用 GitHub"}
-                action={profile.password ? "修改密码" : "设置密码"}
-                open={() => setPanel("password")}
+                detail={profile.password ? "已设置登录密码。" : "无需设置密码也可登录。"}
+                trailing={
+                  <StatusBadge tone="info">{profile.password ? "修改" : "设置"}</StatusBadge>
+                }
+                onClick={() => setPanel("password")}
               />
             </div>
           </Panel>
-          <h2 className="ac-mobile">双重验证</h2>
           <Panel title="双重验证">
-            <div className="ac-setting-list">
-              <Setting
-                title="验证器应用"
-                icon={<Smartphone />}
-                tone={profile.mfa ? "success" : "info"}
-                detail={
-                  profile.mfa
-                    ? "已开启 · 登录时使用每 30 秒更新的动态码"
-                    : "使用 6 位动态码保护账户"
+            <div className="ac-rows">
+              <Row
+                icon={<Icon name="shield" />}
+                title={
+                  <>
+                    <span className="ac-desktop">验证器</span>
+                    <span className="ac-mobile">双重验证</span>
+                  </>
                 }
-                mobileDetail="使用 6 位动态码"
-                badge={profile.mfa && <StatusBadge>已开启</StatusBadge>}
-                action={profile.mfa ? "更换" : "开启"}
-                open={() => setPanel("factor")}
+                detail="登录时再输入一次动态码。"
+                trailing={
+                  <StatusBadge tone={profile.mfa ? "success" : "info"}>
+                    {profile.mfa ? "更换" : "开启"}
+                  </StatusBadge>
+                }
+                onClick={() => setPanel("factor")}
               />
               {profile.mfa && (
-                <Setting
+                <Row
+                  icon={<Icon name="key" />}
                   title="恢复码"
-                  icon={<KeyRound />}
-                  tone="neutral"
-                  detail="遗失验证器时使用，仅在生成时展示一次"
-                  mobileDetail="遗失验证器时使用"
-                  action="重新生成"
-                  open={() => setPanel("codes")}
+                  detail="更新后，原来的恢复码将全部失效。"
+                  trailing={<StatusBadge tone="info">重新生成</StatusBadge>}
+                  onClick={() => setPanel("codes")}
                 />
               )}
             </div>
           </Panel>
-          {profile.mail && !profile.email && !profile.changing && (
-            <Panel className="ac-contact-setting">
-              <Setting
-                title="联系邮箱"
-                icon={<Mail />}
-                detail="未添加，确认后可接收安全提醒"
-                action="添加邮箱"
-                open={() => setPanel("email")}
-              />
-            </Panel>
-          )}
-          <Note icon={ShieldCheck} className="ac-mobile">
-            更改安全设置前会要求验证身份。解除最后一种可用的登录方式前，请先添加一种新的方式。
-          </Note>
-          <a className="ac-link ac-mobile ac-centered" href="/account/activity">
-            <History aria-hidden="true" />
-            查看账户活动
+          <a className="ac-mobile ac-link" href="/account/overview">
+            返回首页
           </a>
         </div>
         <aside className="ac-stack ac-desktop">
-          <Panel className="ac-summary">
-            <Tile tone={profile.mfa ? "success" : "warning"}>
-              <ShieldCheck />
-            </Tile>
-            <h2>{profile.mfa ? "已开启双重验证" : "保护你的账户"}</h2>
+          <Panel title="保护你的账户">
             <p>
-              {profile.mfa
-                ? "如果要换手机，请先确认新验证器可以使用，再移除原设备的凭据。"
-                : "开启双重验证后，即使密码泄露，登录时也需要验证器中的动态码。"}
+              {onlyGithub
+                ? "如果无法使用 GitHub，你将无法登录。建议再添加一种登录方式。"
+                : profile.mfa
+                  ? "已开启双重验证。请妥善保存恢复码。"
+                  : "在受信任的设备上添加通行密钥，也可以使用设备解锁方式登录。"}
             </p>
-            <Row
-              icon={<MonitorSmartphone />}
-              title={`${devices} 台在线设备`}
-              detail="检查最近登录过的设备"
-              href="/account/sessions"
-            />
-            <Row
-              icon={<History />}
-              tone="neutral"
-              title="账户活动"
-              detail="查看最近的安全变动"
-              href="/account/activity"
-            />
+            {keys.length < 10 && (
+              <button className="ac-link" type="button" onClick={openKey}>
+                添加通行密钥
+                <Icon name="arrow" />
+              </button>
+            )}
           </Panel>
-          <div className="ac-guide">
-            <h2>
-              <Fingerprint aria-hidden="true" />
-              添加备用方式
-            </h2>
-            <p>在新设备上添加通行密钥。即使忘记密码，也可以使用设备本身的解锁方式。</p>
-            <button
-              type="button"
-              className="ac-link"
-              onClick={() => {
-                setAddKey(true);
-                setPanel("passkey");
-              }}
-            >
-              <ArrowRight aria-hidden="true" />
-              添加通行密钥
-            </button>
-          </div>
+          <Panel title="登录记录">
+            <p>当前有 {devices} 台在线设备。发现陌生设备？请先结束该设备的会话。</p>
+            <More href="/account/sessions">查看设备</More>
+          </Panel>
         </aside>
       </div>
       {dialog()}

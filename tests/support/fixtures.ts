@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { eq } from "drizzle-orm";
 import * as OTPAuth from "otpauth";
+import { baseline } from "@/lib/policy";
+import { application, published } from "@/server/access/rules";
 import {
   approvedClient,
   catalog,
@@ -15,6 +17,7 @@ import {
   directoryGroup,
   membership,
   principal,
+  publishedAccess,
   serviceBinding,
 } from "@/server/db/schema";
 import { identityPlugins } from "@/server/identity/plugins";
@@ -68,6 +71,30 @@ export async function registerUser(
     });
   }
   return { id, name, email, password, cookie, totp };
+}
+
+// Only the isolated lab opts its clients into the legacy access policy.
+export async function bindFixtureClient(server: Authority, clientId: string) {
+  const [row] = await server.db
+    .select()
+    .from(clientPolicy)
+    .where(eq(clientPolicy.clientId, clientId));
+  if (!row) throw new Error("Missing fixture client");
+  const app = application(row);
+  const { book, version } = await published(server.db);
+  const binding = book.apps.find((item) => item.clientId === clientId);
+  if (binding) {
+    if (!app.private || binding.privateNetwork) return;
+    binding.privateNetwork = true;
+  } else {
+    book.apps.push({
+      ...baseline(app),
+      ...(app.managed ? { registeredGroup: true } : { fallback: true }),
+    });
+  }
+  await server.db
+    .insert(publishedAccess)
+    .values({ version: version + 1, actor: "fixture", document: book });
 }
 
 export async function registerClient(
@@ -135,6 +162,7 @@ export async function registerClient(
       listed: false,
     }),
   });
+  await bindFixtureClient(server, client.client_id);
   const service = randomBytes(32).toString("base64url");
   await server.db.insert(serviceBinding).values({
     keyHash: digest(service),
@@ -200,6 +228,7 @@ export async function deployLabClients(server: Authority, entries: Record<string
         delivery: "ready",
       })
       .where(eq(clientPolicy.clientId, client.id));
+    await bindFixtureClient(server, client.id);
   }
   return { SEER_ALLOWED_CALLBACKS };
 }

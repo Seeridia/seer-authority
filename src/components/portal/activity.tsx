@@ -1,51 +1,22 @@
 "use client";
 
-import {
-  ChevronDown,
-  ChevronRight,
-  Fingerprint,
-  History,
-  LayoutGrid,
-  LockKeyhole,
-  LogOut,
-  Mail,
-  MonitorSmartphone,
-  ShieldAlert,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Loading, Nothing, useResource } from "@/components/workspace";
-import {
-  Detail,
-  fullTime,
-  GithubMark,
-  PageHeader,
-  Panel,
-  Row,
-  StatusBadge,
-  shortTime,
-  Task,
-  Tile,
-  type Tone,
-} from "./common";
+import { fullTime, Icon, Panel, Row, StatusBadge, shortTime, Task } from "./common";
 import type { Activity, ActivityPage } from "./sections";
 
-const methods = { github: "GitHub", passkey: "通行密钥", password: "密码" };
+const methods = { email: "邮箱验证码", github: "GitHub", passkey: "通行密钥", password: "密码" };
 const filters = {
   days: { "30": "近 30 天", "14": "近 14 天", "7": "近 7 天" },
-  method: { "": "全部操作", github: "GitHub 登录", passkey: "通行密钥登录", password: "密码登录" },
+  method: {
+    "": "全部操作",
+    email: "邮箱验证码登录",
+    github: "GitHub 登录",
+    passkey: "通行密钥登录",
+    password: "密码登录",
+  },
   result: { "": "全部结果", allowed: "成功", denied: "未通过" },
 };
 const initial = { days: "30", method: "", result: "" };
@@ -73,26 +44,35 @@ function FilterOptions({ value, change }: { value: Filters; change: (next: Filte
 }
 
 function eventIcon(item: Activity) {
-  const family = item.action.split(".")[0];
-  if (item.method === "github" || family === "github") return <GithubMark />;
-  if (item.method === "passkey" || family === "passkey") return <Fingerprint />;
-  if (item.method === "password" || family === "password") return <LockKeyhole />;
-  if (family === "factor") return <ShieldCheck />;
-  if (family === "consent") return <LayoutGrid />;
-  if (family === "session") return <MonitorSmartphone />;
-  if (family === "signout") return <LogOut />;
-  if (family === "email") return <Mail />;
-  if (family === "profile" || family === "account") return <UserRound />;
-  return <History />;
-}
-
-function eventTone(item: Activity): Tone {
-  if (item.decision === "denied") return "danger";
-  if (item.action.startsWith("factor.")) return "success";
-  return item.action === "login" ? "neutral" : "info";
+  const family = item.method ?? item.action.split(".")[0];
+  return (
+    <Icon
+      name={
+        family === "github"
+          ? "github"
+          : family === "passkey"
+            ? "fingerprint"
+            : family === "password"
+              ? "key"
+              : family === "email"
+                ? "mail"
+                : family === "consent" || family === "application"
+                  ? "link"
+                  : family === "session"
+                    ? "monitor"
+                    : "shield"
+      }
+    />
+  );
 }
 
 function Result({ item }: { item: Activity }) {
+  if (
+    item.action === "application.logout" ||
+    item.action === "signout" ||
+    item.action.startsWith("session.")
+  )
+    return <StatusBadge tone="neutral">已退出</StatusBadge>;
   if (item.action === "consent.decline") return <StatusBadge tone="neutral">已拒绝</StatusBadge>;
   if (item.decision === "denied") return <StatusBadge tone="danger">未通过</StatusBadge>;
   if (item.action === "consent.allow") return <StatusBadge tone="info">已授权</StatusBadge>;
@@ -106,6 +86,10 @@ function EventDetails({ item, close }: { item: Activity; close: () => void }) {
         <div>
           <dt>时间</dt>
           <dd>{fullTime(item.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>设备</dt>
+          <dd>{item.device ?? "未记录"}</dd>
         </div>
         {item.method && (
           <div>
@@ -142,7 +126,7 @@ export function RecentActivity() {
       className="ac-desktop ac-recent"
       action={
         <a className="ac-link" href="/account/activity">
-          全部记录
+          查看全部
         </a>
       }
     >
@@ -151,19 +135,18 @@ export function RecentActivity() {
       ) : !resource.data.items.length ? (
         <Nothing title="近 30 天暂无账户活动" />
       ) : (
-        <div>
-          {resource.data.items.slice(0, 3).map((item) => (
-            <button
-              className="ac-recent-row"
+        <div className="ac-rows">
+          {resource.data.items.slice(0, 2).map((item) => (
+            <Row
               key={item.id}
-              type="button"
+              icon={eventIcon(item)}
+              title={item.title}
+              tone={
+                item.decision === "denied" ? "danger" : item.action === "login" ? "success" : "info"
+              }
+              detail={`${shortTime(item.createdAt)} · ${item.device ?? item.description}`}
               onClick={() => select(item)}
-            >
-              {eventIcon(item)}
-              <Detail title={item.title} detail={item.description} />
-              <time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>
-              <ChevronRight className="ac-chevron" aria-hidden="true" />
-            </button>
+            />
           ))}
         </div>
       )}
@@ -172,17 +155,15 @@ export function RecentActivity() {
   );
 }
 
-export function AccountActivity({
-  filters: open,
-  setFilters,
-}: {
-  filters: boolean;
-  setFilters: (open: boolean) => void;
-}) {
+const categories = { "": "全部", login: "登录", security: "安全设置", applications: "应用授权" };
+export function AccountActivity() {
+  const [category, setCategory] = useState("");
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(initial);
   const [cursors, setCursors] = useState<string[]>([]);
   const [selected, select] = useState<Activity>();
   const params = new URLSearchParams();
+  if (category) params.set("category", category);
   if (query.method) params.set("method", query.method);
   if (query.result) params.set("result", query.result);
   const before = cursors.at(-1);
@@ -217,119 +198,76 @@ export function AccountActivity({
   );
   return (
     <>
-      <PageHeader
-        title="账户活动"
-        description="如果有你不认识的操作，请打开记录查看详情，并检查账户的登录方式。"
-      />
-      <div className="ac-mobile ac-heading ac-filter-summary">
-        <span>{count}</span>
-        <button className="ac-link" type="button" onClick={() => setFilters(true)}>
-          <ChevronDown aria-hidden="true" />
-          {query.result === "denied" ? "未通过" : query.result === "allowed" ? "成功" : "全部结果"}
+      <h1>账户活动</h1>
+      <div className="ac-toolbar">
+        <div className="ac-tabs">
+          {Object.entries(categories).map(([key, label]) => (
+            <button
+              type="button"
+              aria-pressed={key === category}
+              key={key}
+              onClick={() => {
+                setCategory(key);
+                change(initial);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="ac-link" onClick={() => setOpen(true)}>
+          筛选
         </button>
       </div>
-      <Sheet open={open} onOpenChange={setFilters}>
-        <SheetContent className="ac-filter-sheet" side="bottom">
-          <SheetHeader>
-            <SheetTitle>筛选账户活动</SheetTitle>
-          </SheetHeader>
-          <FilterOptions value={query} change={change} />
-          <div className="flex justify-end gap-3">
-            <Button variant="outline" onClick={() => change(initial)}>
-              重置
-            </Button>
-            <Button onClick={() => setFilters(false)}>查看结果</Button>
-          </div>
-        </SheetContent>
-      </Sheet>
-      <Panel className="ac-activity">
-        <div className="ac-toolbar ac-desktop">
-          <FilterOptions value={query} change={change} />
-          <a className="ac-link" href="/account/sessions">
-            <ShieldAlert aria-hidden="true" />
-            发现异常？
-          </a>
-        </div>
-        {!resource.data ? (
-          <div className="p-5">
-            <Loading {...resource} />
-          </div>
-        ) : items.length === 0 ? (
-          <Nothing title="没有符合条件的活动" hint="可更改时间范围、操作类型或结果后再查看。" />
-        ) : (
-          <>
-            <div className="ac-desktop">
-              <Table aria-label="账户活动">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>时间</TableHead>
-                    <TableHead>操作</TableHead>
-                    <TableHead>登录方式</TableHead>
-                    <TableHead>结果</TableHead>
-                    <TableHead>
-                      <span className="sr-only">详情</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>
-                      </TableCell>
-                      <TableCell>
-                        <div className="ac-event">
-                          <Tile tone={eventTone(item)}>{eventIcon(item)}</Tile>
-                          <Detail title={item.title} detail={item.description} />
-                        </div>
-                      </TableCell>
-                      <TableCell>{item.method ? methods[item.method] : "—"}</TableCell>
-                      <TableCell>
-                        <Result item={item} />
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          aria-label={`${item.title}详情`}
-                          onClick={() => select(item)}
-                        >
-                          详情
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            <div className="ac-mobile ac-events">
-              {items.map((item) => (
-                <Row
-                  key={item.id}
-                  icon={eventIcon(item)}
-                  tone={eventTone(item)}
-                  title={item.title}
-                  detail={<time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>}
-                  trailing={item.decision === "denied" && <Result item={item} />}
-                  onClick={() => select(item)}
-                />
-              ))}
-            </div>
-          </>
-        )}
-        {resource.data && (
-          <div className={!before && !next ? "ac-desktop" : undefined}>{paging}</div>
-        )}
-        {resource.error && before && (
-          <Button variant="link" onClick={() => setCursors([])}>
-            回到第一页
+      {open && (
+        <Task title="筛选账户活动" close={() => setOpen(false)}>
+          <FilterOptions
+            value={query}
+            change={(value) => {
+              if (value.method) setCategory("login");
+              change(value);
+            }}
+          />
+          <Button
+            variant="outline"
+            onClick={() => {
+              change(initial);
+              setCategory("");
+            }}
+          >
+            重置
           </Button>
+          <Button onClick={() => setOpen(false)}>查看结果</Button>
+        </Task>
+      )}
+      <Panel title={`最近 ${query.days} 天`} className="ac-activity">
+        {!resource.data || resource.error ? (
+          <Loading {...resource} />
+        ) : !items.length ? (
+          <Nothing title="没有符合条件的活动" />
+        ) : (
+          <div>
+            <div className="ac-event ac-desktop">
+              <span>活动</span>
+              <span>设备</span>
+              <span>时间</span>
+              <span>结果</span>
+            </div>
+            {items.map((item) => (
+              <button key={item.id} type="button" className="ac-event" onClick={() => select(item)}>
+                <strong>{item.title}</strong>
+                <span>{item.device ?? "未记录"}</span>
+                <time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>
+                <Result item={item} />
+              </button>
+            ))}
+          </div>
         )}
+        {(before || next) && paging}
+        <a className="ac-link" href="/account/sessions">
+          检查在线设备
+        </a>
       </Panel>
-      <a className="ac-link ac-mobile ac-centered" href="/account/sessions">
-        <MonitorSmartphone aria-hidden="true" />
-        检查在线设备
-      </a>
       {selected && <EventDetails item={selected} close={() => select(undefined)} />}
     </>
   );

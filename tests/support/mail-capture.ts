@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createServer, type TLSSocket } from "node:tls";
 import type { Mail } from "@/server/identity/mail";
 
-type Kind = Mail["kind"];
+type Kind = Mail["kind"] | "otp";
 type Fault = "reject" | "disconnect" | "silent";
 type Delivery = {
   from: string;
@@ -17,16 +17,19 @@ type Delivery = {
   text: string;
   html: string;
   url?: string;
+  code?: string;
 };
 
 const titles = {
   verify: "确认注册邮箱",
+  otp: "验证你的邮箱",
   change: "确认新邮箱",
   github: "确认绑定 GitHub",
   reset: "重置密码",
   "password-changed": "密码已更改",
   "email-changed": "邮箱已更改",
   "factor-changed": "安全验证方式已更改",
+  "new-login": "新设备登录提醒",
 } satisfies Record<Kind, string>;
 
 function certificate() {
@@ -115,7 +118,7 @@ function decode(raw: string, from: string, to: string): Delivery | undefined {
     const image = group[2 + index];
     if (
       !image?.includes(`Content-ID: <${id}@seer>`) ||
-      !image.includes("Content-Type: image/png") ||
+      !image.includes(id === "brand" ? "Content-Type: image/png" : "Content-Type: image/svg+xml") ||
       !image.includes("Content-Disposition: inline")
     )
       return;
@@ -127,7 +130,9 @@ function decode(raw: string, from: string, to: string): Delivery | undefined {
   )?.[0];
   if ((kind === "verify" || kind === "change" || kind === "reset" || kind === "github") && !url)
     return;
-  return { from, to, kind, subject, text, html, url };
+  const code = kind === "otp" ? text.match(/验证码为 (\d{6})。/)?.[1] : undefined;
+  if (kind === "otp" && (!code || !html.includes(code) || url)) return;
+  return { from, to, kind, subject, text, html, url, code };
 }
 
 export async function startMailCapture() {
@@ -199,6 +204,11 @@ export async function startMailCapture() {
 
   async function waitFor(
     to: string,
+    kind: "otp",
+    timeoutMs?: number,
+  ): Promise<Delivery & { code: string }>;
+  async function waitFor(
+    to: string,
     kind: "verify" | "change" | "reset" | "github",
     timeoutMs?: number,
   ): Promise<Delivery & { url: string }>;
@@ -235,16 +245,16 @@ export async function startMailCapture() {
     waitFor,
     // Only the in-process demo controller can read this inbox. No HTTP
     // surface, files, terminal output or real mail addresses are involved.
-    async latestLink(timeoutMs = 3500) {
+    async latestMail(timeoutMs = 3500) {
       const deadline = Date.now() + timeoutMs;
       do {
         const index = deliveries.findLastIndex(
-          (item) => !!item.url && item.to.endsWith("@example.test"),
+          (item) => !!(item.url || item.code) && item.to.endsWith("@example.test"),
         );
         if (index >= 0) {
-          const url = deliveries[index]?.url;
+          const mail = deliveries[index];
           deliveries.splice(0, index + 1);
-          return url;
+          return mail;
         }
         if (!server.listening) return;
         await delay(40);

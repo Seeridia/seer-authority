@@ -96,9 +96,8 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   await page.goto(lab.reader);
   await expectStatus(page, "/api/drafts", 401);
   const open = async (name: string) => {
-    const pending = context.waitForEvent("page");
-    await button(page, name).click();
-    return await pending;
+    const [popup] = await Promise.all([context.waitForEvent("page"), button(page, name).click()]);
+    return popup;
   };
   phase = "cancel";
   const first = await open("使用 SEER 登录");
@@ -109,9 +108,10 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   phase = "standard login";
   await page.locator("textarea").fill("SSO draft");
   const popup = await open("使用 SEER 登录");
+  await button(popup, "使用用户名和密码").click();
   await popup.locator("#email").fill(person.email);
   await popup.locator("#password").fill(person.password);
-  await button(popup, "登录并继续").click();
+  await button(popup, "登录").click();
   await button(popup, "允许并继续").click();
   phase = "session issued";
   await button(page, "退出此应用").waitFor();
@@ -161,6 +161,7 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   await gh.locator("#username").fill("newreader");
   assert.equal(await gh.locator("input").count(), 1);
   await button(gh, "创建账户").click();
+  await button(gh, "继续访问 Blog").click();
   await button(gh, "允许并继续").click();
   await button(page, "退出此应用").waitFor();
   await expectStatus(page, `/api/drafts/${id}`, 404);
@@ -221,7 +222,7 @@ async function run(root: string) {
         channel:
           !existsSync(chromium.executablePath()) && existsSync("/Applications/Google Chrome.app")
             ? "chrome"
-            : "chromium",
+            : undefined,
       });
       try {
         const ctx = await browser.newContext({

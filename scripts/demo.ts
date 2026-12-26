@@ -13,12 +13,24 @@ export async function demonstrate(
   reader: Person,
   manager: Person,
   smoke: boolean,
-  latestLink: () => Promise<string | undefined>,
+  latestMail: () => Promise<{ url?: string; code?: string; to: string } | undefined>,
 ) {
   const page = await browser.newPage({ viewport: { width: 1120, height: 800 } });
   page.setDefaultTimeout(8000);
   let person: Person | undefined = manager;
   let lastStep = -1;
+  let demoEmail = "";
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (
+      url.origin === lab.origin &&
+      url.pathname === "/api/v1/identity/email/start" &&
+      req.method() === "POST"
+    )
+      demoEmail = String(req.postDataJSON().email ?? "")
+        .trim()
+        .toLowerCase();
+  });
   const controller = new AbortController();
   const stop = () => controller.abort();
   page.once("close", stop);
@@ -34,7 +46,9 @@ export async function demonstrate(
     const { origin, pathname } = new URL(location);
     if (origin !== lab.origin || !person) return;
     if (pathname === "/sign-in" && new URL(location).searchParams.has("flow")) {
-      await page.getByLabel("邮箱").fill(person.email);
+      await page.getByRole("button", { name: "使用用户名和密码" }).click();
+      if (page.url() !== location) return;
+      await page.locator("#email").fill(person.email);
       if (page.url() === location) await page.locator("#password").fill(person.password);
     }
     if (pathname === "/challenge" && person.totp) {
@@ -80,8 +94,15 @@ export async function demonstrate(
         break;
       case "m": {
         person = undefined;
-        const link = await latestLink();
-        if (link && new URL(link).origin === lab.origin) await page.goto(link);
+        const mail = await latestMail();
+        if (mail?.url && new URL(mail.url).origin === lab.origin) await page.goto(mail.url);
+        else if (
+          mail?.code &&
+          mail.to === demoEmail &&
+          new URL(page.url()).origin === lab.origin &&
+          (await page.getByRole("heading", { name: "查看邮箱" }).isVisible())
+        )
+          await page.locator("#code").fill(mail.code);
         else if (!smoke) console.log("暂无可打开的测试邮件。请使用 @example.test 邮箱。");
         break;
       }
@@ -97,31 +118,32 @@ export async function demonstrate(
     await command(loginFirst ? "l" : "2");
     if (smoke) {
       if (loginFirst) {
-        await page.locator("#email:enabled").waitFor();
-        assert.equal(await page.locator("#password").inputValue(), "");
+        await page.locator("#address:enabled").waitFor();
+        assert.equal(await page.locator("#address").inputValue(), "");
         await command("2");
       }
       await page.waitForFunction(() =>
         Boolean(document.querySelector<HTMLInputElement>("#password")?.value),
       );
-      await page.getByRole("button", { name: "登录并继续" }).click();
-      await page.getByRole("button", { name: "验证并继续" }).click();
+      await page.getByRole("button", { name: "登录", exact: true }).click();
+      await page.getByRole("button", { name: "验证", exact: true }).click();
       await page.getByRole("button", { name: "允许并继续" }).click();
       await page.waitForURL(`${lab.reader}/account`);
       assert.equal(await page.locator("body").innerText(), "authorized");
       await command("c");
-      await page.getByRole("button", { name: "退出登录", exact: true }).click();
+      await page.getByRole("button", { name: "退出", exact: true }).click();
       await page.getByRole("button", { name: "退出当前设备" }).click();
       await page.waitForURL(`${lab.origin}/sign-in`);
       await command("l");
-      await page.getByRole("link", { name: "创建账户" }).click();
-      await page.locator("#username").fill("demo_member");
       await page.locator("#address").fill("demo@example.test");
-      await page.getByRole("checkbox").check();
-      await page.getByRole("button", { name: "发送确认邮件" }).click();
-      await page.getByRole("heading", { name: "请检查你的邮箱" }).waitFor();
+      await page.getByRole("button", { name: "使用邮箱继续" }).click();
+      await page.getByRole("heading", { name: "查看邮箱" }).waitFor();
       await command("m");
-      await page.locator("#new-password").waitFor();
+      await page.getByRole("button", { name: "继续", exact: true }).click();
+      await page.locator("#username").fill("demo_member");
+      await page.getByRole("button", { name: "创建账户" }).click();
+      await page.getByRole("button", { name: "进入个人中心" }).click();
+      await page.waitForURL((url) => url.pathname === "/account/overview");
       assert.equal(new URL(page.url()).hash, "");
       console.log("PASS demo autofill, authorization, logout, fresh sign-in and local test inbox");
       return;
@@ -135,7 +157,7 @@ export async function demonstrate(
           : "在终端输入命令并按回车。首次使用管理员账号进入读者端。",
         "1 普通账号重新登录    2 管理员重新登录",
         "a 读者端    b 管理端    c 身份中心与退出    q 结束",
-        "l 空白登录页    m 打开最近一封 @example.test 测试邮件",
+        "l 空白登录页    m 填入当前邮箱验证码或打开测试邮件链接",
         "可使用 demo@example.test 等合成地址，所有邮件仅投递到本机。",
         "authorized 表示获准，denied 表示被拒绝。授权流程限时 10 分钟，动态码每 30 秒更新。",
       ].join("\n"),

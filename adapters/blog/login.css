@@ -253,3 +253,41 @@
     }
   }
 }
+
+.seer-frame-dialog {
+  width: min(438px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  border: none;
+  padding: 0;
+  border-radius: 18px;
+  color: #121317;
+  background: transparent;
+  color-scheme: light;
+  text-align: center;
+}
+.seer-frame-dialog::backdrop {
+  background: rgb(16 28 48 / 36%);
+}
+.seer-frame-dialog iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: min(560px, calc(100dvh - 76px));
+}
+.seer-frame-dialog > button[type="button"] {
+  border: none;
+  min-height: 44px;
+  font: inherit;
+  background: white;
+  border-radius: 22px;
+  margin-top: 6px;
+  padding-inline: 20px;
+  color: #1e53b0;
+  cursor: pointer;
+}
+.seer-frame-dialog p {
+  background: white;
+  border-radius: 18px;
+  padding: 22px;
+}

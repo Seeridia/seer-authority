@@ -1,5 +1,6 @@
-import { languages, slugs, type SearchItem } from "@/lib/navigation";
+import { languages, sdkVersions, slugs, type SearchItem } from "@/lib/navigation";
 import { frontends, backends, matrix, backend, frontend, install, pythonInstall } from "@/lib/examples";
+import contracts from "@/lib/sdk-contract.json";
 import { readPage } from "@/lib/source";
 
 export const dynamic = "force-static";
@@ -7,21 +8,55 @@ export const dynamic = "force-static";
 export function GET() {
   const entries: SearchItem[] = [];
   for (const lang of languages) {
+    const zh = lang === "zh";
+    const extras = [
+      ["troubleshooting", "callback", zh ? "回调地址不一致" : "Callback URL mismatch", "invalid_request", zh ? "故障排查" : "Troubleshooting"],
+      ["quickstarts", "configure", zh ? "配置应用" : "Configure the app", "Express", "callback redirect_uri 回调地址 SEER_CLIENT_ID"],
+      ["oidc", "", zh ? "登记已有 OIDC 应用" : "Register an OIDC client", zh ? "连接信息" : "Connection settings", "callback 回调地址"],
+    ];
+    for (const [slug, id, heading, title, body] of extras) {
+      const query = slug === "quickstarts" ? "?pair=react-express" : undefined;
+      entries.push({ lang, slug, id, title, heading, body, query });
+    }
+    const releases = {
+      "0.2.0": ["embedded-release", zh ? "同页登录" : "Embedded sign-in"],
+      "0.1.4": ["brand-kit", zh ? "品牌资源" : "Brand assets"],
+      "0.1.0": ["preview-release", zh ? "公开预览" : "Public preview"],
+    };
+    for (const version of sdkVersions) {
+      const api = contracts[version];
+      const title = "SDK " + version;
+      function add(slug: string, id: string, heading: string, body: string) {
+        entries.push({ lang, slug, id, heading, body, title, version, query: "?version=" + version });
+      }
+      const [id, body] = releases[version];
+      entries.push({ lang, slug: "releases", id, heading: title, title: zh ? "更新日志" : "Changelog",
+        body, version, query: "?version=" + version });
+      add("components", "example", "SignInButton", [api.login, api.browser, api.react, api.vue, api.svelte,
+        "React Vue Svelte mountSignIn SeerAuth login 登录按钮"].join(" "));
+      add("reference", "request", "GET /auth/session", api.session + " " + api.server + " HTTP v1 会话");
+      if (api.brand) add("components", "brand", zh ? "品牌资源" : "Brand assets", "tokens.json button.css seer.svg");
+      if (api.visuals) add("components", "visuals", zh ? "主视觉" : "Backgrounds", "@seeridia/authority/brand/visuals/ SVG");
+      if (api.embedded) add("components", "embedded", zh ? "同页登录" : "Embedded sign-in", "embedded container SignInButton");
+      add("sdk", zh ? "本地诊断与初始化" : "setup-and-diagnostics", "create-authority",
+        "@seeridia/create-authority@" + version + " init --framework doctor --offline CLI " + api.frameworks.join(" ") +
+        (api.frontends.length ? " --frontend " + api.frontends.join(" ") + " --mode " + api.modes.join(" ") + " --embedded SEER_FRAME_ORIGIN" : ""));
+    }
     for (const slug of slugs) {
       const { title, description, structuredData } = readPage(lang, slug);
       if (slug === "quickstarts") {
-        for (const pair of matrix) {
+        for (const pair of matrix) for (const version of sdkVersions) {
           const { front, back, status } = pair;
           const heading = frontends[front] + " + " + backends[back];
           // Index identifiers from the snippets, including optional account mapping.
           const source = status === "protocol" ? "" : [
-            frontend(front, lang, back), ...backend(back, back !== "fastapi", true),
+            frontend(front, lang, back, version), ...backend(back, back !== "fastapi", true),
           ].map(([, snippet]) => snippet).join(" ");
           const identifiers = source.match(/@seeridia\/[\w/-]+|\b(?:SEER_\w+|SITE_DB_PATH|[A-Za-z]+[A-Z][a-zA-Z]+)\b/g);
-          const packages = status === "protocol" ? "" : install(pair, "npm", true);
-          const body = [front, back, ...new Set(identifiers ?? []), packages, back === "fastapi" ? "PyPI " + pythonInstall : ""].join(" ");
-          entries.push({ lang, slug, title, heading, body, id: "selected-guide",
-            query: "?" + new URLSearchParams({ frontend: front, backend: back }) });
+          const packages = status === "protocol" ? "" : install(pair, "npm", true, version);
+          const body = [front, back, ...new Set(identifiers ?? []), packages, back === "fastapi" ? "PyPI " + pythonInstall(version) : ""].join(" ");
+          entries.push({ lang, slug, title, heading, body, version, id: "selected-guide",
+            query: "?" + new URLSearchParams({ frontend: front, backend: back, version }) });
         }
       }
       for (const { id, content } of [{ id: "", content: "" }, ...structuredData.headings]) {
@@ -29,7 +64,12 @@ export function GET() {
           .filter((part) => (part.heading ?? "") === id)
           .map((part) => part.content);
         if (!id && description) text.unshift(description);
-        entries.push({ lang, slug, title, id, heading: content, body: text.join(" ") });
+        if (["availability", "frame-handoff", "embedded-host"].includes(id)) {
+          for (const version of sdkVersions) {
+            if (contracts[version].embedded) entries.push({ lang, slug, title, id, heading: content,
+              body: text.join(" ") + " embedded SDK " + version, version, query: "?version=" + version });
+          }
+        } else entries.push({ lang, slug, title, id, heading: content, body: text.join(" ") });
       }
     }
   }

@@ -1,0 +1,89 @@
+.ac-task {
+  width: min(460px, calc(100vw - 32px));
+  max-width: none;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 32px;
+  gap: 20px;
+  overflow-wrap: anywhere;
+  line-height: 22px;
+}
+.ac-task [data-slot="dialog-header"] {
+  gap: 8px;
+}
+.ac-task [data-slot="dialog-title"] {
+  font-size: 22px;
+  line-height: 32px;
+  font-weight: 700;
+  padding-right: 32px;
+}
+.ac-task [data-slot="dialog-close"] {
+  top: 26px;
+  right: 26px;
+  color: var(--muted-foreground);
+}
+.ac-task [data-slot="dialog-description"] {
+  line-height: 22px;
+}
+.ac-task form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.ac-task [data-slot="field"] {
+  gap: 8px;
+}
+.ac-task [data-slot="input-group"]:has([type="email"]) {
+  border-radius: var(--radius);
+}
+.ac-task [data-slot="input-group"]:has([autocomplete$="-password"]) {
+  height: 50px;
+  padding-inline: 7px 4px;
+}
+.ac-task [data-slot="input-group-control"][type="password"] {
+  letter-spacing: 0.16em;
+}
+.ac-task [data-slot="input-group-control"]::placeholder {
+  letter-spacing: normal;
+}
+.ac-task :where([data-slot="field"]) p,
+.ac-task :where(form) > p {
+  font-size: 13px;
+  line-height: 20px;
+}
+.ac-task [data-slot="dialog-footer"] {
+  display: flex;
+  flex-direction: row;
+  justify-content: stretch;
+  gap: 10px;
+  margin-top: 0;
+}
+.ac-task [data-slot="dialog-footer"] [data-slot="button"] {
+  height: 44px;
+}
+.ac-task .ac-properties > div:first-child {
+  border-top: 0;
+}
+.ac-key-help summary {
+  font-size: 14px;
+}
+.ac-key-help summary::-webkit-details-marker {
+  display: none;
+}
+.ac-key-help p {
+  margin-top: 8px;
+}
+.ac-keys {
+  max-height: 42dvh;
+  overflow: auto;
+  padding-inline: 4px;
+}
+
+.ac-task [data-slot="dialog-footer"] > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.ac-task [data-slot="dialog-footer"] .submit-action {
+  width: 100%;
+}

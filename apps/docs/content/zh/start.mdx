@@ -20,7 +20,7 @@ npx playwright install chromium
 npm run demo:sso
 ```
 
-启动器从 [SDK Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) 获取已发布的 `seeridia-authority-0.1.0.tgz`、`seeridia-authority-server-0.1.0.tgz` 和 `seer-blog-lab-0.1.0.tgz`，按 `tests/support/sdk.sha256` 逐个校验。若已[下载归档](/releases)，把三个文件放在相邻的 `seer-sdk/dist` 中，从中心仓库执行下列命令。
+启动器从 [SDK Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) 获取已发布的 `seeridia-authority-0.1.0.tgz`、`seeridia-authority-server-0.1.0.tgz` 和 `seer-blog-lab-0.1.0.tgz`，按 `tests/support/sdk.sha256` 逐个校验。若已下载这三个 0.1.0 归档，把三个文件放在相邻的 `seer-sdk/dist` 中，从中心仓库执行下列命令。
 
 ```bash
 SEER_SDK_PACKAGES="$(cd ../seer-sdk/dist && pwd)" npm run demo:sso

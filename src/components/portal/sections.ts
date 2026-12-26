@@ -1,10 +1,11 @@
 export const sections = {
-  overview: "概览",
-  profile: "个人资料",
+  overview: "首页",
+  apps: "应用",
   security: "登录与安全",
   sessions: "设备",
-  apps: "应用",
+  consents: "资料授权",
   activity: "账户活动",
+  profile: "个人资料",
 };
 export type Section = keyof typeof sections;
 
@@ -23,6 +24,8 @@ export type Profile = {
   github: boolean;
   githubAvailable: boolean;
   recentGithub: boolean;
+  recentEmail: boolean;
+  loginAlerts: boolean;
   passkeys: number;
   createdAt: string;
   avatar: string | null;
@@ -34,21 +37,27 @@ export type Device = {
   id: string;
   createdAt: string;
   expiresAt: string;
+  apps: DeviceApp[];
 };
 
+export type DeviceApp = { id: string; name: string; application: string | null; createdAt: string };
 export type Client = {
+  environment: string;
   id: string;
   name: string;
-  entry: string;
+  entry: string | null;
   application: string;
-  environment: string;
-  private: boolean;
-  requiresMfa: boolean;
+  favorite: boolean;
+  lastUsedAt: string | null;
+  privateRequired: boolean;
+  proofRequired: boolean;
+  status: "available" | "private" | "verification";
 };
 export type Consent = {
   clientId: string;
   name: string;
   host: string | null;
+  application: string | null;
   scopes: string[];
   updatedAt: string;
   version: string;
@@ -60,7 +69,8 @@ export type Activity = {
   title: string;
   description: string;
   decision: "allowed" | "denied";
-  method: "github" | "passkey" | "password" | null;
+  device: string | null;
+  method: "email" | "github" | "passkey" | "password" | null;
   createdAt: string;
 };
 export type ActivityPage = { items: Activity[]; next: string | null };

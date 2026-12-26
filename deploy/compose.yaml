@@ -107,6 +107,7 @@ services:
     networks: [default, storage]
     environment:
       <<: [*origins, *mail]
+      SEER_FRAME_ORIGIN: ${SEER_FRAME_ORIGIN:-}
       SEER_ALLOWED_CALLBACKS: ${SEER_ALLOWED_CALLBACKS:-}
     volumes:
       - ./.state/web:/run/secrets:ro

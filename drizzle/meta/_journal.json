@@ -57,6 +57,34 @@
       "when": 1798269924343,
       "tag": "0007_client_registration",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798286926153,
+      "tag": "0008_access_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798287452070,
+      "tag": "0009_portal",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798288797454,
+      "tag": "0010_legacy_access_bindings",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798289627897,
+      "tag": "0011_admission_start",
+      "breakpoints": true
     }
   ]
 }

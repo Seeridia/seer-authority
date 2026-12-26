@@ -557,3 +557,115 @@ aside {
     font-size: 14px;
   }
 }
+
+.blog-inline {
+  min-height: 100dvh;
+  background: var(--card);
+}
+.blog-inline nav,
+.blog-inline main {
+  width: min(1320px, 100%);
+  margin: auto;
+  padding-inline: min(4.85vw, 64px);
+}
+.blog-inline nav {
+  height: 80px;
+  gap: 24px;
+}
+.blog-inline .blog-logo {
+  margin-right: auto;
+  gap: 24px;
+}
+.blog-inline .blog-logo svg {
+  width: 24px;
+  height: 24px;
+  color: var(--primary);
+}
+.blog-inline main {
+  padding-block: 56px;
+  display: grid;
+  grid-template-columns: minmax(0, 704px) minmax(320px, 428px);
+  gap: min(4.55vw, 60px);
+  align-items: start;
+}
+.blog-inline article,
+.blog-inline section {
+  display: grid;
+  min-width: 0;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.blog-inline article {
+  font-size: 16px;
+  line-height: 26px;
+}
+.blog-inline article small,
+.blog-inline #discussion > p {
+  color: var(--muted-foreground);
+}
+.blog-inline .petals {
+  aspect-ratio: 704 / 296;
+  border-radius: 14px;
+  background: #66a2f2 url("/visuals/a-wide.svg") center / cover no-repeat;
+}
+.blog-inline section {
+  gap: 18px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+.blog-inline textarea {
+  height: 112px;
+  border-color: var(--border);
+  border-radius: 10px;
+}
+.blog-inline .blog-action {
+  border-radius: 10px;
+  min-height: 46px;
+}
+.blog-inline nav .sign {
+  width: min(288px, 40vw);
+  min-height: 36px;
+  padding-block: 6px;
+}
+.blog-inline .seer-brand {
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  mask: url("/embed/flower.svg") center / contain no-repeat;
+}
+.blog-inline nav .seer-brand {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 840px) {
+  .blog-inline main {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 28px;
+    gap: 28px;
+  }
+  .blog-inline nav {
+    gap: 12px;
+    height: 68px;
+  }
+  .blog-inline .blog-logo {
+    gap: 10px;
+  }
+  .blog-inline h1 {
+    font-size: 26px;
+    line-height: 36px;
+  }
+  .blog-inline section {
+    padding: 18px;
+  }
+}
+@media (max-width: 560px) {
+  .blog-inline nav a:not(.blog-logo) {
+    display: none;
+  }
+  .blog-inline nav .sign {
+    width: auto;
+    font-size: 14px;
+  }
+}

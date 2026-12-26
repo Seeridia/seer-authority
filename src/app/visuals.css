@@ -2,7 +2,8 @@
    palettes are shared. Only roles that change with a visual are overridden. */
 :root {
   --radius: 12px;
-  --artwork: url("/visuals/a.png");
+  --artwork: url("/visuals/a.svg");
+  --artwork-wide: url("/visuals/a-wide.svg");
   --shadow-subtle: 0 1px 3px #0f211b0e, 0 1px 1px #0f211b06;
   --shadow-menu: 0 8px 28px #0f211b17, 0 2px 6px #0f211b0d;
   --shadow-dialog: 0 24px 72px #0f211b24, 0 4px 18px #0f211b0f;
@@ -134,7 +135,8 @@
 }
 
 [data-visual="b"] {
-  --artwork: url("/visuals/b.png");
+  --artwork: url("/visuals/b.svg");
+  --artwork-wide: url("/visuals/b-wide.svg");
   --primary: #266e46;
   --primary-hover: #225f3f;
   --primary-pressed: #1d4f37;
@@ -178,7 +180,8 @@
 }
 
 [data-visual="c"] {
-  --artwork: url("/visuals/c.png");
+  --artwork: url("/visuals/c.svg");
+  --artwork-wide: url("/visuals/c-wide.svg");
   --primary: #283972;
   --primary-hover: #233264;
   --primary-pressed: #1f2b55;
@@ -222,7 +225,8 @@
 }
 
 [data-visual="d"] {
-  --artwork: url("/visuals/d.png");
+  --artwork: url("/visuals/d.svg");
+  --artwork-wide: url("/visuals/d-wide.svg");
   --primary: #a53756;
   --primary-hover: #8c304c;
   --primary-pressed: #742a42;
@@ -266,7 +270,8 @@
 }
 
 [data-visual="e"] {
-  --artwork: url("/visuals/e.png");
+  --artwork: url("/visuals/e.svg");
+  --artwork-wide: url("/visuals/e-wide.svg");
   --primary: #2466d7;
   --primary-hover: #2058b8;
   --primary-pressed: #1c4a9a;
@@ -310,7 +315,8 @@
 }
 
 [data-visual="f"] {
-  --artwork: url("/visuals/f.png");
+  --artwork: url("/visuals/f.svg");
+  --artwork-wide: url("/visuals/f-wide.svg");
   --primary: #af440f;
   --primary-hover: #953b10;
   --primary-pressed: #7b3312;
@@ -354,7 +360,8 @@
 }
 
 [data-visual="g"] {
-  --artwork: url("/visuals/g.png");
+  --artwork: url("/visuals/g.svg");
+  --artwork-wide: url("/visuals/g-wide.svg");
   --primary: #4945b5;
   --primary-hover: #3f3c9c;
   --primary-pressed: #353383;
@@ -398,7 +405,8 @@
 }
 
 [data-visual="h"] {
-  --artwork: url("/visuals/h.png");
+  --artwork: url("/visuals/h.svg");
+  --artwork-wide: url("/visuals/h-wide.svg");
   --primary: #055b50;
   --primary-hover: #064f47;
   --primary-pressed: #07423e;

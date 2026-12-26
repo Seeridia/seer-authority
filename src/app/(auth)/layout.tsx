@@ -1,41 +1,48 @@
-"use client";
-import { ShieldCheck } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { ChevronDown } from "lucide-react";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
-import { AccountInfo } from "@/components/auth-info";
+import { AccountInfo, LoginHelp } from "@/components/auth-info";
 import { Brand, ThemeToggle } from "@/components/brand";
-import { Separator } from "@/components/ui/separator";
+import { getRuntime } from "@/server/runtime";
 
-export default function AuthLayout({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const request = path === "/consent" || path === "/challenge";
+export default async function AuthLayout({ children }: { children: ReactNode }) {
+  const h = await headers();
+  let mail = false;
+  let github = false;
+  try {
+    const { settings } = getRuntime();
+    if (h.get("host") === new URL(settings.origin).host) {
+      mail = !!settings.mailer;
+      github = !!settings.github;
+    }
+  } catch {
+    // Let the page show its unavailable state without advertising providers.
+  }
   return (
-    <main className={request ? "request-shell" : "auth-shell"}>
+    <main className="auth-shell">
       <div className="auth-landscape" aria-hidden="true" />
       <section className="auth-area" aria-label="SEER Authority">
         <div className="auth-toolbar">
           <Brand size="compact" />
-          <ThemeToggle />
+          <LoginHelp mail={mail} github={github} />
         </div>
         <div className="auth-middle">
-          <div className="auth-content">
-            <div className="auth-brand">
-              <Brand size={request ? "header" : "full"} />
-            </div>
-            {children}
-          </div>
+          <div className="auth-content">{children}</div>
         </div>
-        {request ? (
-          <footer className="request-footer">
-            <ShieldCheck aria-hidden="true" size={15} /> 由 SEER Authority 确认你的身份
-          </footer>
-        ) : (
-          <footer className="auth-footer">
-            <AccountInfo topic="terms" />
-            <Separator orientation="vertical" />
-            <AccountInfo topic="privacy" />
-          </footer>
-        )}
+        <footer className="auth-footer">
+          <AccountInfo topic="terms" />
+          <AccountInfo topic="privacy" />
+          <details className="auth-preferences">
+            <summary>
+              简体中文
+              <ChevronDown size={18} aria-hidden="true" />
+            </summary>
+            <div>
+              外观
+              <ThemeToggle />
+            </div>
+          </details>
+        </footer>
       </section>
     </main>
   );

@@ -5,6 +5,7 @@ import { z } from "zod";
 export type ClientOptions = {
   origin: string;
   issuer: string;
+  frameOrigin?: string;
   clientId: string;
   clientSecret: string;
   serviceOrigin: string;
@@ -41,6 +42,15 @@ export async function connect(options: ClientOptions) {
     !serviceKey
   )
     throw new Error("Invalid SEER client configuration");
+  const frame = options.frameOrigin && secureOrigin(options.frameOrigin);
+  if (
+    frame &&
+    ([origin, provider.origin, serviceOrigin].some(
+      (url) => new URL(url).hostname === new URL(frame).hostname,
+    ) ||
+      /[*,;]/.test(frame))
+  )
+    throw new Error("Expected a separate frame origin");
   const callback = `${origin}/callback`;
   const config = await oidc.discovery(
     provider,
@@ -78,7 +88,7 @@ export async function connect(options: ClientOptions) {
     return transport ? transport(url, init) : fetch(url, init);
   }
 
-  async function begin(method: Method) {
+  async function begin(method: Method, embedded = false) {
     const checks = {
       pkceCodeVerifier: oidc.randomPKCECodeVerifier(),
       expectedState: oidc.randomState(),
@@ -93,6 +103,11 @@ export async function connect(options: ClientOptions) {
       code_challenge: await oidc.calculatePKCECodeChallenge(checks.pkceCodeVerifier),
       code_challenge_method: "S256",
     });
+    if (embedded) {
+      if (!frame || !["seer", "switch"].includes(method))
+        throw new Error("Unsupported embedded login");
+      return { url: `${frame}/api/v1/frame${url.search}`, checks };
+    }
     if (method === "switch") url.searchParams.set("prompt", "select_account");
     if (method === "password") url.searchParams.set("prompt", "login");
     if (method === "github" || method === "passkey") url.searchParams.set("seer_method", method);

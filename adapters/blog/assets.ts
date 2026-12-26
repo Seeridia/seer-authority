@@ -70,13 +70,20 @@ export async function embedAssets() {
   };
 }
 
-export async function blogAssets() {
+export async function blogAssets(frameOrigin?: string) {
+  if (
+    frameOrigin &&
+    (new URL(frameOrigin).origin !== frameOrigin ||
+      !frameOrigin.startsWith("https://") ||
+      /[*,;]/.test(frameOrigin))
+  )
+    throw new Error("Invalid frame origin");
   const [widget, entry, style, theme, cover] = await Promise.all([
     embedAssets(),
     bundle("article"),
     load("adapters/blog/article.css"),
     load("src/app/visuals.css"),
-    load("public/visuals/b.png"),
+    load("public/visuals/b-wide.svg"),
   ]);
   const files = new Map<string, string>();
   const fonts = await Promise.all(
@@ -98,16 +105,25 @@ export async function blogAssets() {
     if (path === "/embed/site.css")
       return css([theme.toString(), ...fonts, style.toString()].join("\n"));
     if (path === "/embed/article.js") return js(entry);
-    if (path === "/visuals/b.png") return send("image/png", cover);
+    if (path === "/visuals/a-wide.svg" && frameOrigin)
+      return send("image/svg+xml", await load("public/visuals/a-wide.svg"));
+    if (path === "/visuals/b-wide.svg") return send("image/svg+xml", cover);
     if (!["/", "/discussion", "/button"].includes(path)) return widget(path);
     const compact = path === "/button",
       dark = path === "/discussion";
-    return html(`<!doctype html><html lang="zh-CN" data-visual="${dark ? "g" : compact ? "a" : "b"}" class="${dark ? "dark" : ""}">
+    const page =
+      html(`<!doctype html><html lang="zh-CN"${frameOrigin ? " data-embedded" : ""} data-visual="${frameOrigin ? "a" : dark ? "g" : compact ? "a" : "b"}" class="${dark ? "dark" : ""}">
     <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>把春天画进一张封面 · Blog</title>
+    <title>${frameOrigin ? "一组花瓣的八种变化" : "把春天画进一张封面"} · Blog</title>
     <link rel="stylesheet" href="/embed/login.css">
     <link rel="stylesheet" href="/embed/site.css"></head>
     <body>${compact ? '<main class="single"><h1>登录 Blog</h1><seer-login target="button" variant="button"></seer-login><a href="/">返回文章</a></main><script type="module" src="/embed/login.js"></script>' : '<div id="app"></div><script type="module" src="/embed/article.js"></script>'}
     <noscript>请启用 JavaScript 以使用站内登录。</noscript></body></html>`);
+    if (frameOrigin)
+      page.headers.set(
+        "content-security-policy",
+        `${security["content-security-policy"]}; frame-src 'self' ${frameOrigin}`,
+      );
+    return page;
   };
 }

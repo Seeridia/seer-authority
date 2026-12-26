@@ -1,7 +1,25 @@
 ---
-title: Troubleshooting
-description: Diagnose login, session and deployment failures by symptom or error code.
+title: Troubleshoot sign-in
+description: Locate the failing step. Keep secrets, verification codes, tokens and complete callback parameters private.
 ---
+
+<h2 id="callback"><span className="error-code">invalid_request</span> Callback URL mismatch</h2>
+
+Check that the client is enabled. Match the callback exactly. The request below has an extra trailing slash.
+
+```text
+Registered    https://blog.example.org/auth/callback
+Requested     https://blog.example.org/auth/callback/
+```
+
+| Symptom | Check |
+| --- | --- |
+| 401 · Anonymous | Sign in again and check the site session |
+| 403 · Access denied | Check the account and app policy |
+| 503 · Unavailable | Restore the verification service before retrying |
+| Method unavailable | Check this browser and linked credentials |
+
+<Notice>Hide management data while checks are unavailable. Preserve drafts.</Notice>
 
 Record the step, time, package versions, HTTP status and a redacted reference. Exclude cookies, authorization codes, raw callback URLs, tokens and request bodies from shared logs.
 
@@ -9,7 +27,7 @@ Record the step, time, package versions, HTTP status and a redacted reference. E
 
 For `E404` or `ETARGET`, check that your npm registry resolves every exact version. If it lacks an SDK package, select GitHub Release in the [stack picker](/quickstarts) or [verify the downloaded archives](/releases) and select Local tgz. Install the browser core, framework and required server packages **in one invocation**. Check resolution with `npm ls @seeridia/authority`.
 
-For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]==0.1.0'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [PyPI installation](/sdk).
+For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [PyPI installation](/sdk).
 
 ## Discovery or exchange fails
 

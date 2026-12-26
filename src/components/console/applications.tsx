@@ -30,6 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
+import { ClientPage, DirectoryList } from "./application-pages";
 import { EventDetail } from "./audit";
 import { ClientEditor, Policy } from "./client-editor";
 import { Choice, Details, Heading, Search, Status, Task, Tile } from "./common";
@@ -662,6 +663,7 @@ export function ApplicationList({ clientId }: { clientId?: string }) {
   const { revision } = useAdmin();
   const apps = useResource<Apps>("admin/clients", revision);
   const groups = useResource<{ items: Group[] }>("admin/groups", revision);
+  const params = useSearchParams();
   const item = apps.data?.items.find((client) => client.id === clientId);
   if (!apps.data)
     return (
@@ -669,16 +671,19 @@ export function ApplicationList({ clientId }: { clientId?: string }) {
         <Loading {...apps} />
       </Screen>
     );
+  if (!clientId && !params.has("catalog")) return <DirectoryList apps={apps.data} />;
   if (!clientId) return <ClientDirectory apps={apps.data} groups={groups.data?.items} />;
   return (
-    <Screen page="clients" title="应用详情">
+    <Screen page="clients" title={item?.name ?? "应用详情"}>
       {item ? (
-        <ClientView
-          key={`${item.id}.${item.version}`}
-          item={item}
-          groups={groups.data?.items}
-          apps={apps.data}
-        />
+        <ClientPage item={item}>
+          <ClientView
+            key={`${item.id}.${item.version}`}
+            item={item}
+            groups={groups.data?.items}
+            apps={apps.data}
+          />
+        </ClientPage>
       ) : (
         <Nothing title="未找到此应用" />
       )}

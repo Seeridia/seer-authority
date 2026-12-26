@@ -1,5 +1,6 @@
 import { readJson } from "../body";
 import { denied, type Identity, rejected, unavailable } from "./common";
+import { emailLogin } from "./email-login";
 import { factorRequest } from "./factors";
 import { githubCallback, githubRequest } from "./github-link";
 import { lifecycle } from "./lifecycle";
@@ -15,6 +16,7 @@ export async function identityRequest(app: Identity, req: Request, action: strin
   try {
     if (action === "sign-in") return await signIn(app, req, data);
     if (action === "complete-login") return await completeLogin(app, req, data);
+    if (action.startsWith("email/")) return await emailLogin(app, req, action, data);
     if (action.startsWith("github/")) return await githubRequest(app, req, action, data);
     if (action.startsWith("passkey/")) return await passkeyRequest(app, req, action, data);
     if (action.startsWith("factor/") || action === "change-password")

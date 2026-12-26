@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { AuthField } from "./auth-fields";
 import { CredentialProof, Issue, postIdentity, problem } from "./identity-ui";
 import { credentialPrompt } from "./login-methods";
+import { Added, BindEmail } from "./portal/bind-email";
 import { Detail, GithubMark, Task, TaskActions, Tile } from "./portal/common";
 import type { Profile } from "./portal/sections";
 import { Button } from "./ui/button";
@@ -92,6 +93,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   const [manage, setManage] = useState(provider === "passkey" && !!keys.length && !addKey);
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);
   const [sent, setSent] = useState(false);
   const [check, setCheck] = useState(false);
   const [unknown, setUnknown] = useState(false);
@@ -110,7 +112,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
         ? "申请后将退出其他设备并暂停新的应用授权。新邮箱确认前，原邮箱依然有效。"
         : "用于接收安全提醒。请使用你能收取确认邮件的地址。",
     password: passwordless
-      ? `设置后请重新登录。你可以使用 ${profile.username ?? "用户名"} 和密码，也可以继续使用 GitHub。`
+      ? `设置后请重新登录。你可以使用 ${profile.username ?? "邮箱"} 和密码，也可以继续使用原来的登录方式。`
       : "修改密码后，所有设备都需要重新登录。",
     github: profile.github
       ? "解除后不能再通过 GitHub 登录，仍可使用密码登录。"
@@ -123,7 +125,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     email: "发送确认邮件",
     password: passwordless ? "保存密码" : "保存新密码",
     github: profile.github ? "解除绑定" : "前往 GitHub 授权",
-    passkey: selection ? "确认移除" : "在设备上继续",
+    passkey: selection ? "确认移除" : "继续",
   }[provider];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -153,6 +155,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
       if (provider === "passkey" && !selection) {
         const message = await credentialPrompt("register", data);
         if (message) setIssue(message);
+        else setAdded(true);
         return;
       }
       const action = {
@@ -188,6 +191,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     }
   }
 
+  if (added) return <Added />;
   if (sent)
     return (
       <Task
@@ -255,11 +259,31 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
         <Button onClick={() => setManage(true)}>管理通行密钥</Button>
       </Task>
     );
-  if (passwordless && (!profile.recentGithub || check)) {
+  if (passwordless && ((!profile.recentGithub && !profile.recentEmail) || check)) {
+    if (!profile.github && profile.confirmed)
+      return (
+        <Task
+          title="重新确认身份"
+          description="请使用邮箱验证码重新登录，再于 5 分钟内返回安全设置完成操作。"
+          close={back}
+        >
+          <Button nativeButton={false} render={<a href="/sign-in" />}>
+            重新登录
+          </Button>
+        </Task>
+      );
     return <VerifyGithub available={profile.githubAvailable && profile.github} close={back} />;
   }
+  if (provider === "email" && !profile.confirmed && !profile.changing)
+    return <BindEmail profile={profile} close={back} reverify={() => setCheck(true)} />;
   return (
-    <Task title={title} description={description} close={back} busy={busy}>
+    <Task
+      icon={provider === "passkey" && !selection ? "fingerprint-dialog" : undefined}
+      title={title}
+      description={description}
+      close={back}
+      busy={busy}
+    >
       <form method="post" onSubmit={submit}>
         {provider === "email" && (
           <AuthField
@@ -275,13 +299,13 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
           />
         )}
         {provider === "passkey" && !selection && <KeyFields />}
-        <div className={passwordless && !profile.mfa ? "sr-only" : "contents"}>
+        {(!passwordless || profile.mfa) && (
           <CredentialProof
             mfa={profile.mfa}
             passwordless={passwordless}
             recentGithub={profile.recentGithub}
           />
-        </div>
+        )}
         {provider === "password" && (
           <>
             <AuthField

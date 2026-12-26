@@ -1,4 +1,10 @@
-import { sdk, version, type Lang } from "./navigation";
+import contracts from "./sdk-contract.json" with { type: "json" };
+import { sdk, version as current, type SdkVersion, type Lang } from "./navigation";
+
+export const embeddedRequirement = {
+  zh: "同页登录需要 SDK 0.2.0 与 SEER Authority 当前 main 源码构建的身份中心。v0.1.0 预建镜像不支持该方式。",
+  en: "Embedded sign-in requires SDK 0.2.0 and a build from the current SEER Authority main source. The prebuilt v0.1.0 images lack this flow.",
+};
 
 export const frontends = { browser: "JavaScript", react: "React", vue: "Vue", svelte: "Svelte" };
 export const backends = {
@@ -34,9 +40,9 @@ const sources = ["npm", "release", "local"] as const;
 export type PackageSource = typeof sources[number];
 export const defaultPackageSource: PackageSource = "npm";
 export const packageSources = [defaultPackageSource, ...sources.filter((source) => source !== defaultPackageSource)];
-export const pythonInstall = `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
+export const pythonInstall = (version: SdkVersion = current) => `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
 
-export function install({ front, back }: Pair, source: PackageSource, enhanced = false) {
+export function install({ front, back }: Pair, source: PackageSource, enhanced = false, version: SdkVersion = current) {
   const packages = ["authority"];
   if (front !== "browser") packages.push("authority-" + front);
   if (back !== "fastapi") packages.push("authority-server");
@@ -50,14 +56,16 @@ export function install({ front, back }: Pair, source: PackageSource, enhanced =
   const args = packages.map((name) => source === "npm"
     ? `@seeridia/${name}@${version}`
     : `${path}/seeridia-${name}-${version}.tgz`);
-  return "npm install --save-exact" + (back === "fastapi" ? "" : " pg@8.23.1") + deps[back] + " \\\n  " + args.join(" \\\n  ");
+  return "npm install --save-exact" + (back === "fastapi" ? "" : " pg@8.23.1") + deps[back] + " \\\n  " + args.join(source === "npm" ? " " : " \\\n  ");
 }
 
 type Part = [title: string, code: string];
 
-export function frontend(front: Front, lang: Lang, back?: Back): Part {
+export function frontend(front: Front, lang: Lang, back?: Back, version: SdkVersion = current, embedded = false): Part {
+  const api = contracts[version];
+  const mode = embedded && api.embedded ? "embedded" : "popup";
   const locale = lang === "zh" ? "zh-CN" : "en";
-  const css = "import '@seeridia/authority/style.css'";
+  const css = "import '@seeridia/authority/style.css'" + (api.brand ? "\nimport '@seeridia/authority/brand/button.css'" : "");
   const source = back === "next" ? "next/client" : front;
   switch (front) {
     case "browser":
@@ -67,7 +75,7 @@ ${css}
 const host = document.querySelector('#sign-in')
 const client = createAuth()
 const widget = mountSignIn(host, {
-  client, mode: 'popup', returnTo: '/articles', locale: '${locale}'
+  client, mode: '${mode}', returnTo: '/articles', locale: '${locale}'
 })
 export function cleanup() {
   widget.dispose()
@@ -81,7 +89,7 @@ ${css}
 export default function SignIn() {
   const { status } = useSession()
   if (status === 'authenticated') return <UserMenu locale="${locale}" />
-  return <SignInButton mode="popup" returnTo="/articles" locale="${locale}" />
+  return <SignInButton mode="${mode}" returnTo="/articles" locale="${locale}" />
 }`];
     case "vue":
       if (back === "nuxt") return ["app/pages/articles.vue", `<script setup>
@@ -91,7 +99,7 @@ const session = useSeerSession()
 
 <template>
   <SeerUserMenu v-if="session.user" locale="${locale}" />
-  <SeerSignInButton v-else mode="popup" return-to="/articles" locale="${locale}" />
+  <SeerSignInButton v-else mode="${mode}" return-to="/articles" locale="${locale}" />
 </template>`];
       return ["SignIn.vue", `<script setup>
 import { SignInButton, UserMenu, useSession } from '@seeridia/authority-vue'
@@ -101,19 +109,19 @@ const session = useSession()
 
 <template>
   <UserMenu v-if="session.user" locale="${locale}" />
-  <SignInButton v-else mode="popup" return-to="/articles" locale="${locale}" />
+  <SignInButton v-else mode="${mode}" return-to="/articles" locale="${locale}" />
 </template>`];
     case "svelte":
       return ["SignIn.svelte", `<script>
   import { SignInButton, UserMenu, useSession } from '@seeridia/authority-svelte'
-  ${css}
+  ${css.replaceAll("\n", "\n  ")}
   const session = useSession()
 </script>
 
 {#if $session.user}
   <UserMenu locale="${locale}" />
 {:else}
-  <SignInButton mode="popup" returnTo="/articles" locale="${locale}" />
+  <SignInButton mode="${mode}" returnTo="/articles" locale="${locale}" />
 {/if}`];
   }
 }

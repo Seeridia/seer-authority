@@ -1,7 +1,38 @@
 ---
-title: 自托管身份中心
-description: 从源码部署单机实例，检查网关、数据库与首位管理员。
+title: 自托管 SEER Authority
+description: 从本地示例开始，检查身份中心、应用回调与管理入口。
 ---
+
+## 运行本地示例
+
+准备 Node.js 24、npm 11、OpenSSL 3 与 Chromium。使用普通用户进入包含 `demo:blog` 脚本的中心源码目录。
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm run demo:blog
+```
+
+打开终端显示的地址，登录后回到文章发表评论。要体验双应用登录，请按[本地体验](/start)操作。
+
+## 配置正式环境
+
+| 范围 | 检查项 |
+| --- | --- |
+| 域名 | 外部访问地址、HTTPS 与回调地址一致 |
+| 数据 | 使用持久化 PostgreSQL，验证备份可恢复 |
+| 管理员 | 限制管理入口，保留可恢复的管理员 |
+| 应用 | 分别测试允许、拒绝和撤销访问 |
+
+## 同页登录的版本要求 [#embedded-host]
+
+<Notice caution>同页登录需要从 SEER Authority 当前 `main` 源码构建身份中心，并使用 SDK 0.2.0。下方 v0.1.0 预建镜像不支持通用同页登录。仅升级 SDK 或设置环境变量无法启用该功能。</Notice>
+
+需要同页登录时，请跳过下方 v0.1.0 的安装命令。按 [Authority main 的自托管说明](https://github.com/Seeridia/seer-authority-oss/blob/main/docs/self-host.md)构建，记录使用的提交。为登录框配置独立 HTTPS 主机，在中心、网关和业务后端设置相同的 `SEER_FRAME_ORIGIN`。登记网站来源与完整回调后，按[同页登录条件](/identity#availability)验证。
+
+## 升级与恢复
+
+先阅读[更新日志](/releases)，备份配置及数据库，在独立环境验证迁移。回滚时成套恢复兼容的应用与数据版本。
 
 以下针对 v0.1.0 预览源码。需要非 root 的 Unix 用户、Node.js 24、OpenSSL 3、Docker 和 Compose v2。示例使用合成域名，替换为自己控制的 HTTPS 地址。确认[发行状态](/releases)后选择已审查的代码版本。
 

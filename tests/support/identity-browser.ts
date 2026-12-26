@@ -8,7 +8,7 @@ import { relyingParty } from "./protocol";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const path = (page: Page, destination: string) =>
   page.waitForURL((url) => url.pathname === destination);
-const githubButton = (page: Page) => button(page, "使用 GitHub 登录");
+const githubButton = (page: Page) => button(page, "使用 GitHub 继续");
 
 async function checkPage(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
@@ -25,8 +25,9 @@ async function themes(page: Page, origin: string) {
   for (const visual of "abcdefgh") {
     await page.evaluate((value) => sessionStorage.setItem("seer.visual", value), visual);
     await page.reload();
+    await page.locator("#address:enabled").waitFor();
+    const preferences = page.locator(".auth-preferences summary");
     for (const mode of ["light", "dark"]) {
-      await button(page, mode === "light" ? "切换到深色模式" : "切换到浅色模式").waitFor();
       const data = await page.evaluate(async () => {
         const root = document.documentElement;
         const element = document.querySelector(".auth-landscape");
@@ -56,7 +57,7 @@ async function themes(page: Page, origin: string) {
       });
       assert.equal(data.visual, visual);
       assert.equal(data.dark, mode === "dark");
-      assert.equal(data.url, `/visuals/${visual}.png`);
+      assert.equal(data.url, `/visuals/${visual}.svg`);
       assert.deepEqual([data.width, data.height], [734, 1056]);
       assert.equal(data.primary, data.color);
       colors.add(data.color);
@@ -71,8 +72,29 @@ async function themes(page: Page, origin: string) {
         );
       });
       await checkPage(page, `visual-${visual}-${mode}`);
+      await preferences.click();
       await button(page, mode === "light" ? "切换到深色模式" : "切换到浅色模式").click();
+      await preferences.click();
     }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const banner = await page.locator(".auth-middle").evaluate(async (node) => {
+      const style = getComputedStyle(node, "::before");
+      const src = style.backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
+      if (!src || new URL(src).origin !== location.origin) throw new Error("Missing local banner");
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return [new URL(src).pathname, image.naturalWidth, image.naturalHeight, style.height];
+    });
+    assert.deepEqual(banner, [`/visuals/${visual}-wide.svg`, 1440, 810, "128px"]);
+    await checkPage(page, `visual-${visual}-mobile`);
+    await page.setViewportSize({ width: 1920, height: 800 });
+    const wide = await page
+      .locator(".auth-landscape")
+      .evaluate((node) => getComputedStyle(node).backgroundImage);
+    assert.ok(wide.includes(`/visuals/${visual}-wide.svg`));
+    await checkPage(page, `visual-${visual}-ultrawide`);
+    await page.setViewportSize({ width: 1468, height: 1056 });
   }
   assert.equal(colors.size, 16);
   console.log("PASS all eight static visuals, matching logo and action, light and dark");
@@ -125,6 +147,9 @@ export async function identityBrowser(
     await checkPage(page, "github-only");
     await field.fill("orbitreader");
     await button(page, "创建账户").click();
+    await page.getByRole("heading", { name: "账户已创建" }).waitFor();
+    await button(page, "进入个人中心").click();
+    phase("GitHub first login, personal overview");
     await path(page, "/account/overview");
     await button(page, "进入概览").waitFor();
     await checkPage(page, "github-overview");
@@ -140,6 +165,7 @@ export async function identityBrowser(
     assert.equal(await page.locator("#proof-pw").count(), 0);
     await button(page, "保存密码").click();
     await path(page, "/sign-in");
+    await button(page, "使用用户名和密码").click();
     await page.locator("#email").fill("orbitreader");
     await page.locator("#password").fill(phrase);
     await button(page, "登录").click();
@@ -159,10 +185,13 @@ export async function identityBrowser(
     await button(page, "创建账户").click();
     await page.getByText(/该用户名已被使用/).waitFor();
     await checkPage(page, "github-taken");
-    await button(page, "已有 SEER 账户？去关联").click();
+    await button(page, "关联已有账户").click();
+    await page.getByRole("heading", { name: "关联 GitHub" }).waitFor();
+    await page.locator("#address").waitFor();
+    await button(page, "使用用户名和密码").click();
     await page.locator("#email").fill(owner.email);
     await page.locator("#password").fill(owner.password);
-    await button(page, "登录并继续").click();
+    await button(page, "验证已有账户").click();
     await button(page, "确认关联").waitFor();
     await checkPage(page, "github-link");
     await button(page, "确认关联").click();

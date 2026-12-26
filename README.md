@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md) · [Documentation](https://authority-docs.seeridia.top/en/) · [SDKs](https://github.com/Seeridia/seer-sdk) · [Releases](https://github.com/Seeridia/seer-authority-oss/releases)
 
-**0.1.0 public preview.** Self-hosted OpenID Connect identity provider, account portal and private operator console. Integrate with a standard confidential OIDC client or add a same-origin login to an existing application using SEER SDKs.
+**Public preview.** Self-hosted OpenID Connect identity provider, account portal and private operator console. Integrate with a standard confidential OIDC client or add a same-origin login to an existing application using SEER SDKs.
 
 ## Local demo
 
@@ -24,9 +24,11 @@ For Linux AMD64, download the [v0.1.0 image archive](https://github.com/Seeridia
 
 Start with [the operator guide](docs/self-host.md). The Compose setup binds TLS listeners on loopback. Supply your own HTTPS origin, certificates, SMTP credentials and private access controls before use. Follow the one-time first administrator procedure. There is no default administrator or universal password.
 
-In the operator console, create a client per environment. Grant only the necessary scopes, register the exact callback URL, deliver credentials out of band and explicitly enable the client. The issuer is the configured HTTPS origin followed by `/api/auth`. Read its discovery document at `/api/auth/.well-known/openid-configuration`. Standard web clients use authorization code with S256 PKCE, state and nonce. The [Spring Security sample](examples/standard-oidc) uses standard middleware. The [SDKs](https://github.com/Seeridia/seer-sdk) include embedded sign-in, PostgreSQL or Redis sessions, Python, and optional [enhanced admission](docs/contracts/access.openapi.yaml).
+In the operator console, create a client per environment. Grant only the necessary scopes, register the exact callback URL, deliver credentials out of band and explicitly enable the client. The issuer is the configured HTTPS origin followed by `/api/auth`. Read its discovery document at `/api/auth/.well-known/openid-configuration`. Standard web clients use authorization code with S256 PKCE, state and nonce. The [Spring Security sample](examples/standard-oidc) uses standard middleware. The [SDKs](https://github.com/Seeridia/seer-sdk) support PostgreSQL or Redis sessions, Python, and optional [enhanced admission](docs/contracts/access.openapi.yaml).
 
-An authenticated identity is not an administrator. Business authorization remains in the relying application. A registration-only policy cannot grant a privileged session. Enhanced admission requires the service identity and an online check. Keep private and public traffic separated. Never use a deployment's live credentials or database with the demos.
+New accounts inherit the application’s default access decision. New clients start closed. Bind an access policy before sending users to the application. For same-page sign-in, build Authority from the current main branch and use SDK 0.2.0. The v0.1.0 images predate this feature. See the [integration notes](docs/architecture.md).
+
+Applications decide who can perform administrative actions. Business authorization remains in the relying application. A registration-only policy cannot grant a privileged session. Enhanced admission requires the service identity and an online check. Keep private and public traffic separated. Never use a deployment's live credentials or database with the demos.
 
 ## Develop and verify
 

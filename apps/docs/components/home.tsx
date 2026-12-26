@@ -1,52 +1,55 @@
-import { ArrowRight, ArrowUpRight, BookOpen, Boxes, Braces, FileCode2, KeyRound, Network, Rocket, ScrollText, Server, SquareTerminal, UserRoundCog, Wrench } from "lucide-react";
-import { url, version, type Lang, type NavPage } from "@/lib/navigation";
+import { label, url, type Lang } from "@/lib/navigation";
 import { Illustration } from "./illustration";
+import { Asset } from "./asset";
 
-export const icons = {
-  start: Rocket, quickstarts: KeyRound, oidc: Network, components: Boxes, sdk: FileCode2,
-  reference: Braces, "self-host": Server, manage: UserRoundCog, troubleshooting: Wrench, releases: ScrollText,
-};
+const stacks = [
+  [["React", "react-express"], ["Vue", "vue"], ["Svelte", "svelte-fastify"], ["Next.js", "react-next"], ["Nuxt", "vue-nuxt"]],
+  [["Express", "react-express"], ["FastAPI", "react-fastapi"], ["Fastify", "svelte-fastify"], ["Hono", "browser-hono"]],
+];
 
-export function Home({ lang, pages }: { lang: Lang; pages: NavPage[] }) {
+export function Home({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
   const routes = [
-    ["quickstarts", zh ? "给网站加登录" : "Add sign-in to a site", zh ? "按技术栈获取接入代码和验证步骤。" : "Pick a frontend and backend for a tailored guide."],
-    ["self-host", zh ? "自托管身份中心" : "Host your own issuer", zh ? "使用 Docker Compose 部署独立实例。" : "Deploy your own instance with Docker Compose."],
-    ["oidc", zh ? "使用已有 OIDC 客户端" : "Use an OIDC client", zh ? "配置发现地址、授权码流程和 PKCE。" : "Configure discovery, authorization code and PKCE."],
-  ] as const;
-  return (
-    <main id="main" className="container home">
-      <section className="hero">
-        <div>
-          <a className="version" href={url(lang, "releases")}>v{version} <span/> {zh ? "公开预览" : "Public preview"}</a>
-          <h1>SEER Authority</h1>
-          <p>{zh ? "开源的统一身份认证中心。为网站接入单点登录，或自托管 OpenID Connect 服务。" : "An open source identity provider. Add single sign-on to your site or run OpenID Connect on your own infrastructure."}</p>
-          <div className="actions">
-            <a className="button primary" href={url(lang, "quickstarts")}>{zh ? "选择接入路径" : "Choose your stack"} <ArrowRight size={17}/></a>
-            <a className="button" href={url(lang, "start")}><SquareTerminal size={18}/>{zh ? "本地体验" : "Run the demo"}</a>
-          </div>
+    ["identity", "fingerprint", zh ? "身份认证" : "Authentication", zh ? "注册、登录与账户关联" : "Registration, sign-in and account linking"],
+    ["access", "shield", label(lang, "access"), zh ? "谁可以进入你的应用" : "Who can access your app"],
+    ["components", "panels", zh ? "界面组件" : "UI components", zh ? "预览登录按钮与账户状态" : "Preview the sign-in button and account states"],
+    ["self-host", "server", label(lang, "self-host"), zh ? "安装、配置与升级" : "Installation, setup and upgrades"],
+  ];
+  return <main id="main" className="home">
+    <section className="hero">
+      <div className="hero-copy">
+        <div className="eyebrow">SEER AUTHORITY    /    DOCS</div>
+        <h1>{zh ? "为网站接入 SEER 登录" : "Add SEER sign-in to your site"}</h1>
+        <p>{zh ? "选择前端和服务端框架，运行第一个登录示例。" : "Choose a frontend and backend to run your first sign-in example."}</p>
+        <div className="actions">
+          <a className="button primary" href={url(lang, "quickstarts")}><Asset name="primary-arrow"/>{label(lang, "quickstarts")}</a>
+          <a className="button" href={url(lang, "sdk")}>{zh ? "查看 SDK" : "Browse SDKs"}</a>
         </div>
-        <Illustration/>
+      </div>
+      <Illustration/>
+    </section>
+    <div className="routes">
+      {routes.map(([slug, icon, title, desc]) => <a key={slug} href={url(lang, slug)}>
+        <div><span className="tile"><Asset name={icon}/></span><Asset name="card-arrow"/></div>
+        <h2>{title}</h2><p>{desc}</p>
+      </a>)}
+    </div>
+    <div className="resources">
+      <section>
+        <div><h2>{zh ? "选择技术栈" : "Choose your stack"}</h2><a href={url(lang, "sdk")}>{zh ? "全部 SDK" : "All SDKs"}</a></div>
+        {stacks.map((row, i) => <div key={i} className="actions">{row.map(([name, pair]) =>
+          <a key={name} className="button" href={pair === "vue" ? url(lang, "components") + "?frontend=vue" : url(lang, "quickstarts") + "?pair=" + pair}>{name}</a>
+        )}</div>)}
       </section>
-      <h2>{zh ? "从这里开始" : "Get started"}</h2>
-      <div className="routes">
-        {routes.map(([slug, title, description]) => {
-          const Icon = icons[slug];
-          return <a key={slug} href={url(lang, slug)}>
-            <span className="route-icon"><Icon size={23}/></span><ArrowUpRight className="arrow" size={19}/>
-            <h3>{title}</h3><p>{description}</p>
-          </a>;
-        })}
-      </div>
-      <h2>{zh ? "按主题浏览" : "Browse by topic"}</h2>
-      <div className="topics">
-        {pages.filter(({ slug }) => !["start", "quickstarts", "self-host", "oidc"].includes(slug)).map(({ slug, title, description }) => {
-          const Icon = icons[slug as keyof typeof icons] ?? BookOpen;
-          return <a key={slug} href={url(lang, slug)}>
-            <Icon size={21}/><div><h3>{title}</h3><p>{description}</p></div><ArrowRight className="arrow" size={16}/>
-          </a>;
-        })}
-      </div>
-    </main>
-  );
+      <section>
+        <h2>{zh ? "常用参考" : "Common references"}</h2>
+        {[
+          ["reference", "", "GET   /auth/session"],
+          ["troubleshooting", "#callback", zh ? "排查回调地址不匹配" : "Fix a callback URL mismatch"],
+          ["components", "#brand", zh ? "查看品牌资源" : "Explore brand assets"],
+          ["components", "#embedded", zh ? "检查同页登录条件" : "Check embedded sign-in availability"],
+        ].map(([slug, hash, title]) => <a key={title} href={url(lang, slug) + hash}>{title}<Asset name="right"/></a>)}
+      </section>
+    </div>
+  </main>;
 }

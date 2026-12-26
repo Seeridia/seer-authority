@@ -166,3 +166,12 @@
     gap: 20px;
   }
 }
+.adm-gate-banner {
+  background-image: var(--artwork-wide);
+}
+
+@media (min-width: 801px) and (min-aspect-ratio: 11 / 5) {
+  .adm-gate-art {
+    background-image: var(--artwork-wide);
+  }
+}

@@ -37,9 +37,9 @@ export async function readJson(req: Request, limit = 4096): Promise<unknown> {
 
 // Next can represent a zero-byte DELETE/POST as a ReadableStream. Distinguish
 // that from an oversized, malformed, or broken body before opening any locks.
-export async function optionalObject(req: Request) {
+export async function optionalObject(req: Request, limit = 8192) {
   if (!req.body) return { body: undefined };
-  const text = await readBody(req, 8192);
+  const text = await readBody(req, limit);
   if (text === "") return { body: undefined };
   if (
     !text ||

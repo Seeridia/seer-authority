@@ -1,59 +1,35 @@
 "use client";
-import { CircleHelp } from "lucide-react";
+import { ChevronRight, CircleHelp, KeyRound, Mail, Menu, ShieldCheck } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { type ReactNode, useState } from "react";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ThemeToggle } from "./brand";
 
 const topics = {
   terms: {
     title: "使用条款",
-    intro: "SEER Authority 用于创建账户、登录和管理已连接的应用。",
+    intro: "注册、使用与停用",
     entries: [
-      ["保护登录方式", "仅使用自己的账户。请妥善保管密码、通行密钥和恢复码，不要转发验证邮件。"],
-      [
-        "连接应用",
-        "确认应用名称、域名和所需权限后再继续。你可以拒绝请求，或在个人中心的「应用」里撤回授权。",
-      ],
-      [
-        "离开共用设备",
-        "用完后分别退出接入网站和 SEER 账户。如果发现异常，请先在「设备」中结束陌生会话。",
-      ],
+      ["账户", "请妥善保管登录凭据。发现账户被他人使用时，请退出其他设备并更新登录方式。"],
+      ["应用访问", "每个应用单独设置访问规则。注册账户不会自动开通管理权限。"],
+      ["停用", "停用账户后无法再用它登录。已提交给应用的内容由应用管理。"],
     ],
   },
   privacy: {
     title: "隐私说明",
-    intro: "登录时，SEER Authority 会核对你选择的登录方式，并记录登录结果和会话信息。",
+    intro: "账户、访问记录与共享资料",
     entries: [
-      [
-        "账户资料",
-        "使用 GitHub 创建账户时，我们会保存 GitHub 账户标识和你选择的用户名。邮箱和密码可以之后再添加。",
-      ],
-      [
-        "应用可见的信息",
-        "授权页面会列出应用申请的资料。应用不会收到你的 SEER 密码、验证器动态码或恢复码。",
-      ],
-      [
-        "管理授权",
-        "你可以在个人中心查看账户活动、退出设备或撤回授权。已由应用保存的内容需在相应应用内管理。",
-      ],
-    ],
-  },
-  help: {
-    title: "登录帮助",
-    intro: "不确定该选哪种登录方式时，可以从上次用过的方式开始。",
-    entries: [
-      [
-        "第一次用 GitHub 登录",
-        "完成 GitHub 授权后，选择用户名即可创建账户。已经有账户时，请先登录原账户，再确认关联。",
-      ],
-      ["没有密码", "使用已关联的 GitHub 或通行密钥登录，在「登录与安全」里添加其他登录方式。"],
-      ["没有收到邮件", "请确认邮箱地址，检查垃圾邮件，并打开最新一封邮件中的链接。"],
-      ["无法使用验证器", "如果保存了恢复码，可以用它恢复账户并设置新的验证器。"],
+      ["登录资料", "SEER 保存账户标识和你添加的登录方式。"],
+      ["共享范围", "登录应用前可查看它请求的资料。你可以在个人中心撤回授权。"],
+      ["访问记录", "记录登录时间、应用和结果，用于排查异常。不会记录密码和验证码。"],
     ],
   },
 };
@@ -62,10 +38,9 @@ export function AccountInfo({ topic }: { topic: keyof typeof topics }) {
   return (
     <Dialog>
       <DialogTrigger className="auth-info" type="button">
-        {topic === "help" && <CircleHelp size={16} aria-hidden="true" />}
         {item.title}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="auth-dialog">
         <DialogHeader>
           <DialogTitle>{item.title}</DialogTitle>
           <DialogDescription>{item.intro}</DialogDescription>
@@ -78,11 +53,123 @@ export function AccountInfo({ topic }: { topic: keyof typeof topics }) {
             </div>
           ))}
         </dl>
-        {topic === "help" && (
-          <a className="auth-link" href="/recover">
-            使用恢复码
-          </a>
+        <DialogClose className="auth-link">返回</DialogClose>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RegistrationTerms() {
+  return (
+    <p className="auth-terms">
+      创建账户即表示你同意
+      <AccountInfo topic="terms" />
+      ，并已阅读
+      <AccountInfo topic="privacy" />。
+    </p>
+  );
+}
+
+function HelpLink({
+  icon,
+  title,
+  detail,
+  href,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  href: string;
+}) {
+  return (
+    <a href={href} className="auth-help-row">
+      <span className="grant-tile">{icon}</span>
+      <span className="account-row-content">
+        {title}
+        <small>{detail}</small>
+      </span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </a>
+  );
+}
+
+export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) {
+  const [recovery, setRecovery] = useState(false);
+  const path = usePathname();
+  const query = useSearchParams();
+  const flow = query.get("flow");
+  const ticket = query.get("ticket");
+  const suffix =
+    flow && /^[\w-]{24}$/.test(flow) && ["/sign-in", "/sign-up", "/forgot-password"].includes(path)
+      ? `?flow=${flow}`
+      : "";
+  const recover =
+    path === "/challenge" && flow && /^[\w-]{24}$/.test(flow)
+      ? `/recover?flow=${flow}`
+      : path === "/sign-in/factor" && ticket && /^[\w-]{24}$/.test(ticket)
+        ? `/recover?ticket=${ticket}`
+        : "/recover";
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (open) setRecovery(false);
+      }}
+    >
+      <DialogTrigger type="button" className="auth-info auth-help" aria-label="帮助">
+        <span className="auth-desktop">
+          帮助
+          <CircleHelp size={15} aria-hidden="true" />
+        </span>
+        <Menu className="auth-mobile" size={18} aria-hidden="true" />
+      </DialogTrigger>
+      <DialogContent className="auth-dialog">
+        <DialogHeader>
+          <DialogTitle>{recovery ? "无法使用原来的登录方式？" : "登录遇到问题？"}</DialogTitle>
+          <DialogDescription>请选择你为这个账户设置过的登录方式。</DialogDescription>
+        </DialogHeader>
+        <div className="auth-help-list">
+          {mail && recovery && (
+            <HelpLink
+              href={`/sign-in${suffix}${suffix ? "&" : "?"}mode=email`}
+              icon={<Mail size={18} />}
+              title="邮箱已验证"
+              detail="使用已有邮箱登录。"
+            />
+          )}
+          {github && (
+            <HelpLink
+              href={`/sign-in${suffix}`}
+              icon={<span className="github-mark" aria-hidden="true" />}
+              title={recovery ? "使用过 GitHub" : "只用过 GitHub"}
+              detail="在登录页选择 GitHub。"
+            />
+          )}
+          {mail && !recovery && (
+            <HelpLink
+              href={`/forgot-password${suffix}`}
+              icon={<Mail size={18} />}
+              title="忘记密码"
+              detail="通过已验证的邮箱重设。"
+            />
+          )}
+          <HelpLink
+            href={recover}
+            icon={recovery ? <KeyRound size={18} /> : <ShieldCheck size={18} />}
+            title={recovery ? "曾保存恢复码" : "无法使用验证器"}
+            detail="使用未用过的恢复码重新绑定验证器。"
+          />
+        </div>
+        {!recovery && (
+          <button type="button" className="auth-link" onClick={() => setRecovery(true)}>
+            无法使用原来的登录方式？
+          </button>
         )}
+        <div className="auth-mobile auth-utility">
+          <AccountInfo topic="terms" />
+          <AccountInfo topic="privacy" />
+          <ThemeToggle />
+        </div>
+        <DialogClose className="auth-link">返回登录</DialogClose>
       </DialogContent>
     </Dialog>
   );

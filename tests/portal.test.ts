@@ -265,7 +265,17 @@ test("Portal shortcuts use only the member’s recent consent and recheck privat
       }),
     );
     assert.equal(response.status, 200);
-    return (await response.json()).items.map((item: { entry: string }) => item.entry);
+    const data = await response.json();
+    if (!privateNetwork) {
+      const restricted = data.items.find((item: { id: string }) => item.id === manage.id);
+      assert.equal(restricted.status, "private");
+      assert.equal(restricted.entry, null);
+      assert.equal(restricted.proofRequired, true);
+      assert.equal(JSON.stringify(restricted).includes(studio), false);
+    }
+    return data.items
+      .filter((item: { entry: string | null }) => item.entry)
+      .map((item: { entry: string }) => item.entry);
   }
   const allow = (userId: string, clientId: string, time: number) =>
     app.db.insert(oauthConsent).values({
@@ -283,7 +293,34 @@ test("Portal shortcuts use only the member’s recent consent and recheck privat
   assert.deepEqual(await shortcuts(cookie), [`${studio}/`, `${reader}/`]);
   assert.deepEqual(await shortcuts(cookie, false), [`${reader}/`]);
   assert.deepEqual(await shortcuts(guest.cookie), [`${reader}/`]);
+  const preferences = async (member: string) =>
+    app
+      .handle(new Request(`${origin}/api/v1/me/profile`, { headers: { origin, cookie: member } }))
+      .then((r) => r.json());
+  const star = async (member: string, context: string) =>
+    app.handle(
+      new Request(`${origin}/api/v1/me/apps`, {
+        method: "PATCH",
+        headers: {
+          cookie: member,
+          origin,
+          "content-type": "application/json",
+          "if-match": `"${context}"`,
+        },
+        body: JSON.stringify({ clientId: manage.id, favorite: true }),
+      }),
+    );
+  const context = (await preferences(cookie)).context;
+  assert.equal((await star(guest.cookie, context)).status, 412);
+  assert.equal((await star(guest.cookie, (await preferences(guest.cookie)).context)).status, 404);
+  assert.equal((await star(cookie, context)).status, 200);
+  const list = await app
+    .handle(new Request(`${origin}/api/v1/me/apps`, { headers: { origin, cookie } }))
+    .then((r) => r.json());
+  assert.equal(list.items[0].favorite, true);
+  assert.equal(list.items[0].lastUsedAt, null, "consent is not a login");
   await app.setMembership(admin.id, "editors", false);
+  assert.equal((await star(cookie, context)).status, 404);
   assert.deepEqual(await shortcuts(cookie), [`${reader}/`]);
 });
 

@@ -1,0 +1,24 @@
+---
+title: Control app access
+description: In this example, community roster maintainers need a private network and two-factor verification to enter.
+---
+
+## Default access
+
+Anyone can register. All active accounts share the default policy. New apps start closed. Only apps explicitly added to default access admit all active accounts, subject to network requirements, two-factor verification and matching blocks.
+
+## Policy order
+
+<Flow steps={[["Sign-in checks","Network and verification"],["Policy 01","Block Chen Yu","deny"],["Policy 02","Allow maintainers","allow"]]} />
+
+### Why is Chen Yu blocked?
+
+Even if Chen Yu is a maintainer, the first matching block ends evaluation. An exclusion skips only that rule.
+
+<AccessExample />
+
+## Permissions inside the app
+
+SEER controls entry. The site backend decides who can edit the roster. Apply gateway checks to every protected path. Verify both outcomes with two test users and repeat the resource request after signing out.
+
+After revocation, check new sign-ins, existing sessions and APIs separately. If [enhanced admission](/reference) is unavailable, return 503, retain drafts and hide management data. See [app registration and revocation](/manage).

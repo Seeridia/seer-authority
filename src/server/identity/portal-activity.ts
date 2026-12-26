@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../access/eligibility";
 import { oauthClient } from "../db/auth-schema";
+import { portalEvent } from "../db/portal-schema";
 import { auditEvent as log } from "../db/schema";
 
 // This is a personal history, never a projection of the administrator log.
@@ -10,6 +11,9 @@ const summaries = {
   login: ["登录账户", "登录 SEER Authority"],
   signout: ["退出登录", "已结束当前设备的登录会话"],
   "session.revoke-self": ["退出设备", "已结束所选设备的登录会话"],
+  "session.revoke-others": ["退出其他设备", "本机仍保持登录"],
+  "app.access": ["应用访问", "应用访问检查已完成"],
+  "application.logout": ["退出应用", "仅结束所选设备上此应用的访问"],
   "session.revoke-all": ["退出所有设备", "所有设备都需要重新登录"],
   "account.register": ["创建账户", "已建立 SEER 账户"],
   "account.recovery": ["恢复账户", "已开始重新设置验证器"],
@@ -32,24 +36,39 @@ const summaries = {
 
 const filter = z.strictObject({
   result: z.enum(["allowed", "denied"]).optional(),
-  method: z.enum(["github", "passkey", "password"]).optional(),
+  category: z.enum(["login", "security", "applications"]).optional(),
+  method: z.enum(["github", "passkey", "password", "email"]).optional(),
   before: z.uuid().optional(),
 });
 const methods = {
+  email: { allowed: "使用邮箱验证码登录", denied: "邮箱验证未通过" },
   github: { allowed: "使用 GitHub 登录", denied: "GitHub 验证未通过" },
   passkey: { allowed: "使用通行密钥登录", denied: "通行密钥验证未通过" },
   password: { allowed: "使用密码登录", denied: "密码验证未通过" },
 };
 const kinds = Object.keys(summaries);
-const applications = ["consent.allow", "consent.decline", "consent.withdraw"];
+const applications = [
+  "consent.allow",
+  "consent.decline",
+  "consent.withdraw",
+  "application.logout",
+  "app.access",
+];
+const categories = {
+  login: ["login"],
+  applications,
+  security: kinds.filter(
+    (k) => !applications.includes(k) && k !== "login" && k !== "profile.update",
+  ),
+};
 export async function accountActivity(tx: Tx, owner: string, params: URLSearchParams) {
   const parsed = filter.safeParse(Object.fromEntries(params));
   if (!parsed.success || new Set(params.keys()).size !== params.size) return;
-  const { result, method, before } = parsed.data;
+  const { result, method, before, category } = parsed.data;
   const time = new Date(Date.now() - 30 * 86400_000);
   const selected = and(
     or(eq(log.actor, owner), and(eq(log.action, "login"), eq(log.target, owner))),
-    inArray(log.action, kinds),
+    inArray(log.action, category ? categories[category] : kinds),
     result ? eq(log.decision, result) : inArray(log.decision, ["allowed", "denied"]),
     gte(log.at, time),
     method ? and(eq(log.action, "login"), eq(log.resource, method)) : undefined,
@@ -70,8 +89,13 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
       resource: log.resource,
       createdAt: log.at,
       app: oauthClient.name,
+      device: portalEvent.device,
     })
     .from(log)
+    .leftJoin(
+      portalEvent,
+      and(eq(portalEvent.requestId, log.requestId), eq(portalEvent.userId, owner)),
+    )
     .leftJoin(
       oauthClient,
       and(inArray(log.action, applications), eq(log.target, oauthClient.clientId)),
@@ -86,39 +110,46 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
     )
     .orderBy(desc(log.at), desc(log.id))
     .limit(21);
-  const items = rows.slice(0, 20).map(({ id, action, decision, resource, createdAt, app }) => {
-    const [label, description] = summaries[action as keyof typeof summaries];
-    const method =
-      action === "login" && resource && Object.hasOwn(methods, resource)
-        ? (resource as keyof typeof methods)
-        : null;
-    let title: string = label;
-    if (action === "login") {
-      title = method
-        ? methods[method][decision === "denied" ? "denied" : "allowed"]
-        : decision === "denied"
-          ? "登录验证未通过"
-          : label;
-    }
-    if (app)
-      title =
-        action === "consent.withdraw"
-          ? `撤回 ${app} 的授权`
-          : action === "consent.allow"
-            ? `允许 ${app} 访问`
-            : `拒绝 ${app} 访问`;
-    return {
-      id,
-      action,
-      title,
-      description:
-        decision === "denied" && action === "login"
-          ? "如果这次尝试与你无关，请检查登录方式和在线设备。"
-          : description,
-      decision,
-      method,
-      createdAt,
-    };
-  });
+  const items = rows
+    .slice(0, 20)
+    .map(({ id, action, decision, resource, createdAt, app, device }) => {
+      const [label, description] = summaries[action as keyof typeof summaries];
+      const method =
+        action === "login" && resource && Object.hasOwn(methods, resource)
+          ? (resource as keyof typeof methods)
+          : null;
+      let title: string = label;
+      if (action === "login") {
+        title = method
+          ? methods[method][decision === "denied" ? "denied" : "allowed"]
+          : decision === "denied"
+            ? "登录验证未通过"
+            : label;
+      }
+      if (app)
+        title =
+          action === "app.access"
+            ? `请求访问 ${app}`
+            : action === "application.logout"
+              ? `退出 ${app}`
+              : action === "consent.withdraw"
+                ? `撤回 ${app} 的授权`
+                : action === "consent.allow"
+                  ? `允许 ${app} 访问`
+                  : `拒绝 ${app} 访问`;
+      return {
+        id,
+        action,
+        title,
+        description:
+          decision === "denied" && action === "login"
+            ? "如果这次尝试与你无关，请检查登录方式和在线设备。"
+            : description,
+        decision,
+        method,
+        device,
+        createdAt,
+      };
+    });
   return { items, next: rows.length > 20 ? items.at(-1)?.id : null };
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
-import { principal } from "@/server/db/schema";
+import { published } from "@/server/access/rules";
+import { principal, publishedAccess } from "@/server/db/schema";
 import { issuer, origin, postAccess, readerCode, server, userInfo } from "./support/authority";
 import { registerClient, registerUser } from "./support/fixtures";
 import { agent, inProcess, relyingParty } from "./support/protocol";
@@ -55,6 +56,61 @@ test("V04 · password MFA is bound to this browser and one login transaction", a
   assert.equal(claims.sub, user.id);
   const silent = await browser.visit((await rp.begin("none")).url);
   assert.equal(silent.searchParams.get("error"), "interaction_required");
+});
+
+test("W6 · reader SSO needs fresh proof when bound to MFA and fails closed without a binding", async () => {
+  const owner = await registerUser(server, "proof-owner");
+  const user = await registerUser(server, "proof-reader", { totp: true });
+  assert.ok(user.totp);
+  const client = await registerClient(server, owner, "reader", "https://proof.test");
+  const { book, version } = await published(server.db);
+  const binding = book.apps.find((b) => b.clientId === client.id);
+  assert.ok(binding?.fallback);
+  binding.mfa = true;
+  await server.db
+    .insert(publishedAccess)
+    .values({ version: version + 1, actor: owner.id, document: book });
+
+  const rp = await relyingParty(issuer, client, inProcess(server.handle));
+  const browser = agent(origin, server.handle);
+  const login = await browser.visit((await rp.begin()).url);
+  const challenge = await browser.submit(login, {
+    action: "login",
+    email: user.email,
+    password: user.password,
+  });
+  const otp = user.totp.generate();
+  const consent = await browser.submit(challenge, { action: "totp", code: otp });
+  assert.equal(consent.pathname, "/consent");
+  await browser.submit(consent, { action: "consent", accept: true });
+
+  const { url, checks } = await rp.begin();
+  const step = await browser.visit(url);
+  assert.equal(step.pathname, "/challenge");
+  const replay = await browser.request("/api/v1/interaction", {
+    action: "totp",
+    flow: step.searchParams.get("flow"),
+    code: otp,
+  });
+  assert.equal((await replay.json()).code, "invalid_challenge");
+  const callback = await browser.submit(step, {
+    action: "totp",
+    code: user.totp.generate({ timestamp: Date.now() + 30_000 }),
+  });
+  const { tokens } = await rp.redeem(callback, checks);
+  const exchange = await postAccess("exchange", client.service, { idToken: tokens.id_token });
+  assert.equal(exchange.status, 201);
+  const { accessId, maxAgeSeconds } = await exchange.json();
+  assert.equal(maxAgeSeconds, 0);
+
+  book.apps = book.apps.filter((b) => b.clientId !== client.id);
+  await server.db
+    .insert(publishedAccess)
+    .values({ version: version + 2, actor: owner.id, document: book });
+  assert.equal((await postAccess("check", client.service, { accessId })).status, 403);
+  assert.equal((await userInfo(tokens.access_token)).status, 401);
+  const denied = await browser.visit((await rp.begin()).url);
+  assert.equal(denied.searchParams.get("error"), "access_denied");
 });
 
 test("V04 · parallel A/B and B/B tabs cannot reuse one step, even after consent", async () => {

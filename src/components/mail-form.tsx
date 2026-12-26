@@ -108,6 +108,10 @@ export function ConfirmLink({
     form.reset();
     if (res.ok) {
       proof.current = null;
+      if (reset) {
+        window.location.replace(`/sign-in?mode=password${resume ? `&flow=${resume.flow}` : ""}`);
+        return;
+      }
       setComplete(true);
     } else if (res.data.code === "username_unavailable") {
       setError("这个用户名暂时不可用，请换一个后再试。");
@@ -147,12 +151,8 @@ export function ConfirmLink({
   if (complete)
     return (
       <>
-        <Status title={change ? "邮箱已更新" : reset ? "密码已重置" : "账户已创建"}>
-          {change
-            ? "请使用已有登录方式重新登录。"
-            : reset
-              ? "所有设备均已退出，请使用新密码登录。"
-              : "邮箱已确认。你可以使用用户名或邮箱登录。"}
+        <Status title={change ? "邮箱已更新" : "账户已创建"}>
+          {change ? "请使用已有登录方式重新登录。" : "邮箱已确认。你可以使用用户名或邮箱登录。"}
         </Status>
         <ReturnLink href={back} label={resume ? `登录并继续前往 ${resume.appName}` : "前往登录"} />
       </>
@@ -200,7 +200,7 @@ export function ConfirmLink({
           />
           <AuthField
             type="password"
-            label={`再次输入${secret}`}
+            label="再输入一次"
             placeholder={`再次输入${secret}`}
             id="confirm-password"
             name="confirmPassword"
@@ -222,7 +222,7 @@ export function ConfirmLink({
       )}
       <Issue message={error} />
       <Submit
-        label={github ? "确认关联" : change ? "确认更换" : reset ? "更新密码" : "创建账户"}
+        label={github ? "确认关联" : change ? "确认更换" : reset ? "保存并登录" : "创建账户"}
         busy={busy}
       />
       <ReturnLink href={back} />

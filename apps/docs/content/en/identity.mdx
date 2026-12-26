@@ -1,0 +1,46 @@
+---
+title: Sign-in and registration
+description: Verify identity first. When creating an account through GitHub, follow the prompt to choose a username.
+---
+
+<Flow steps={[["Verify identity","GitHub or email"],["New account","Choose a username"],["Check access","Per application"]]} />
+
+## Account linking
+
+Choose “Link account” in the identity center. Verify the existing account before confirming the link. Matching email addresses never merge accounts automatically. Use the issuer and the subject (the user identifier within that issuer) to [map local records](/sdk).
+
+## GitHub as the only sign-in method
+
+Use redirect or popup. If GitHub is unavailable in the current browser, open the account center in a supported browser and verify an email address before returning. Available methods depend on the issuer, browser and linked credentials.
+
+## Embedded sign-in requirements [#availability]
+
+<Embedded fallback="Only redirect and popup are supported. Embedded sign-in requires SDK 0.2.0 and the current Authority main source. The prebuilt v0.1.0 images lack this flow.">
+
+Build the issuer from the [current SEER Authority `main` source](/self-host#embedded-host) and use SDK 0.2.0 for [both the browser and backend](/sdk). The prebuilt v0.1.0 images lack the general frame endpoint `/api/v1/frame`. Use redirect or popup with those images.
+
+Keep the page and draft open while the identity center handles passwords, verification codes and passkeys.
+
+1. Use a dedicated HTTPS host such as `https://login.example.com`, separate from the issuer and website hosts. Set the same `SEER_FRAME_ORIGIN` in the center, gateway and application backend. Omit paths, wildcards and trailing slashes. Backend options are `frameOrigin` in Node.js and `frame_origin` in Python.
+2. In the app’s sign-in settings, register the parent origin, for example `https://blog.example.com`, including any non-default port. Separately register the complete callback `https://blog.example.com/auth/callback`. Mount `/auth` on the same origin as your website.
+3. Serve the host page with `Referrer-Policy: same-origin`. Include `'self'` and the exact frame origin in CSP `frame-src`. On `invalid_origin`, inspect the form’s Origin. A page-wide `no-referrer` policy can send a null Origin. Keep rejecting missing or opaque origins.
+4. Add `<button type="button" id="sign-in">Sign in</button>` to the page. Import the stylesheet and start sign-in on click. Omit `method` so the frame can offer available methods.
+
+```js
+import { createAuth } from '@seeridia/authority'
+import '@seeridia/authority/style.css'
+
+const auth = createAuth()
+const button = document.querySelector('#sign-in')
+button.addEventListener('click', () => {
+  auth.signIn({ mode: 'embedded', returnTo: '/articles' })
+})
+```
+
+The default dialog stays on the page. Pass an HTMLElement as `container` to render inline. Offer cancel and retry, then call `auth.dispose()` on unmount. After the ready signal, wait for the SDK to claim the result and confirm an `authenticated` [site session](/reference#frame-handoff). Test sign-in, cancellation, denial, account switching and logout with third-party cookies blocked. Preserve the draft throughout.
+
+</Embedded>
+
+## Consent and app access
+
+Request only the profile fields you need. If consent is denied, preserve the original operation. Check resource permissions in the app after sign-in.

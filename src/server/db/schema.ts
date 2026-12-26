@@ -145,6 +145,7 @@ export const admission = pgTable(
       .notNull()
       .unique()
       .references(() => pending.id, { onDelete: "cascade" }),
+    startedAt: instant("started_at").notNull().defaultNow(),
     expiresAt: instant("expires_at").notNull(),
     releasedAt: instant("released_at"),
   },
@@ -316,3 +317,16 @@ export const signingRollover = pgTable(
     check("rollover_algorithm", sql`${t.algorithm}='RS256' and ${t.previousId}<>${t.nextId}`),
   ],
 );
+
+export const publishedAccess = pgTable("published_access", {
+  version: integer("version").primaryKey(),
+  document: jsonb("document").$type<import("../../lib/policy").Book>().notNull(),
+  at: instant("at").notNull().defaultNow(),
+  actor: text("actor").notNull(),
+});
+export const accessTests = pgTable("access_tests", {
+  key: text("key").primaryKey(),
+  version: integer("version").notNull(),
+  cases: jsonb("cases").$type<import("../../lib/policy").TestCase[]>().notNull(),
+});
+export { portalEvent, portalFavorite, portalPreference } from "./portal-schema";

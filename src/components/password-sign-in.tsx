@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { AuthField } from "./auth-fields";
 import { Issue, Submit } from "./identity-ui";
+import { Button } from "./ui/button";
 
 export function PasswordSignIn({
   disabled,
@@ -11,6 +12,7 @@ export function PasswordSignIn({
   error,
   submit,
   label,
+  back,
   forgot,
   action = "/api/v1/identity/sign-in",
 }: {
@@ -19,6 +21,7 @@ export function PasswordSignIn({
   error: string;
   submit: (identifier: string, password: string) => void;
   label: string;
+  back?: () => void;
   forgot?: string;
   action?: string;
 }) {
@@ -55,16 +58,21 @@ export function PasswordSignIn({
         disabled={disabled}
         placeholder="输入密码"
         invalid={!!error}
-        action={
-          forgot && (
-            <Link href={forgot} prefetch={false} className="auth-link">
-              忘记密码？
-            </Link>
-          )
-        }
       />
+      {forgot && (
+        <Link href={forgot} prefetch={false} className="auth-link self-start">
+          忘记密码？
+        </Link>
+      )}
       <Issue message={error} />
-      <Submit busy={busy} disabled={disabled} label={label} />
+      <div className={back ? "grant-actions" : undefined}>
+        {back && (
+          <Button variant="outline" type="button" disabled={disabled} onClick={back}>
+            返回
+          </Button>
+        )}
+        <Submit busy={busy} disabled={disabled} label={label} />
+      </div>
     </form>
   );
 }

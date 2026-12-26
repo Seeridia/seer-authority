@@ -20,7 +20,7 @@ npx playwright install chromium
 npm run demo:sso
 ```
 
-The launcher fetches `seeridia-authority-0.1.0.tgz`, `seeridia-authority-server-0.1.0.tgz` and `seer-blog-lab-0.1.0.tgz` from the published [SDK Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) and checks each against `tests/support/sdk.sha256`. If you already [downloaded the archives](/releases), put them in the adjacent `seer-sdk/dist` and run this from the Authority checkout.
+The launcher fetches `seeridia-authority-0.1.0.tgz`, `seeridia-authority-server-0.1.0.tgz` and `seer-blog-lab-0.1.0.tgz` from the published [SDK Release v0.1.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.1.0) and checks each against `tests/support/sdk.sha256`. If you already downloaded these three 0.1.0 archives, put them in the adjacent `seer-sdk/dist` and run this from the Authority checkout.
 
 ```bash
 SEER_SDK_PACKAGES="$(cd ../seer-sdk/dist && pwd)" npm run demo:sso

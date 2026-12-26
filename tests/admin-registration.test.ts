@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as oidc from "openid-client";
+import { published } from "@/server/access/rules";
 import { catalog } from "@/server/admin/catalog";
 import { deliverCredentials } from "@/server/admin/delivery";
 import { createAuthority } from "@/server/authority";
@@ -34,26 +35,30 @@ test("An empty instance registers independent clients, enforces the approved pol
   });
   const operator = await registerUser(app, "operator", { totp: true });
   await app.db.insert(authorityAdmin).values({ userId: operator.id });
-  const headers = await privateHeaders(app.auth, operator.id);
-  headers.set("origin", origin);
-  headers.set("x-seer-private-ingress", ingress);
-  headers.set("content-type", "application/json");
-  const call = async (path: string, body?: object, version?: number, key = randomUUID()) => {
-    const auth = new Headers(headers);
-    if (version) auth.set("if-match", `"${version}"`);
-    if (body) auth.set("idempotency-key", key);
-    return app.handle(
-      new Request(`${origin}/api/v1/admin/${path}`, {
-        method: version ? "PATCH" : body ? "POST" : "GET",
-        headers: auth,
-        body: body && JSON.stringify(body),
-      }),
-    );
+  const asAdmin = async (actor: typeof operator) => {
+    const headers = await privateHeaders(app.auth, actor.id);
+    headers.set("origin", origin);
+    headers.set("x-seer-private-ingress", ingress);
+    headers.set("content-type", "application/json");
+    const call = async (path: string, body?: object, version?: number, key = randomUUID()) => {
+      const auth = new Headers(headers);
+      if (version) auth.set("if-match", `"${version}"`);
+      if (body) auth.set("idempotency-key", key);
+      return app.handle(
+        new Request(`${origin}/api/v1/admin/${path}`, {
+          method: version ? (path === "policies" ? "PUT" : "PATCH") : body ? "POST" : "GET",
+          headers: auth,
+          body: body && JSON.stringify(body),
+        }),
+      );
+    };
+    const session = await call("session", { code: actor.totp?.generate() });
+    assert.equal(session.status, 200);
+    headers.set("cookie", `${headers.get("cookie")}; ${sessionCookie(session.headers)}`);
+    headers.set("x-seer-confirm", `recent.${(await session.json()).formContext}`);
+    return call;
   };
-  const session = await call("session", { code: operator.totp?.generate() });
-  assert.equal(session.status, 200);
-  headers.set("cookie", `${headers.get("cookie")}; ${sessionCookie(session.headers)}`);
-  headers.set("x-seer-confirm", `recent.${(await session.json()).formContext}`);
+  const call = await asAdmin(operator);
   assert.deepEqual(await (await call("clients")).json(), { issuer, items: [], catalog: [] });
   const report = () => readback(db.pool, issuer, "overview");
   assert.deepEqual((await report()).clients, []);
@@ -179,6 +184,34 @@ test("An empty instance registers independent clients, enforces the approved pol
   assert.equal((await inNetwork(adminFlow.url)).status, 302);
   const visitor = await registerUser(app, "visitor");
   const reader = await relyingParty(issuer, primary, inProcess(app.handle));
+  // Add two registered reader environments to default access. The admin
+  // environment remains closed even if the reader grants later change.
+  const { book, version } = await published(app.db);
+  for (const binding of book.apps) {
+    assert.equal(binding.fallback, false);
+    if (binding.clientId === primary.id || binding.clientId === preview.id) binding.fallback = true;
+  }
+  const publisher = await registerUser(app, "publisher", { totp: true });
+  await app.db.insert(authorityAdmin).values({ userId: publisher.id });
+  const rpc = await asAdmin(publisher);
+  const { testVersion } = await (await rpc("policies")).json();
+  const publishKey = randomUUID();
+  const publish = () => rpc("policies", { book, testVersion }, version, publishKey);
+  const draft = await publish();
+  assert.equal(draft.status, 403);
+  const verification = await draft.json();
+  assert.equal(verification.code, "step_up_required");
+  assert.equal(
+    (
+      await rpc("step-up/verify", {
+        challenge: verification.challenge,
+        code: publisher.totp?.generate({ timestamp: Date.now() + 30000 }),
+      })
+    ).status,
+    204,
+  );
+  assert.equal((await publish()).status, 200);
+  assert.equal((await publish()).status, 200);
   const browser = agent(origin, app.handle);
   const { url, checks } = await reader.begin();
   for (const [key, value] of [
@@ -213,7 +246,7 @@ test("An empty instance registers independent clients, enforces the approved pol
   // Tightening an existing client is bound to a new verification, revokes
   // the old grant and does not change the other environment.
   const key = randomUUID();
-  const tighten = () => call(primary.path, { policy: strict }, 3, key);
+  const tighten = () => call(primary.path, { policy: strict }, 4, key);
   const pending = await tighten();
   assert.equal(pending.status, 403);
   const challenge = await pending.json();
@@ -228,6 +261,11 @@ test("An empty instance registers independent clients, enforces the approved pol
     204,
   );
   assert.equal((await tighten()).status, 200);
+  const changed = (await published(app.db)).book;
+  const binding = changed.apps.find((a) => a.clientId === primary.id);
+  assert.ok(binding?.mfa && binding.privateNetwork && !binding.fallback && binding.minutes <= 30);
+  assert.equal(changed.apps.find((a) => a.clientId === preview.id)?.fallback, true);
+
   assert.equal((await app.handle(new Request(url))).status, 400);
   assert.equal(
     (
@@ -239,9 +277,9 @@ test("An empty instance registers independent clients, enforces the approved pol
     ).status,
     401,
   );
-  assert.equal((await call(primary.path, { policy: ordinary }, 4)).status, 400);
-  assert.equal((await (await call(preview.path)).json()).version, 3);
-  assert.equal((await call(primary.path, { enabled: false }, 4)).status, 200);
+  assert.equal((await call(primary.path, { policy: ordinary }, 5)).status, 400);
+  assert.equal((await (await call(preview.path)).json()).version, 4);
+  assert.equal((await call(primary.path, { enabled: false }, 5)).status, 200);
   assert.equal((await report()).clients.filter((row) => row.active).length, 2);
 
   // A strict client also needs a current credential for the online check.
@@ -249,6 +287,11 @@ test("An empty instance registers independent clients, enforces the approved pol
     management.id,
   ]);
   assert.equal((await inNetwork((await restricted.begin()).url)).status, 400);
+  const simulation = await (await rpc("policies")).json();
+  assert.equal(
+    simulation.apps.find((a: { id: string }) => a.id === management.id).unavailable,
+    "应用的服务凭据已过期或不可用",
+  );
   assert.equal((await (await call(management.path)).json()).canEnable, false);
   assert.equal((await report()).clients.filter((row) => row.active).length, 1);
   assert.equal((await call(management.path, { enabled: false }, 3)).status, 200);
@@ -266,5 +309,5 @@ test("An empty instance registers independent clients, enforces the approved pol
     (await report()).clients.find((c) => c.environment === "staging")?.configured,
     false,
   );
-  assert.equal((await call(preview.path, { enabled: false }, 3)).status, 200);
+  assert.equal((await call(preview.path, { enabled: false }, 4)).status, 200);
 });

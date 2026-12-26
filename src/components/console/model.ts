@@ -2,10 +2,15 @@ import type { ReactNode } from "react";
 
 export const nav = {
   overview: "概览",
-  users: "用户",
+  users: "用户与群组",
+  policies: "访问策略",
+  sets: "规则组",
+  tests: "策略测试",
+  settings: "设置",
+  setup: "添加应用",
   groups: "用户组",
   clients: "应用",
-  audit: "审计日志",
+  audit: "活动记录",
   deliveries: "操作与通知",
 };
 export type Section = keyof typeof nav;
@@ -68,6 +73,13 @@ export type Metrics = {
   failedClients: { clientId: string; name: string | null; count: number }[];
   daily: { day: string; allowed: number; denied: number }[];
   recent: Event[];
+  latest: Event[];
+  weekStart: string;
+  unconfirmed: number;
+  inactive: number;
+  deniedApps: number;
+  denials: number;
+  activeUsers: number;
   active: number;
   users: number;
   failed: number;
@@ -122,15 +134,20 @@ export type Command = {
   version?: number;
   danger?: boolean;
   success: string;
-  after?: () => void;
+  after?: (result: Result) => void;
 };
 export type Result = {
+  clientId?: string;
   operationId?: string;
   requestId?: string;
   delivery?: string;
   applicationLogout?: string;
 };
 export const eventNames: Record<string, string> = {
+  "policy.publish": "发布策略",
+  "policy.tests": "修改测试用例",
+  "client.signout": "退出应用",
+  "app.access": "访问应用",
   login: "登录",
   "admin.session": "进入管理端",
   "admin.logout": "退出管理会话",

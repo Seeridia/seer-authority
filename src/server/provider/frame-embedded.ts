@@ -1,0 +1,474 @@
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { privateRequired, registeredFrame } from "../access/rules";
+import type { createAuthority, Settings } from "../authority";
+import { readBody } from "../body";
+import { pending } from "../db/schema";
+import { cookieValue, domainEmail, inspectProof } from "../identity/common";
+import { pendingFactor } from "../identity/login";
+import { closeStep, flowId, readStep, saveStep } from "./browser-step";
+import { newFlow } from "./flow";
+import { embeddedPage, type FrameApp, type FrameView } from "./frame-view";
+import { type DisplayStep, describeStep } from "./presentation";
+import { type Authorization, signedFields, validateRequest } from "./request";
+
+type Authority = ReturnType<typeof createAuthority>;
+const path = "/api/v1/frame";
+const reject = (status = 404) =>
+  new Response(null, {
+    status,
+    headers: {
+      "cache-control": "private, no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+    },
+  });
+const challenge = z.object({
+  id: flowId,
+  flow: flowId,
+  email: domainEmail,
+  loginOnly: z.boolean().optional(),
+});
+
+// Never share unpartitioned issuer cookies with an embedded application.
+// Only forward the session and this attempt's proofs. A different login must
+// not log out the previous identity or delete its other sign-in attempts.
+const sessionName = "__Secure-seer.session_token";
+const frameSession = "__Host-seer.frame-session";
+function credentials(source: Headers, flow?: string, ticket?: string, session = true) {
+  const rows: string[] = [];
+  function add(name: string, alias = name) {
+    const value = cookieValue(source, name);
+    if (value) rows.push(`${alias}=${value}`);
+  }
+  if (session) add(frameSession, sessionName);
+  if (flow) add(`__Host-seer.flow.${flow}`);
+  if (ticket && flowId.safeParse(ticket).success) {
+    add(`__Host-seer.email.${ticket}`);
+    add(`__Host-seer.factor.${ticket}`);
+  }
+  return rows.join("; ");
+}
+
+function forwardCookies(target: Response, response: Response) {
+  for (const line of response.headers.getSetCookie()) {
+    if (
+      !/^(__Host-seer\.(flow|email|factor)\.[\w-]{24}|__Secure-seer\.session_token)=/.test(line) ||
+      /;\s*domain=/i.test(line) ||
+      !/;\s*secure(?:;|$)/i.test(line) ||
+      !/;\s*httponly(?:;|$)/i.test(line)
+    )
+      continue;
+    const cookie = line
+      .replace(/^__Secure-seer\.session_token=/, `${frameSession}=`)
+      .replace(/;\s*samesite=[^;]*/gi, "");
+    target.headers.append("set-cookie", `${cookie}; SameSite=None; Partitioned`);
+  }
+  return target;
+}
+
+function redirect(location: string, response: Response) {
+  return forwardCookies(
+    new Response(null, {
+      status: 303,
+      headers: {
+        location,
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+      },
+    }),
+    response,
+  );
+}
+
+// A primary proof with a pending native challenge has no logged-in subject
+// yet. Rotate its handle and preserve the original signed expiry. Never carry
+// a pending ticket, a browser selection or a verification across the switch.
+async function restart(server: Authority, settings: Settings, headers: Headers, step: DisplayStep) {
+  return server.db.transaction(async (tx) => {
+    const old = await readStep(tx, settings.secret, headers, step.id);
+    if (!old || !(await old.claim())) return reject(403);
+    const { query } = old.flow;
+    const { id } = newFlow(new URLSearchParams(query));
+    const cookie = await saveStep(tx, settings.secret, { id, query, stage: "login" }, false);
+    if (!cookie) throw new Error("Expired authorization");
+    await tx
+      .update(pending)
+      .set({ id })
+      .where(and(eq(pending.id, step.id), eq(pending.state, "selecting")));
+    await old.finish();
+    const response = Response.json({ location: `${settings.origin}/sign-in?flow=${id}` });
+    response.headers.append("set-cookie", closeStep(step.id));
+    response.headers.append("set-cookie", cookie);
+    return response;
+  });
+}
+
+async function interaction(
+  server: Authority,
+  settings: Settings,
+  headers: Headers,
+  form: URLSearchParams,
+  step: DisplayStep,
+  app: FrameApp,
+) {
+  const flow = step.id;
+  const action = form.get("action");
+  const ticket = form.get("ticket") ?? "";
+  const code = form.get("code");
+  const post = (endpoint: string, body: object) =>
+    server.handle(
+      new Request(settings.origin + endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+  const identity = (endpoint: string, body: object) => post(`/api/v1/identity/${endpoint}`, body);
+  const dispatch = (payload: object) => post("/api/v1/interaction", { flow, action, ...payload });
+  let view: FrameView = { step };
+  let result: Response;
+  if (action === "cancel") result = await dispatch({});
+  else if (action === "switch") {
+    result = step.identity ? await dispatch({}) : await restart(server, settings, headers, step);
+  } else if (
+    step.stage === "consent" &&
+    action === "consent" &&
+    ["true", "false"].includes(form.get("accept") ?? "")
+  ) {
+    result = await dispatch({ accept: form.get("accept") === "true" });
+  } else if (step.stage === "totp" && action === "totp") result = await dispatch({ code });
+  else if (step.stage !== "login") return;
+  else if (action === "login") {
+    view.panel = "password";
+    result = await dispatch({ email: form.get("email"), password: form.get("password") });
+  } else if (!app.mail) return;
+  else if (action === "forgot") {
+    result = await identity("forgot-password", { flow, email: form.get("email") });
+    if (result.ok) return { view: { step, panel: "sent" } as FrameView, result };
+  } else if (action === "complete") {
+    const proof = await pendingFactor({ db: server.db, settings }, headers, ticket);
+    if (!proof || proof.data.flow !== flow || proof.data.method !== "email") return;
+    result = await identity("complete-login", { ticket, code });
+  } else {
+    let email = form.get("email") ?? "";
+    let loginOnly = app.managed || action === "bound";
+    if (["verify", "resend", "create", "back"].includes(action ?? "")) {
+      if (!flowId.safeParse(ticket).success) return;
+      const token = cookieValue(headers, `__Host-seer.email.${ticket}`);
+      const proof = token && (await inspectProof(server.db, "email-login", token, challenge));
+      if (!proof || proof.data.flow !== flow || proof.data.id !== ticket) return;
+      email = proof.data.email;
+      loginOnly = !!proof.data.loginOnly || app.managed;
+    }
+    if (action === "email" || action === "bound" || action === "resend") {
+      result = await identity("email/start", {
+        flow,
+        email,
+        ...(loginOnly ? { loginOnly: true } : {}),
+      });
+      if (result.ok) {
+        const id = (await result.json()).ticket;
+        if (!flowId.safeParse(id).success) return;
+        view = { step, panel: "email", ticket: id, address: email };
+        return { view, result };
+      }
+    } else if (action === "back") {
+      result = await identity("email/cancel", { ticket });
+      if (result.ok) return { view, result };
+    } else if (action === "verify") {
+      view = { step, panel: "email", ticket, address: email };
+      result = await identity("email/verify", { ticket, code });
+    } else if (action === "create" && !loginOnly) {
+      view = { step, panel: "signup", ticket };
+      result = await identity("email/create", { ticket, username: form.get("username") });
+    } else return;
+  }
+  const data = await result.json().catch(() => null);
+  if (result.ok) {
+    if (data?.signup === true && action === "verify" && !app.managed)
+      return { result, view: { step, panel: "signup", ticket } as FrameView };
+    if (typeof data?.location !== "string") return;
+    if (data.challenge === "totp") {
+      const factorId = /^\/sign-in\/factor\?ticket=([\w-]{24})$/.exec(data.location)?.[1];
+      if (!factorId) return;
+      return { result, view: { step, panel: "factor", ticket: factorId } as FrameView };
+    }
+    return { result, location: data.location as string };
+  }
+  switch (data?.code) {
+    case "invalid_credentials":
+      view = {
+        step,
+        error: "登录信息有误，请重新验证。",
+        panel: action === "login" ? "password" : undefined,
+      };
+      break;
+    case "invalid_challenge":
+    case "invalid_code":
+      view.error = "验证码无效或已使用，请输入新验证码。";
+      break;
+    case "expired_code":
+      view = { step, error: "验证码已失效，请重新发送。" };
+      break;
+    case "username_unavailable":
+      view.error = "用户名已被使用，请换一个。";
+      break;
+    case "invalid_request":
+      view.error = "请检查输入后重试。";
+      break;
+    default:
+      view = { panel: "expired" };
+  }
+  return { result, view };
+}
+
+function safeCallback(target: URL, query: Authorization, origin: string) {
+  const params = target.searchParams;
+  if (
+    target.origin + target.pathname !== query.redirect_uri ||
+    params.size !== new Set(params.keys()).size ||
+    params.get("state") !== query.state ||
+    params.get("iss") !== `${origin}/api/auth` ||
+    params.has("error") === params.has("code") ||
+    !(params.get("code") || params.get("error"))
+  )
+    return;
+  // Only standard result fields may leave the isolated origin.
+  const destination = new URL(query.redirect_uri);
+  for (const key of ["code", "error", "state", "iss"]) {
+    const value = params.get(key);
+    if (value) destination.searchParams.set(key, value);
+  }
+  return destination.href;
+}
+
+export async function embeddedFrame(server: Authority, settings: Settings, req: Request) {
+  const { origin, frameOrigin } = settings;
+  const url = new URL(req.url);
+  if (
+    !frameOrigin?.startsWith("https://") ||
+    !URL.canParse(frameOrigin) ||
+    new URL(frameOrigin).origin !== frameOrigin ||
+    new URL(frameOrigin).hostname === new URL(origin).hostname ||
+    (settings.serviceOrigin &&
+      new URL(frameOrigin).hostname === new URL(settings.serviceOrigin).hostname) ||
+    req.headers.get("host") !== new URL(frameOrigin).host ||
+    url.pathname !== path ||
+    req.headers.get("sec-fetch-dest") !== "iframe"
+  )
+    return reject();
+  const post = req.method === "POST";
+  if (
+    post &&
+    (url.search ||
+      req.headers.get("origin") !== frameOrigin ||
+      req.headers.get("sec-fetch-site") !== "same-origin" ||
+      req.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded")
+  )
+    return reject(403);
+  if (!post && req.method !== "GET") return reject(405);
+  const form = new URLSearchParams(post ? await readBody(req, 4096) : undefined);
+  const params = url.searchParams;
+  if (
+    form.size !== new Set(form.keys()).size ||
+    params.size !== new Set(params.keys()).size ||
+    params.has("prompt") ||
+    params.has("seer_method")
+  )
+    return reject(400);
+  const continuing = post || params.has("flow");
+  const id = (post ? form : params).get("flow") ?? "";
+  if (continuing && !flowId.safeParse(id).success) return reject(400);
+  const headers = new Headers({ host: new URL(origin).host });
+  for (const key of ["user-agent", "x-seer-private-ingress", "x-seer-client-ip"]) {
+    const value = req.headers.get(key);
+    if (value) headers.set(key, value);
+  }
+  headers.set("cookie", credentials(req.headers, id));
+  const proof = continuing ? await readStep(server.db, settings.secret, headers, id) : undefined;
+  if (continuing && !proof) {
+    // With third-party storage disabled the HttpOnly step never comes back.
+    // The registered parent is sufficient for a credential-free help page only.
+    const parent = params.get("parent");
+    const client = params.get("client_id");
+    if (
+      !post &&
+      params.size === 3 &&
+      parent &&
+      client &&
+      URL.canParse(parent) &&
+      new URL(parent).origin === parent &&
+      (await registeredFrame(server.db, client, parent))
+    )
+      return embeddedPage(
+        {
+          name: "SEER",
+          callback: `${parent}/`,
+          managed: false,
+          privateNetwork: false,
+          mail: false,
+        },
+        { panel: cookieValue(headers, `__Host-seer.flow.${id}`) ? "expired" : "blocked" },
+        403,
+      );
+    return reject(403);
+  }
+  const authorization = proof
+    ? new URLSearchParams(signedFields(new URLSearchParams(proof.flow.query)))
+    : params;
+  const network = server.privateRequest(req.headers);
+  const client = await validateRequest(server.db, authorization, network, server.catalog);
+  if (!client) {
+    // Check the entire request again without the network constraint solely
+    // to distinguish private-only apps from malformed/unregistered requests.
+    // Never dispatch a request or display a form on this path.
+    if (!network) {
+      const restricted = await validateRequest(server.db, authorization, true, server.catalog);
+      if (restricted) {
+        const { redirect_uri: callback, client_id } = restricted.query;
+        const parent = new URL(callback).origin;
+        if (await registeredFrame(server.db, client_id, parent))
+          return embeddedPage(
+            { callback, name: "SEER", managed: true, privateNetwork: true, mail: false },
+            {
+              panel: "network",
+              recheck: post
+                ? new URLSearchParams({ flow: id, client_id, parent }).toString()
+                : undefined,
+            },
+            403,
+          );
+      }
+    }
+    return reject(403);
+  }
+  const query = client.query;
+  const callback = query.redirect_uri;
+  const parent = new URL(callback).origin;
+  if (
+    new URL(callback).hostname === new URL(frameOrigin).hostname ||
+    (proof &&
+      !post &&
+      (params.size !== 3 ||
+        params.get("parent") !== parent ||
+        params.get("client_id") !== query.client_id)) ||
+    !(await registeredFrame(server.db, query.client_id, parent))
+  )
+    return reject(403);
+  const app: FrameApp = {
+    callback,
+    name: client.name,
+    mail: !!settings.mailer,
+    managed: client.purpose !== "reader",
+    privateNetwork:
+      Object.values(server.catalog ?? {}).some(
+        (entry) => entry.private && entry.callbacks.includes(callback),
+      ) || (await privateRequired(server.db, query.client_id)),
+  };
+  const expired = () => embeddedPage(app, { panel: "expired" }, 403);
+  function unavailable(response?: Response) {
+    const limited = response?.status === 429;
+    const page = embeddedPage(
+      app,
+      {
+        panel: "unavailable",
+        retry: !post && !limited,
+        error: limited ? "尝试次数过多，请稍后重试。" : undefined,
+      },
+      limited ? 429 : 503,
+    );
+    if (limited) page.headers.set("retry-after", response?.headers.get("retry-after") ?? "60");
+    return page;
+  }
+  async function begin(reuse: boolean) {
+    const fields = new URLSearchParams(authorization);
+    fields.set("prompt", reuse ? "select_account" : "consent");
+    if (!reuse) headers.delete("cookie");
+    return server.handle(new Request(`${origin}/api/auth/oauth2/authorize?${fields}`, { headers }));
+  }
+  try {
+    let result: Response;
+    let location: string | null;
+    if (proof) {
+      const step = await describeStep(server, settings.secret, headers, id, callback);
+      if (!step) return expired();
+      if (!post) return embeddedPage(app, { step });
+      headers.set("origin", origin);
+      headers.set("content-type", "application/json");
+      headers.set(
+        "cookie",
+        credentials(req.headers, id, form.get("ticket") ?? "", !!step.identity),
+      );
+      const outcome = await interaction(server, settings, headers, form, step, app);
+      if (!outcome) return expired();
+      result = outcome.result;
+      if (result.status === 429 || result.status >= 500) return unavailable(result);
+      if (outcome.view) return forwardCookies(embeddedPage(app, outcome.view), result);
+      location = outcome.location ?? null;
+    } else {
+      result = await begin(true);
+      if (result.status === 429 || result.status >= 500) return unavailable(result);
+      location = result.headers.get("location");
+    }
+    if (!location) return expired();
+    let to = new URL(location, origin);
+    if (to.hash || to.username || to.password) return expired();
+    if (!(await registeredFrame(server.db, query.client_id, parent))) return reject(403);
+    if (to.origin !== origin) {
+      const destination = safeCallback(to, query, origin);
+      if (!destination || (to.searchParams.has("code") && form.get("action") !== "consent"))
+        return expired();
+      if (
+        to.searchParams.get("error") !== "access_denied" ||
+        ["cancel", "consent"].includes(form.get("action") ?? "")
+      )
+        return redirect(destination, result);
+      // An existing, ineligible identity must not be selected again. Open a
+      // fresh signed login step without its session, never auto-submit it.
+      result = await begin(false);
+      const retry = result.headers.get("location");
+      if (!retry) return unavailable(result);
+      to = new URL(retry, origin);
+      if (
+        to.origin !== origin ||
+        to.pathname !== "/sign-in" ||
+        to.hash ||
+        to.username ||
+        to.password
+      )
+        return expired();
+      const fresh = to.searchParams.get("flow");
+      if (!fresh || !flowId.safeParse(fresh).success || to.searchParams.size !== 1)
+        return expired();
+      const h = new Headers(headers);
+      h.set(
+        "cookie",
+        result.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0])
+          .join("; "),
+      );
+      const step = await describeStep(server, settings.secret, h, fresh, callback);
+      return step
+        ? forwardCookies(embeddedPage(app, { step, panel: "denied" }), result)
+        : expired();
+    }
+    const flow = to.searchParams.get("flow");
+    if (
+      !["/sign-in", "/consent", "/challenge"].includes(to.pathname) ||
+      to.searchParams.size !== 1 ||
+      !flow ||
+      !flowId.safeParse(flow).success
+    )
+      return expired();
+    const destination = new URL(path, frameOrigin);
+    destination.search = new URLSearchParams({
+      flow,
+      client_id: query.client_id,
+      parent,
+    }).toString();
+    return redirect(destination.href, result);
+  } catch {
+    return unavailable();
+  }
+}

@@ -90,6 +90,21 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
       ) : (
         item && (
           <>
+            {item.action === "app.access" && item.actor && item.target && (
+              <a
+                className="adm-link"
+                href={
+                  "/admin/tests?user=" +
+                  encodeURIComponent(item.actor) +
+                  "&app=" +
+                  encodeURIComponent(item.target) +
+                  "&event=" +
+                  encodeURIComponent(item.id)
+                }
+              >
+                从访问记录新建测试
+              </a>
+            )}
             <Details
               items={[
                 ["操作结果", <Decision key="decision" item={item} />],
