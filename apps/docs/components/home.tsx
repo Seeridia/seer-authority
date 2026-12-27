@@ -1,3 +1,4 @@
+import { DocLink } from "./preferences";
 import { label, url, type Lang } from "@/lib/navigation";
 import { Illustration } from "./illustration";
 import { Asset } from "./asset";
@@ -22,33 +23,35 @@ export function Home({ lang }: { lang: Lang }) {
         <h1>{zh ? "为网站接入 SEER 登录" : "Add SEER sign-in to your site"}</h1>
         <p>{zh ? "选择前端和服务端框架，运行第一个登录示例。" : "Choose a frontend and backend to run your first sign-in example."}</p>
         <div className="actions">
-          <a className="button primary" href={url(lang, "quickstarts")}><Asset name="primary-arrow"/>{label(lang, "quickstarts")}</a>
-          <a className="button" href={url(lang, "sdk")}>{zh ? "查看 SDK" : "Browse SDKs"}</a>
+          <DocLink className="button primary" href={url(lang, "quickstarts")}><Asset name="primary-arrow"/>{label(lang, "quickstarts")}</DocLink>
+          <DocLink className="button" href={url(lang, "sdk")}>{zh ? "查看 SDK" : "Browse SDKs"}</DocLink>
         </div>
       </div>
       <Illustration/>
     </section>
     <div className="routes">
-      {routes.map(([slug, icon, title, desc]) => <a key={slug} href={url(lang, slug)}>
+      {routes.map(([slug, icon, title, desc]) => <DocLink key={slug} href={url(lang, slug)}>
         <div><span className="tile"><Asset name={icon}/></span><Asset name="card-arrow"/></div>
         <h2>{title}</h2><p>{desc}</p>
-      </a>)}
+      </DocLink>)}
     </div>
     <div className="resources">
       <section>
-        <div><h2>{zh ? "选择技术栈" : "Choose your stack"}</h2><a href={url(lang, "sdk")}>{zh ? "全部 SDK" : "All SDKs"}</a></div>
+        <div><h2>{zh ? "选择技术栈" : "Choose your stack"}</h2><DocLink href={url(lang, "sdk")}>{zh ? "全部 SDK" : "All SDKs"}</DocLink></div>
         {stacks.map((row, i) => <div key={i} className="actions">{row.map(([name, pair]) =>
-          <a key={name} className="button" href={pair === "vue" ? url(lang, "components") + "?frontend=vue" : url(lang, "quickstarts") + "?pair=" + pair}>{name}</a>
+          <DocLink key={name} className="button" href={pair === "vue" ? url(lang, "components") + "?frontend=vue" : url(lang, "quickstarts") + "?pair=" + pair}>{name}</DocLink>
         )}</div>)}
       </section>
       <section>
         <h2>{zh ? "常用参考" : "Common references"}</h2>
         {[
           ["reference", "", "GET   /auth/session"],
+          ["management", "", zh ? "管理 API 快速开始" : "Management API quickstart"],
+          ["management/mcp", "", label(lang, "management/mcp")],
           ["troubleshooting", "#callback", zh ? "排查回调地址不匹配" : "Fix a callback URL mismatch"],
           ["components", "#brand", zh ? "查看品牌资源" : "Explore brand assets"],
           ["components", "#embedded", zh ? "检查同页登录条件" : "Check embedded sign-in availability"],
-        ].map(([slug, hash, title]) => <a key={title} href={url(lang, slug) + hash}>{title}<Asset name="right"/></a>)}
+        ].map(([slug, hash, title]) => <DocLink key={title} href={url(lang, slug) + hash}>{title}<Asset name="right"/></DocLink>)}
       </section>
     </div>
   </main>;

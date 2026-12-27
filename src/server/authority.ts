@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { toNextJsHandler } from "better-auth/next-js";
@@ -26,6 +27,7 @@ import { deliverMail } from "./identity/outbox";
 import { identityPlugins } from "./identity/plugins";
 import { portal } from "./identity/portal";
 import { allowNewSession, factorWindow, proveStepUp, recordFailure } from "./identity/totp";
+import { managementAPI } from "./management/endpoint";
 import { monitor } from "./ops/health";
 import {
   authorization,
@@ -47,6 +49,7 @@ export type Settings = {
   secret: string;
   serviceOrigin?: string;
   portal?: "overview" | "security" | "apps";
+  adminOrigin?: string;
   frameOrigin?: string;
   privateIngressKey?: string;
   serviceIngressKey?: string;
@@ -54,6 +57,7 @@ export type Settings = {
   mailer?: Mailer;
   github?: GithubProvider;
   trustClientIp?: boolean;
+  allowPermanentTokens?: boolean;
 };
 
 export function configureIdentity(
@@ -128,6 +132,19 @@ export function createAuthority(pool: Pool, settings: Settings) {
       new URL(service).hostname === new URL(origin).hostname)
   )
     throw new Error("The private origin must be separate from the public issuer");
+  if (settings.adminOrigin) {
+    const alias = URL.parse(settings.adminOrigin);
+    if (
+      alias?.protocol !== "https:" ||
+      alias.origin !== settings.adminOrigin ||
+      alias.hostname.endsWith(".") ||
+      isIP(alias.hostname.replace(/^\[|\]$/g, "")) ||
+      [origin, service, settings.frameOrigin].some(
+        (value) => value && URL.parse(value)?.hostname === alias.hostname,
+      )
+    )
+      throw new Error("The console origin must be a dedicated HTTPS hostname");
+  }
   const health = monitor(pool, auth, issuer, settings.portal, settings.catalog);
   const access = accessEndpoint(db, issuer, () => auth.api.getJwks(), undefined, settings.catalog);
   async function handle(req: Request): Promise<Response> {
@@ -144,6 +161,8 @@ export function createAuthority(pool: Pool, settings: Settings) {
     }
     if ((req.headers.get("host") ?? host) !== new URL(origin).host)
       return Response.json({ error: "invalid_request" }, { status: 400 });
+    if (pathname.startsWith("/api/management/v1/"))
+      return managementAPI(identity, req, pathname.slice("/api/management/v1/".length));
     if (pathname.startsWith("/api/v1/admin/"))
       return management(identity, req, pathname.slice("/api/v1/admin/".length));
     if (pathname === "/api/v1/step-up/verify") return management(identity, req, "step-up/verify");

@@ -2,11 +2,16 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { adminSession, operation } from "../db/schema";
 import { keyed, random } from "../identity/common";
-import { verifyStep } from "../identity/totp";
+import { factorQuery, verifyFactor } from "../identity/verification";
 import { fault, record, result } from "./audit";
 import { type Acting, expired, stepBody } from "./session";
 
-export type Outcome = { status: number; data?: Record<string, unknown>; pending?: boolean };
+export type Outcome = {
+  reveal?: string;
+  status: number;
+  data?: Record<string, unknown>;
+  pending?: boolean;
+};
 export type Plan = {
   action: string;
   target: string;
@@ -35,7 +40,7 @@ const routine = new Set([
   "member.remove",
 ]);
 const byId = (id: string) => eq(operation.id, id);
-function canonical(value: unknown): unknown {
+export function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -68,7 +73,10 @@ export async function prove(ctx: Acting, raw: unknown) {
     .for("update");
   if (!op || op.expiresAt <= new Date() || op.provedAt)
     return fault(403, "challenge_expired", requestId);
-  const proof = await verifyStep(tx, app.settings.secret, userId, parsed.data.code);
+  const scope = ["admin-operation", session.id, op.id, op.inputHash, parsed.data.challenge];
+  if (parsed.data.action)
+    return factorQuery(tx, app.settings, ctx.device, parsed.data.action, scope);
+  const proof = await verifyFactor(tx, app.settings, userId, parsed.data, scope);
   if (proof !== "accepted") {
     await record(
       tx,
@@ -204,7 +212,7 @@ export async function command(ctx: Acting, body: unknown, prepare: Prepare) {
     existing.provedAt.getTime() <= now &&
     (verified === undefined || verified > now || existing.provedAt.getTime() > verified)
   ) {
-    // Only a new TOTP can advance the fixed window. A late submission of an
+    // Only a fresh proof can advance the fixed window. A late submission of an
     // older proof must never move a more recent verification backwards.
     await tx
       .update(adminSession)
@@ -237,5 +245,6 @@ export async function command(ctx: Acting, body: unknown, prepare: Prepare) {
     },
     requestId,
   );
-  return result(outcome.status, data);
+  // A new personal token is returned exactly once, outside the persisted replay record.
+  return result(outcome.status, outcome.reveal ? { ...data, secret: outcome.reveal } : data);
 }

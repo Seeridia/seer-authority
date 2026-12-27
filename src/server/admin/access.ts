@@ -28,14 +28,14 @@ import {
   publishedAccess,
 } from "../db/schema";
 import { keyed } from "../identity/common";
+import type { ManagementContext as Acting } from "../management/context";
 import { fault, result } from "./audit";
 import { registeredPolicy } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
 import type { Plan } from "./commands";
 import { factorReady } from "./directory";
-import type { Acting } from "./session";
 
-async function directory({ tx, app }: Acting) {
+export async function directory({ tx, app }: Acting) {
   const rows = await tx
     .select({
       record: clientPolicy,

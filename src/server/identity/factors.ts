@@ -34,8 +34,10 @@ import {
 } from "./common";
 import { enqueue } from "./outbox";
 import { privateHeaders, spendBackup } from "./private-session";
-import { factorChanged, protectedChange, setupFields } from "./security";
+import { factorChanged, protectedChange, sensitiveFields, setupFields } from "./security";
+import { securityKeyRequest } from "./security-keys";
 import { claimStep } from "./totp";
+import { verificationRequest } from "./verification-endpoint";
 
 const recoveryLogin = {
   identifier: loginIdentifier,
@@ -236,7 +238,7 @@ export async function factorRequest(app: Identity, req: Request, action: string,
     if (action === "change-password") {
       const input = z.strictObject({ ...setupFields, newPassword: phrase }).safeParse(raw);
       if (!input.success || input.data.password === input.data.newPassword) return rejected();
-      return await protectedChange(app, req, input.data, async (tx, actor) => {
+      return await protectedChange(app, req, raw, input.data, async (tx, actor) => {
         const api = app.scoped(tx).api;
         const { password, newPassword } = input.data;
         if (password === undefined) {
@@ -256,10 +258,13 @@ export async function factorRequest(app: Identity, req: Request, action: string,
         return reply(200);
       });
     }
-    if (action !== "factor/start" && action !== "factor/codes") return rejected(404);
-    const input = z.strictObject(proofFields).safeParse(raw);
+    if (["factor/status", "factor/methods", "factor/options"].includes(action))
+      return await verificationRequest(app, req, action, raw);
+    if (action !== "factor/start" && action !== "factor/codes")
+      return await securityKeyRequest(app, req, action, raw);
+    const input = z.strictObject(sensitiveFields).safeParse(raw);
     if (!input.success) return rejected();
-    return await protectedChange(app, req, input.data, async (tx, actor) => {
+    return await protectedChange(app, req, raw, input.data, async (tx, actor) => {
       if (!actor.member.emailVerified) return denied();
       const password = input.data.password;
       if (action === "factor/start") return stage(tx, app, actor, password, actor.device.id);

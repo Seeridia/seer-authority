@@ -1,6 +1,7 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
+import { AccountLink } from "@/components/account-link";
 import { Button } from "@/components/ui/button";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
 import { type Application, confirmed, decide, effective, type Subject } from "@/lib/policy";
@@ -21,6 +22,7 @@ import {
 } from "./blocks";
 import { Review, Tests } from "./checks";
 import { Details, Status } from "./common";
+import { DefaultMethod } from "./default-method";
 import type { Apps, Client, Event, Page, Section } from "./model";
 import { useAdmin } from "./proof";
 import { bind, Policies } from "./rules";
@@ -471,20 +473,23 @@ export function AccessPage({ page }: { page: Section }) {
               <a href="/admin/policies?view=default">管理默认访问</a>
               <a href="/admin/users">平台管理员</a>
             </Panel>
-            <Panel title="管理登录">
-              <p>请保留至少一名可以恢复账户的管理员。</p>
-              <Details
-                items={[
-                  ["当前账户", admin.name],
-                  ["网络", "已连接私网"],
-                  ["会话到期", when(admin.expiresAt)],
-                ]}
-              />
-              <a href="/account/security">管理登录方式</a>
-              <Button variant="outline" onClick={logout}>
-                退出管理端
-              </Button>
-            </Panel>
+            <div className="sa-stack">
+              <Panel title="管理登录">
+                <p>请保留至少一名可以恢复账户的管理员。</p>
+                <Details
+                  items={[
+                    ["当前账户", admin.name],
+                    ["网络", "已连接私网"],
+                    ["会话到期", when(admin.expiresAt)],
+                  ]}
+                />
+                <AccountLink href="/account/security">管理登录方式</AccountLink>
+                <Button variant="outline" onClick={logout}>
+                  退出管理端
+                </Button>
+              </Panel>
+              <DefaultMethod />
+            </div>
             <Panel title="应用接入">
               <CopyValue value={data.issuer} />
               <a href="/admin/setup">添加应用</a>

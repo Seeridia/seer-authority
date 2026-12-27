@@ -47,22 +47,31 @@ npm test
 - Add corresponding pages in `content/zh` and `content/en`. Keep the same slug in both directories. The default language is Chinese. English routes begin with `/en/`.
 - Maintain navigation in `lib/navigation.ts`. Write internal MDX links as `[SDK](/sdk)`. The renderer supplies language and hosting prefixes.
 - Keep reviewed framework combinations and snippets in `lib/examples.ts`. Never infer a passing pair from two packages. Confirm examples, versions, archive names and verification evidence before changing release claims.
-- To switch the JavaScript install default, change only `defaultPackageSource` in `lib/examples.ts` to `"npm"`, `"release"` or `"local"` and rebuild. This controls initial selection, reset and unknown source values in both languages. Shared guides keep an explicit `packages=` value. FastAPI uses the pinned PyPI package independently.
+- To switch the JavaScript install default for released versions, change `defaultPackageSource` in `lib/examples.ts` to `"npm"`, `"release"` or `"local"` and rebuild. This controls initial selection, reset and unknown source values in both languages. Shared guides keep an explicit `packages=` value. FastAPI uses the pinned PyPI package for all SDK versions.
 - `app/search.json/route.ts` builds a local, bilingual index from the public documents and selected code identifiers. Use synthetic data only. Shared route links are built from enumerated choices.
+
+## Management reference
+
+The build reads [the management OpenAPI contract](../../docs/contracts/management.openapi.json) directly from this checkout. `lib/management.ts` uses the relative server prefix, operation IDs, scopes, parameters and JSON schemas for the bilingual reference, permission directory and search. `listApps` opens at `/management/api/`. Other operations use `/management/api/<operationId>/`. Prefix either route with `/en` for English.
+
+When the contract changes, review `lib/management-copy.ts` for translations and synthetic examples. Keep private origins and token values out of all examples. Write requests must show a preview. Check the local management SDK and MCP tool names separately from the sign-in SDK versions. Rebuild and run `npm test` to compare both sets of exported pages with the contract.
 
 ## SDK reference and versions
 
-The sidebar and mobile directory select SDK **0.2.0** by default. Use `?version=0.1.4` or `?version=0.1.0` for earlier releases. Shared guides include the SDK version, package source and optional `mode=embedded`. The Authority release, signed-off Blog demo and matrix test records retain their own 0.1.0 pins.
+The sidebar and mobile directory default to the SDK **0.3.0 prerelease**. Use `?version=0.2.0`, `?version=0.1.4` or `?version=0.1.0` for earlier releases. Shared guides include the SDK version, package source and optional `mode=embedded`. The Authority release, signed-off Blog demo and matrix test records retain their own 0.1.0 pins.
+
+Open `/sdk/?version=0.3.0&package=management#packages` or search for an exact package spec such as `@seeridia/authority-management@0.3.0` or `seer-authority==0.3.0`. Pin the 11 npm packages and the Python distribution to the exact version. npm uses the `next` tag. If npm verification delays the first management or MCP release, install matching archives from the official GitHub Releases v0.3.0 tag. See `/releases/?version=0.3.0#selected-release` for checksum verification.
 
 | SDK | Sign-in | Brand exports | CLI |
 | --- | --- | --- | --- |
+| 0.3.0 (prerelease) | Redirect, popup and embedded | Button kit and eight pairs of SVGs | Adds management commands and MCP configuration |
 | 0.2.0 | Redirect, popup and embedded | Button kit and eight pairs of SVGs | Backend and frontend examples, embedded diagnostics |
 | 0.1.4 | Redirect and popup | Button kit | Backend examples |
 | 0.1.0 | Redirect and popup | None | Backend examples |
 
-Quickstarts use popup until you opt into embedded sign-in. Embedded sign-in requires SDK 0.2.0 and an issuer built from the current Authority `main` source with a registered parent origin and matching backend configuration. The prebuilt Authority v0.1.0 images lack the frame endpoint. Button, session and policy previews are local illustrations. They make no authentication calls.
+Quickstarts use popup until you opt into embedded sign-in. Embedded sign-in requires SDK 0.2.0 or later and an issuer built from the current Authority `main` source with a registered parent origin and matching backend configuration. The prebuilt Authority v0.1.0 images lack the frame endpoint. Button, session and policy previews are local illustrations. They make no authentication calls.
 
-The static build reads `lib/sdk-contract.json`. The reference check reads only Git tags from a trusted SDK checkout at `../../../seer-sdk` or `SEER_SDK_DIR`. When adding a version, update `sdkVersions` in `lib/navigation.ts`, review the tagged types, package exports, HTTP contract and CLI flags, then regenerate and inspect the per-version snapshot.
+The static build reads `lib/sdk-contract.json`. The reference check reads released versions from exact tags in `../../../seer-sdk` or `SEER_SDK_DIR`. This includes the v0.3.0 prerelease tag. Review the types, exports, CLI flags, package dependencies and management routes before regenerating the snapshot. The check compares SDK methods, paths and scopes with the management OpenAPI file.
 
 ```sh
 node scripts/sdk-reference.mjs --write
@@ -72,7 +81,7 @@ npm run build
 npm test
 ```
 
-The Pages workflow runs the check without `--write`. A matching snapshot verifies the tagged interfaces only. Check release assets and registry availability separately.
+The Pages workflow runs the check without `--write`. A missing tag fails verification. Verify archive contents and registry availability separately.
 
 ## Updating the interoperability matrix
 

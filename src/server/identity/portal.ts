@@ -17,6 +17,7 @@ import { portalContext } from "./portal-context";
 import { bindEmail } from "./portal-email";
 import { eventDevice } from "./portal-events";
 import { hasCredential, recentGithub } from "./security";
+import { verificationStatus } from "./verification";
 
 const profile = z
   .strictObject({
@@ -128,6 +129,7 @@ export async function portal(app: Identity, req: Request, path: string) {
         mail: !!app.settings.mailer,
         changing: !!(p.emailChangeUntil && p.emailChangeUntil > new Date()),
         mfa: !!member.twoFactorEnabled,
+        verification: await verificationStatus(tx, actor),
       });
     }
     if (activity) {

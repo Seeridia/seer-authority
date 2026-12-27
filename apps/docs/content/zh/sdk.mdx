@@ -3,6 +3,8 @@ title: 选择 SDK
 description: 选择与你的项目匹配的包。前端和服务端可以分别接入。
 ---
 
+登录 SDK 支持浏览器、服务端与全栈框架。私网管理工具从 [0.3.0 预发布版](/sdk?version=0.3.0&package=management#packages)开始提供，详见[管理 SDK](/management/sdk)和[接入 MCP](/management/mcp)。不要把个人访问令牌交给浏览器。
+
 ## 浏览器
 
 | 环境 | 包名 | 入口 |
@@ -35,11 +37,13 @@ description: 选择与你的项目匹配的包。前端和服务端可以分别�
 
 使用 Node.js 24+ 和 ESM。按[快速开始](/quickstarts)安装同版核心与适配器。示例使用精确版本，避免 `@next` 更新后混用不同版本。
 
+## 安装 SDK [#packages]
+
 <Commands name="browser" />
 
 ## Python 与 FastAPI
 
-在新的 Python 3.11+ 虚拟环境中安装 PyPI 发行包。保留引号以免 shell 展开方括号。用运行服务的解释器核对安装。
+在新的 Python 3.11+ 虚拟环境中安装所选版本。保留引号以免 shell 展开方括号。用运行服务的解释器核对安装。
 
 <Commands name="python" />
 
@@ -47,7 +51,7 @@ description: 选择与你的项目匹配的包。前端和服务端可以分别�
 
 ## 本地诊断与初始化
 
-在应用根目录从 npm 安装 CLI，或用 GitHub Release 归档的 URL 替换安装命令中的包名和版本。`init` 默认只预览，检查后可追加 `--write` 写入新文件。根据[接入教程](/quickstarts)安装同版依赖。
+在应用根目录安装对应版本的 CLI。`init` 默认只预览，检查后可追加 `--write` 写入新文件。根据[接入教程](/quickstarts)安装同版依赖。
 
 <Commands name="cli" />
 

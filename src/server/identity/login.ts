@@ -39,7 +39,7 @@ import {
 } from "./github-pending";
 import { eventDevice, portalLogin } from "./portal-events";
 import { rememberGithub } from "./security";
-import { verifyStep } from "./totp";
+import { factorFields, oneFactor, verifyFactor } from "./verification";
 
 const ticketSchema = z.strictObject({
   id: flowId,
@@ -181,10 +181,11 @@ export async function pendingFactor(
 
 export async function completeLogin(app: Identity, req: Request, raw: unknown) {
   const input = z
-    .strictObject({ ticket: flowId, code: z.string().regex(/^\d{6}$/) })
+    .strictObject({ ticket: flowId, ...factorFields })
+    .refine(oneFactor)
     .safeParse(raw);
   if (!input.success) return rejected();
-  const { ticket, code } = input.data;
+  const { ticket } = input.data;
   const pending = await pendingFactor(app, req.headers, ticket);
   if (!pending) return invalidLogin();
   if (!(await allowAttempts(app, req, "security", pending.data.userId, 8))) return limited();
@@ -199,7 +200,10 @@ export async function completeLogin(app: Identity, req: Request, raw: unknown) {
       actor.p.securityVersion !== proof.data.version
     )
       return invalidLogin();
-    const decision = await verifyStep(tx, app.settings.secret, actor.member.id, code);
+    const decision = await verifyFactor(tx, app.settings, actor.member.id, input.data, [
+      "personal-login",
+      ticket,
+    ]);
     if (decision !== "accepted") {
       await record(
         tx,
@@ -214,6 +218,7 @@ export async function completeLogin(app: Identity, req: Request, raw: unknown) {
       );
       return decision === "limited" ? limited() : invalidLogin();
     }
+    if (proof.expiresAt <= new Date()) return invalidLogin();
     return issue(tx, app, actor, req, proof.data, true);
   });
   result.headers.append("set-cookie", proofCookie(cookieName(ticket), ""));

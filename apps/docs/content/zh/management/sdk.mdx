@@ -1,0 +1,63 @@
+---
+title: 使用管理 SDK
+description: 在私网中的 Node.js 脚本里读取应用、预览变更并核对操作结果。管理 SDK 与网站登录 SDK 分开安装。
+---
+
+## 安装 [#install]
+
+管理客户端从 SDK 0.3.0 预发布版开始提供。使用 Node.js 24+，按精确版本安装。若首次发布仍在等待 npm 二次验证，请改用[官方 GitHub Releases v0.3.0 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.3.0/seeridia-authority-management-0.3.0.tgz)，参见[归档安装命令](/sdk?version=0.3.0&package=management#packages)。
+
+<ManagementExample name="install" />
+
+按[快速开始](/management#environment)为当前进程设置 `SEER_URL` 和 `SEER_TOKEN`。`createManagement()` 默认读取这两个变量。地址只填私网 HTTPS 源，省略 API 路径。只在受信任的服务端或本机脚本中使用。
+
+<ManagementExample name="tls" />
+
+## 读取应用 [#list]
+
+将下列代码保存为 `list.mjs`，运行 `node list.mjs`。先用 `getIdentity()` 检查令牌，再用 `listApps()` 读取前 10 项。有下一页时，示例再取一页并输出数量。
+
+<ManagementExample name="list" />
+
+`getPermissions()` 可进一步核对来源等限制。`nextCursor` 为 null 时停止翻页。`getApp({ id })` 的 id 使用[应用列表](/management/api)返回的客户端 ID。
+
+## 预览变更 [#preview]
+
+以下示例要求 `apps:read` 与 `apps:write`。把 blog 换成获准访问的测试应用 ID。SDK 写入默认申请执行。请保留 `preview: true`，这样只校验输入与当前版本，返回是否需要确认，不会保存改动。
+
+<ManagementExample name="preview" />
+
+SDK 把 `version` 转为带引号的 `If-Match`，为每次写入生成 UUID。要跟踪同一次提交，请在发送前生成并保存 `idempotencyKey`。预览与正式提交分开用键。核对预览后再决定是否提交。
+
+## 为应用操作选择版本 [#versions]
+
+托管版仅接受预先批准的应用标识、回调地址和登录范围。创建时必须提供 `scopes`，不可提交 `environment` 和 `policy`。更新也不支持 `policy`。自托管可在创建时提供这两个字段，更新时可修改 `policy`。
+
+| SDK 方法 | 版本和输入 |
+| --- | --- |
+| [updateAppOrigins](/management/api/updateAppOrigins) | 用 `getPolicies()` 返回的 `version` 和 `testVersion`，另传应用 `id` 和完整的 `origins`。 |
+| [rotateAppSecret](/management/api/rotateAppSecret) | 用 `getApp({ id })` 返回的 `version`。本人确认后凭据单独交付，SDK 不会收到密钥。 |
+| [listAppSessions](/management/api/listAppSessions) | 传入应用 `id`，用 `limit` 和 `cursor` 分页。 |
+| [revokeAppSession](/management/api/revokeAppSession) | 保留应用 `id`，取选中会话的 `id` 作为 `sessionId`，同时传入该项的 `version`。 |
+
+## 等待确认 [#operation]
+
+收到 `state: "pending"` 时，持有人需要先在控制台确认。保留结果中的 `operationId`，使用同一枚令牌按需查询一次。
+
+<ManagementExample name="operation" />
+
+仅 `done` 表示操作完成。`denied` 和 `expired` 表示本次请求已结束。若仍在等待，请查看到期时间，避免无限轮询。
+
+若结果含 `delivery: "pending"`，凭据会单独交付。若含 `applicationLogout: "unconfirmed"`，请再到对应应用检查退出状态。
+
+## Python 管理客户端 [#python]
+
+使用 Python 3.11+ 从 PyPI 安装指定版本。脚本沿用上面的私网环境变量和 `apps:read` 权限，无需安装 FastAPI。
+
+<ManagementExample name="wheel" />
+
+<ManagementExample name="python" />
+
+## 处理错误 [#errors]
+
+`ManagementError` 提供 `status`、`code`、`requestId` 和 `retryable`。没有 HTTP 状态时，`status` 为 0。遇到 412 先重读版本，遇到 429 按限流提示等待。写入结果不明时先核对[操作状态和活动记录](/management/permissions#confirm)，不要换键重试或输出令牌。

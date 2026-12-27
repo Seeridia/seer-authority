@@ -6,6 +6,7 @@ import { readBody } from "../body";
 import { pending } from "../db/schema";
 import { cookieValue, domainEmail, inspectProof } from "../identity/common";
 import { pendingFactor } from "../identity/login";
+import { frameVerification, securityKeyProof } from "../identity/verification";
 import { closeStep, flowId, readStep, saveStep } from "./browser-step";
 import { newFlow } from "./flow";
 import { embeddedPage, type FrameApp, type FrameView } from "./frame-view";
@@ -115,6 +116,17 @@ async function interaction(
   const action = form.get("action");
   const ticket = form.get("ticket") ?? "";
   const code = form.get("code");
+  let factor: object = { code };
+  if (form.has("securityKey")) {
+    if (form.has("code") || (action !== "totp" && action !== "complete")) return;
+    try {
+      const parsed = securityKeyProof.safeParse(JSON.parse(form.get("securityKey") ?? ""));
+      if (!parsed.success) return;
+      factor = { securityKey: parsed.data };
+    } catch {
+      return;
+    }
+  }
   const post = (endpoint: string, body: object) =>
     server.handle(
       new Request(settings.origin + endpoint, {
@@ -136,7 +148,7 @@ async function interaction(
     ["true", "false"].includes(form.get("accept") ?? "")
   ) {
     result = await dispatch({ accept: form.get("accept") === "true" });
-  } else if (step.stage === "totp" && action === "totp") result = await dispatch({ code });
+  } else if (step.stage === "totp" && action === "totp") result = await dispatch(factor);
   else if (step.stage !== "login") return;
   else if (action === "login") {
     view.panel = "password";
@@ -148,7 +160,7 @@ async function interaction(
   } else if (action === "complete") {
     const proof = await pendingFactor({ db: server.db, settings }, headers, ticket);
     if (!proof || proof.data.flow !== flow || proof.data.method !== "email") return;
-    result = await identity("complete-login", { ticket, code });
+    result = await identity("complete-login", { ticket, ...factor });
   } else {
     let email = form.get("email") ?? "";
     let loginOnly = app.managed || action === "bound";
@@ -245,6 +257,8 @@ function safeCallback(target: URL, query: Authorization, origin: string) {
 export async function embeddedFrame(server: Authority, settings: Settings, req: Request) {
   const { origin, frameOrigin } = settings;
   const url = new URL(req.url);
+  const dest = req.headers.get("sec-fetch-dest");
+  const factorRead = req.method === "POST" && dest === "empty";
   if (
     !frameOrigin?.startsWith("https://") ||
     !URL.canParse(frameOrigin) ||
@@ -254,7 +268,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
       new URL(frameOrigin).hostname === new URL(settings.serviceOrigin).hostname) ||
     req.headers.get("host") !== new URL(frameOrigin).host ||
     url.pathname !== path ||
-    req.headers.get("sec-fetch-dest") !== "iframe"
+    (dest !== "iframe" && !factorRead)
   )
     return reject();
   const post = req.method === "POST";
@@ -267,7 +281,12 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
   )
     return reject(403);
   if (!post && req.method !== "GET") return reject(405);
-  const form = new URLSearchParams(post ? await readBody(req, 4096) : undefined);
+  const form = new URLSearchParams(post ? await readBody(req, 16384) : undefined);
+  const method = form.get("action");
+  if (factorRead !== (method === "factor-methods" || method === "factor-options"))
+    return reject(403);
+  if (factorRead && [...form.keys()].some((key) => !["flow", "ticket", "action"].includes(key)))
+    return reject(400);
   const params = url.searchParams;
   if (
     form.size !== new Set(form.keys()).size ||
@@ -399,7 +418,31 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
         "cookie",
         credentials(req.headers, id, form.get("ticket") ?? "", !!step.identity),
       );
-      const outcome = await interaction(server, settings, headers, form, step, app);
+      const context = { origin: frameOrigin, parent };
+      if (factorRead) {
+        // Only the already validated partition and registered parent may
+        // inspect the current primary proof. A fetch never advances a step.
+        const ticket = form.get("ticket");
+        if (ticket !== null) {
+          if (step.stage !== "login" || !app.mail) return reject(403);
+          const pending = await pendingFactor({ db: server.db, settings }, headers, ticket);
+          if (!pending || pending.data.flow !== id || pending.data.method !== "email")
+            return reject(403);
+        } else if (step.stage !== "totp") return reject(403);
+        const action = method === "factor-methods" ? "methods" : "options";
+        return frameVerification.run(context, () =>
+          server.handle(
+            new Request(`${origin}/api/v1/identity/factor/${action}`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify(ticket ? { ticket } : { flow: id }),
+            }),
+          ),
+        );
+      }
+      const outcome = await frameVerification.run(context, () =>
+        interaction(server, settings, headers, form, step, app),
+      );
       if (!outcome) return expired();
       result = outcome.result;
       if (result.status === 429 || result.status >= 500) return unavailable(result);

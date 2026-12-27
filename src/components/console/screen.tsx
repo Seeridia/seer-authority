@@ -4,6 +4,7 @@ import {
   Bell,
   ChevronRight,
   House,
+  KeyRound,
   LayoutGrid,
   ListChecks,
   ListFilter,
@@ -12,6 +13,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Terminal,
   UsersRound,
   X,
 } from "lucide-react";
@@ -26,6 +28,7 @@ import { useAdmin } from "./proof";
 const groups = [
   ["工作区", ["overview", House], ["clients", LayoutGrid], ["users", UsersRound]],
   ["访问控制", ["policies", ShieldCheck], ["sets", ListFilter], ["tests", ListChecks]],
+  ["开发者", ["tokens", KeyRound], ["mcp", Terminal]],
   ["记录与设置", ["audit", Activity], ["settings", Settings]],
 ] as const;
 export function Screen({
@@ -51,7 +54,7 @@ export function Screen({
           ? "audit"
           : page;
   return (
-    <div className="sa-shell">
+    <div className="sa-shell" data-developer={page === "tokens" || page === "mcp" || undefined}>
       {open && (
         <button
           className="sa-shade"
@@ -103,6 +106,11 @@ export function Screen({
       </aside>
       <div className="sa-main">
         <header className="sa-bar">
+          {(page === "tokens" || page === "mcp") && (
+            <a href="/admin" className="pat-mobile-brand">
+              <Brand />
+            </a>
+          )}
           <button
             className="sa-burger"
             type="button"

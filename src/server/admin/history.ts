@@ -17,8 +17,8 @@ import { z } from "zod";
 import type { Tx } from "../access/eligibility";
 import { oauthClient, user } from "../db/auth-schema";
 import { auditEvent, directoryGroup, operation, outbox } from "../db/schema";
+import type { ManagementContext as Acting } from "../management/context";
 import { fault, result } from "./audit";
-import type { Acting } from "./session";
 
 export const ref = z.string().regex(/^[\w-]{1,128}$/);
 export const pagination = z.strictObject({

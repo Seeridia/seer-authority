@@ -3,9 +3,11 @@
 import { type FormEvent, useState } from "react";
 import { AuthField } from "../auth-fields";
 import { AuthCode } from "../auth-otp";
-import { CredentialProof, Issue } from "../identity-ui";
+import { Issue } from "../identity-ui";
+import { PersonalTask, usePersonalProof } from "../personal-proof";
 import { Button } from "../ui/button";
 import { DialogFooter } from "../ui/dialog";
+import { VerificationIssue } from "../verification";
 import { ApiIssue, api, explain } from "../workspace";
 import { Task, TaskActions } from "./common";
 import type { Profile } from "./sections";
@@ -33,6 +35,7 @@ export function BindEmail({
   close: () => void;
   reverify: () => void;
 }) {
+  const approval = usePersonalProof(profile);
   const [email, setEmail] = useState("");
   const [ticket, setTicket] = useState("");
   const [code, setCode] = useState("");
@@ -59,10 +62,12 @@ export function BindEmail({
       }
     } catch (error) {
       if (error instanceof ApiIssue) {
-        if (error.status === 403 && !profile.password) {
+        if (!ticket && error.status === 403 && !profile.password) {
           reverify();
           return;
         }
+        if (!ticket && error.status === 403 && profile.password)
+          throw new VerificationIssue("无法确认身份，请检查密码和验证方式。");
         if (error.detail.code === "expired_code") {
           setTicket("");
           setIssue("验证码已失效或邮箱不可用，请重新验证。");
@@ -85,8 +90,15 @@ export function BindEmail({
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
     setEmail(String(data.email).trim().toLowerCase());
-    void request({ action: "bind-email", ...data });
-    form.reset();
+    setIssue("");
+    approval.confirm({
+      path: "me/profile",
+      body: { action: "bind-email", ...data },
+      version: profile.context,
+      summary: `向 ${String(data.email).trim()} 发送验证码，确认后将绑定为登录邮箱。`,
+      accept: "验证并发送",
+      perform: request,
+    });
   }
   if (done) return <Added />;
   const refresh = (
@@ -147,7 +159,8 @@ export function BindEmail({
       </Task>
     );
   return (
-    <Task
+    <PersonalTask
+      approval={approval}
       title="添加登录邮箱"
       description="请使用你可以收取验证码的邮箱。绑定后本机保持登录，其他设备需重新登录，应用需重新授权。"
       close={close}
@@ -164,16 +177,9 @@ export function BindEmail({
           autoComplete="email"
           placeholder="输入邮箱地址"
         />
-        {(profile.password || profile.mfa) && (
-          <CredentialProof
-            mfa={profile.mfa}
-            passwordless={!profile.password}
-            recentGithub={profile.recentGithub}
-          />
-        )}
         <Issue message={issue} />
         {unknown ? refresh : <TaskActions busy={busy} cancel={close} label="发送验证码" />}
       </form>
-    </Task>
+    </PersonalTask>
   );
 }

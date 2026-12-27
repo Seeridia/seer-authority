@@ -4,6 +4,8 @@
 
 **Public preview.** Self-hosted OpenID Connect identity provider, account portal and private operator console. Integrate with a standard confidential OIDC client or add a same-origin login to an existing application using SEER SDKs.
 
+Administrators can issue scoped personal access tokens in the private console. Start with [the management API](https://authority-docs.seeridia.top/en/management/), [MCP setup](https://authority-docs.seeridia.top/en/management/mcp/) and [the OpenAPI contract](docs/contracts/management.openapi.json).
+
 ## Local demo
 
 Try Blog and Notes with one disposable identity. Use Node.js 24, npm 11 and OpenSSL on a non-root Unix account. No Docker, cloud account, real mailbox or GitHub OAuth app is required. The lab fetches three pinned public artifacts and validates [their SHA-256 hashes](tests/support/sdk.sha256). For offline use after installing dependencies, point SEER_SDK_PACKAGES to the local release archives.

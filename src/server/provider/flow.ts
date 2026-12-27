@@ -19,6 +19,8 @@ import {
   username,
 } from "../identity/common";
 import { portalLogin } from "../identity/portal-events";
+import type { Decision } from "../identity/totp";
+import { factorFields, oneFactor, verifyFactor } from "../identity/verification";
 import { authorization, canDeliver } from "./authorization";
 import { closeStep, type Flow, flowId, readStep, saveStep } from "./browser-step";
 import { signedFields, validateRequest } from "./request";
@@ -27,6 +29,7 @@ export type Incoming = {
   params: URLSearchParams;
   choose?: boolean;
   method?: Flow["method"];
+  verifyKey?: (tx: Tx, userId: string, sessionId?: string) => Promise<Decision>;
   passwordLogin?: (tx: Tx, userId: string) => Promise<string>;
 };
 export type Dispatch = (
@@ -174,7 +177,7 @@ export async function denyInteraction(
 const interaction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("cancel"), flow: flowId }),
   z.strictObject({ action: z.literal("switch"), flow: flowId }),
-  z.strictObject({ action: z.literal("totp"), flow: flowId, code: z.string().regex(/^\d{6}$/) }),
+  z.strictObject({ action: z.literal("totp"), flow: flowId, ...factorFields }).refine(oneFactor),
   z.strictObject({
     action: z.literal("login"),
     flow: flowId,
@@ -187,7 +190,7 @@ const interaction = z.discriminatedUnion("action", [
 export async function interact(app: Identity, req: Request, dispatch: Dispatch) {
   const { db, settings } = app;
   if (req.headers.get("origin") !== settings.origin) return failure("forbidden", 403);
-  const input = interaction.safeParse(await readJson(req));
+  const input = interaction.safeParse(await readJson(req, 16384));
   if (!input.success) return failure("invalid_request");
   const data = input.data;
   const step = await readStep(db, settings.secret, req.headers, data.flow);
@@ -289,7 +292,9 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
       ? "/sign-in/email"
       : data.action === "totp"
         ? flow.ticket
-          ? "/two-factor/verify-totp"
+          ? data.securityKey
+            ? "/two-factor/verify-security-key"
+            : "/two-factor/verify-totp"
           : "/oauth2/continue"
         : "/oauth2/consent";
   // Only postLogin has the final subject after any native MFA challenge.
@@ -305,6 +310,21 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
       id: flow.id,
       params,
       nativeChallenge: !!flow.ticket,
+      // Never forward a browser-supplied verdict to Better Auth. The session
+      // hook or the existing grant transaction verifies this exact assertion.
+      verifyKey:
+        data.action === "totp" && data.securityKey
+          ? (tx, userId, sessionId) =>
+              verifyFactor(
+                tx,
+                settings,
+                userId,
+                data,
+                flow.ticket
+                  ? ["native-login", flow.id, flow.snapshot?.version ?? null]
+                  : ["oauth-step", flow.id, sessionId ?? null],
+              )
+          : undefined,
       snapshot: flow.snapshot,
       passwordLogin: data.action === "login" || flow.ticket ? passwordLogin : undefined,
     },

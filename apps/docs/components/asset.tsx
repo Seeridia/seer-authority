@@ -1,6 +1,6 @@
 import { prefix } from "@/lib/navigation";
 
-const themed = new Set(["flower", "search", "external", "moon", "github", "menu", "down", "chevron", "warning", "right", "left", "page-copy", "help"]);
+const themed = new Set(["flower", "search", "external", "moon", "github", "menu", "down", "chevron", "warning", "right", "left", "page-copy", "help", "lock-keyhole"]);
 export function Asset({ name }: { name: string }) {
   const src = prefix + "/design/" + name;
   return <>

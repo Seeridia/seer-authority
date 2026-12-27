@@ -1,0 +1,32 @@
+---
+title: Connect MCP
+description: Run the MCP server locally with Node.js. Configure the client yourself or ask an agent to set it up.
+---
+
+## Before you start [#prepare]
+
+Connect to the private network. Check that Node.js 24 or later and npx are available locally. [Create a separate token](/management#token) for this client. Choose one of the two methods below.
+
+## Manual configuration [#manual]
+
+<ManagementExample name="localMcp" />
+
+Open **MCP setup → Manual configuration** in the console. If you already have other servers, merge only the seer-authority entry into mcpServers. Replace the example origin and token placeholder on your device.
+
+<ManagementExample name="mcp" />
+
+<PrivateConfig>The complete configuration contains a token. Save it only in your private local settings and keep it out of Git.</PrivateConfig>
+
+<ManagementExample name="tls" />
+
+## Send to an agent [#agent]
+
+Make the token available to the client as SEER_TOKEN and your private origin as SEER_URL. Send the following prompt.
+
+<ManagementExample name="agent" />
+
+## Check the connection [#check]
+
+Reload your client and ask it to run only `seer_get_identity` and `seer_get_permissions` to check your identity and [permissions](/management/permissions). If no tools appear, check the npx path and client logs. For 401, update the local token. For 403, check the network and granted scopes.
+
+With `apps:read`, try `seer_list_apps`. MCP write tools default to preview. Review the impact and obtain approval before setting `preview: false` to request execution. Avoid duplicate submissions while [awaiting confirmation](/management/permissions#confirm).

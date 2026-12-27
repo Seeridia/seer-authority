@@ -1,12 +1,14 @@
-// Run from apps/docs with a local, tagged SDK checkout. No network or working tree reads.
+// Verify every SDK snapshot against its exact release tag, including prereleases.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { sdkVersions } from "../lib/navigation.ts";
+import { sdkVersions, previewVersion } from "../lib/navigation.ts";
 
 const checkout = process.env.SEER_SDK_DIR || "../../../seer-sdk";
 const output = new URL("../lib/sdk-contract.json", import.meta.url);
 const read = (version, file) => execFileSync("git", ["-C", checkout, "show", "refs/tags/v" + version + ":" + file], { encoding: "utf8" });
+const write = process.argv.includes("--write");
+const verified = [];
 
 function declaration(source, name) {
   const match = new RegExp("^export (?:type|interface|const) " + name + "\\b");
@@ -16,9 +18,12 @@ function declaration(source, name) {
 }
 
 function reference(version) {
+  const preview = version === previewVersion;
   const source = file => read(version, file);
   const manifests = {};
-  for (const pkg of ["browser", "react", "vue", "svelte", "server", "admission", "next", "nuxt", "cli"]) {
+  const packages = ["browser", "react", "vue", "svelte", "server", "admission", "next", "nuxt", "cli"];
+  if (preview) packages.push("management", "mcp");
+  for (const pkg of packages) {
     const manifest = JSON.parse(source("packages/" + pkg + "/package.json"));
     assert.equal(manifest.version, version, pkg);
     manifests[pkg] = manifest;
@@ -58,7 +63,46 @@ function reference(version) {
   assert.deepEqual(modes, embedded ? ["redirect", "popup", "embedded"] : []);
   assert.equal(cli.includes("doctor [--offline] [--embedded]"), embedded);
 
+  const extra = {};
+  if (preview) {
+    assert.equal(manifests.mcp.bin["authority-mcp"], "./mcp.js");
+    assert.match(cli, /create-authority management <command>/);
+    const python = source("python/src/seer_authority/management.py");
+    assert.match(python, /class ManagementClient:/);
+    const js = source("packages/management/index.js");
+    for (const name of ["SEER_CLIENT_CERT_FILE", "SEER_CLIENT_KEY_FILE", "SEER_CA_FILE"]) {
+      assert(js.includes(name) && python.includes(name), "Missing TLS support for " + name);
+    }
+    extra.packages = {};
+    for (const [pkg, manifest] of Object.entries(manifests)) {
+      const deps = Object.entries({ ...manifest.dependencies, ...manifest.peerDependencies })
+        .filter(([name]) => name.startsWith("@seeridia/"));
+      for (const [name, pinned] of deps) {
+        assert.equal(pinned, version, name);
+        assert(Object.values(manifests).some(m => m.name === name), name);
+      }
+      extra.packages[pkg] = { name: manifest.name, dependencies: deps.map(([name]) => name) };
+    }
+    extra.python = source("python/pyproject.toml").match(/^name = "(.+)"$/m)[1];
+    extra.management = declaration(source("packages/management/index.d.ts"), "ManagementClient");
+    const routes = JSON.parse(source("packages/management/routes.json"));
+    const api = JSON.parse(readFileSync(new URL("../../../docs/contracts/management.openapi.json", import.meta.url), "utf8"));
+    for (const [path, methods] of Object.entries(api.paths)) {
+      for (const [method, op] of Object.entries(methods)) {
+        const id = op.operationId;
+        if (!id) continue;
+        assert.equal(routes[id]?.method, method.toUpperCase(), id);
+        assert.equal(routes[id].path, path, id);
+        assert.deepEqual(routes[id].scopes, op["x-scopes"], id);
+        assert(extra.management.includes("  " + id + "("), "Missing Node.js method " + id);
+        const name = id.replace(/[A-Z]/g, letter => "_" + letter.toLowerCase());
+        assert(python.includes("async def " + name + "("), "Missing Python method " + name);
+      }
+    }
+  }
+  verified.push(version);
   return {
+    ...extra,
     embedded, brand, visuals, frameworks, frontends, modes, login,
     browser: declaration(browser, "AuthOptions") + "\n" + declaration(browser, "WidgetOptions"),
     react: declaration(source("packages/react/index.d.ts"), "ButtonProps"),
@@ -72,6 +116,6 @@ function reference(version) {
 
 const contract = Object.fromEntries(sdkVersions.map(version => [version, reference(version)]));
 const expected = JSON.stringify(contract, null, 2) + "\n";
-if (process.argv.includes("--write")) writeFileSync(output, expected);
-else assert.equal(readFileSync(output, "utf8"), expected, "Review changes before regenerating the reference");
-console.log("SDK reference verified for " + sdkVersions.join(", "));
+if (write) writeFileSync(output, expected);
+else assert(readFileSync(output, "utf8") === expected, "SDK reference changed. Review declarations before regenerating with --write.");
+console.log("SDK reference verified for " + verified.join(", "));

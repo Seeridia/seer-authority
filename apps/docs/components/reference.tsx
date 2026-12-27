@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { embeddedRequirement, frontend, frontends, pythonInstall, type Pair } from "@/lib/examples";
-import { authority, authorityVersion, prefix, sdk, url, type Lang } from "@/lib/navigation";
-import { useVersion, readPreference, savePreference } from "./preferences";
+import { embeddedRequirement, frontend, frontends, previewInstall, previewNotice, previewPackages, pythonInstall, type Pair } from "@/lib/examples";
+import { authority, authorityVersion, prefix, previewVersion, sdk, url, type Lang } from "@/lib/navigation";
+import { DocLink, useVersion, readPreference, savePreference } from "./preferences";
 import contracts from "@/lib/sdk-contract.json";
 import { Asset } from "./asset";
 import { Code } from "./code";
@@ -107,7 +107,7 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
         : (zh ? `SDK ${release} 仅支持整页和弹窗登录。使用同页登录请切换到 0.2.0。` :
           `SDK ${release} supports redirect and popup only. Switch to 0.2.0 for embedded sign-in.`)}</div>
     </div>
-    <a href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "检查同页登录条件" : "Check embedded sign-in availability"} <Asset name="open"/></a>
+    <DocLink href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "检查同页登录条件" : "Check embedded sign-in availability"} <Asset name="open"/></DocLink>
     <h2 id="brand">{zh ? "品牌资源" : "Brand assets"}</h2>
     {contract.brand ? <>
       <p>{zh ? "浏览器包提供矢量标志、按钮样式与设计变量。先导入基础样式，再导入按钮样式。" : "The browser package ships a vector mark, button styles and design tokens. Load the base CSS first."}</p>
@@ -148,18 +148,67 @@ export function SessionExample({ lang }: { lang: Lang }) {
   </>;
 }
 
+function PreviewPackages({ lang }: { lang: Lang }) {
+  const zh = lang === "zh";
+  const [selected, setSelected] = useState<(typeof previewPackages)[number] | undefined>(previewPackages[0]);
+  useEffect(() => {
+    function sync() {
+      const value = new URLSearchParams(location.search).get("package") ?? "";
+      setSelected(value ? previewPackages.find(pkg => [pkg.id, pkg.name, pkg.spec, pkg.name.replace("@seeridia/", "")].includes(value)) : previewPackages[0]);
+    }
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const target = selected?.id === "mcp" ? "management/mcp" : ["management", "python"].includes(selected?.id ?? "")
+    ? "management/sdk" : "quickstarts";
+  return <div className="sdk-install" data-package={selected?.id}>
+    <p className="callout warn">{previewNotice[lang]}{" "}
+      <DocLink href={url(lang, "releases") + "?version=" + previewVersion + "#selected-release"}>
+        {zh ? "下载与校验归档" : "Download and verify archives"}
+      </DocLink>
+    </p>
+    {!selected && <p role="status">{zh ? "此版本不包含链接指定的包。请重新选择。" : "This version does not include the requested package. Choose another package."}</p>}
+    <label>{zh ? "选择安装包" : "Choose a package"}
+      <select value={selected?.id ?? ""} onChange={event => {
+        const pkg = previewPackages.find(item => item.id === event.target.value)!;
+        setSelected(pkg);
+        const address = new URL(location.href);
+        address.searchParams.set("version", previewVersion);
+        address.searchParams.set("package", pkg.id);
+        history.replaceState(history.state, "", address);
+      }}>
+        {!selected && <option value="" disabled>{zh ? "请选择" : "Select a package"}</option>}
+        {previewPackages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
+      </select>
+    </label>
+    {selected && <><Code lang={lang} title={selected.spec}>{previewInstall(selected.id) + "\n" +
+      (selected.id === "python" ? "python -m pip show seer-authority" : "npm ls " + selected.name + " --depth=0")}</Code>
+    <details className="schema-details">
+      <summary>{zh ? "从 GitHub Releases v0.3.0 安装" : "Install from GitHub Releases v0.3.0"}</summary>
+      <Code lang={lang} title="GitHub Releases · v0.3.0">{previewInstall(selected.id, "release")}</Code>
+    </details>
+    <DocLink href={url(lang, target) + "?version=" + previewVersion + (selected.id === "python" ? "#python" : "")}>
+      {target === "management/mcp" ? (zh ? "接入 MCP" : "Connect MCP") : target === "management/sdk"
+        ? (zh ? "使用管理 SDK" : "Use the management SDK") : (zh ? "快速开始" : "Quickstart")} <Asset name="right"/>
+    </DocLink></>}
+  </div>;
+}
+
 export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python" | "cli" | "download" | "pack" }) {
   const { release } = useVersion();
   const zh = lang === "zh";
   const { frameworks, frontends, modes } = contracts[release];
   const [framework, setFramework] = useState("express");
+  const preview = release === previewVersion;
+  if (preview && name === "browser") return <PreviewPackages lang={lang}/>;
   const front = framework === "next" ? "react" : framework === "nuxt" ? "vue" : "html";
   const commands = {
     browser: `npm install --save-exact @seeridia/authority@${release}`,
     python: `${pythonInstall(release)}
 python -m pip check
 python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"`,
-    cli: `npm install -D --save-exact @seeridia/create-authority@${release}
+    cli: `${preview ? previewInstall("cli") : "npm install -D --save-exact @seeridia/create-authority@" + release}
 npx create-authority init --framework ${framework}`,
     download: `gh release download v${release} --repo Seeridia/seer-sdk --dir seer-sdk/dist
 (cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)`,
@@ -180,7 +229,12 @@ npm run pack
       <p><code>--frontend</code> · {frontends.join(" / ")}　<code>--mode</code> · {modes.join(" / ")}</p>
       <Code lang={lang} title={zh ? "同页登录" : "Embedded sign-in"}>{`npx create-authority init --framework ${framework} --frontend ${front} --mode embedded
 npx create-authority doctor --offline --embedded`}</Code>
-      <p>{embeddedRequirement[lang]} <a href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "配置 SEER_FRAME_ORIGIN" : "Configure SEER_FRAME_ORIGIN"}</a></p>
+      <p>{embeddedRequirement[lang]} <DocLink href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "配置 SEER_FRAME_ORIGIN" : "Configure SEER_FRAME_ORIGIN"}</DocLink></p>
+    </>}
+    {name === "cli" && preview && <>
+      <p>{zh ? "0.3.0 新增管理命令和 MCP 占位配置。在受信任的本机运行，配置令牌后再查询应用。" :
+        "0.3.0 adds management commands and an MCP template. Run locally on a trusted device. Configure the token before listing apps."}</p>
+      <Code lang={lang} title="@seeridia/create-authority@0.3.0">{"npx create-authority mcp config\nnpx create-authority management list-apps --limit 10"}</Code>
     </>}
     {name === "cli" && <a href={sdk + "/releases/download/v" + release + "/seeridia-create-authority-" + release + ".tgz"}>GitHub Release · CLI {release}</a>}
     {name === "python" && <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI · {zh ? "预期版本" : "Expected version"} {release}</a>}
@@ -194,7 +248,7 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   useEffect(() => {
     function sync() {
       if (location.hash === "#authority") setServer(true);
-      else if (["#embedded-release", "#brand-kit", "#preview-release"].includes(location.hash)) setServer(false);
+      else if (["#management-release", "#embedded-release", "#brand-kit", "#preview-release"].includes(location.hash)) setServer(false);
     }
     sync();
     window.addEventListener("hashchange", sync);
@@ -202,7 +256,7 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   }, []);
   function showAuthority(active: boolean) {
     const address = new URL(location.href);
-    address.hash = active ? "authority" : "embedded-release";
+    address.hash = active ? "authority" : release === previewVersion ? "management-release" : "embedded-release";
     history.replaceState(history.state, "", address);
     setServer(active);
   }
@@ -216,22 +270,27 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
       <p>{zh ? "提供 Linux AMD64 的 Web 与任务镜像、摘要及校验文件。" : "Linux AMD64 web and jobs images with digests and checksums."}</p>
       <p>{embeddedRequirement[lang]}</p>
       <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
-      <p><a href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</a></p>
+      <p><DocLink href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</DocLink></p>
     </> : <>
+      <h2 id="management-release">0.3.0　·　{zh ? "管理 SDK 预发布版" : "Management SDK prerelease"}</h2>
+      <p>{zh ? "新增 Node.js 和 Python 管理客户端、本机 MCP 服务与 CLI 管理命令。" :
+        "Adds Node.js and Python management clients, a local MCP server and CLI management commands."}</p>
+      <DocLink href={url(lang, "sdk") + "?version=" + previewVersion + "#packages"}>{zh ? "选择安装包" : "Choose a package"} <Asset name="open"/></DocLink>
       <h2 id="embedded-release">0.2.0　·　{zh ? "同页登录" : "Embedded sign-in"}</h2>
       <p>{zh ? "浏览器和框架按钮支持同页登录，Node.js 与 Python 后端负责确认本站会话。CLI 可生成前端示例并检查登录框配置。浏览器包新增八组横竖版 SVG。" :
         "Browser and framework buttons support embedded sign-in with Node.js and Python backends. The CLI generates frontend examples and checks frame settings. The browser package adds eight pairs of portrait and landscape SVGs."}</p>
       <p>{embeddedRequirement[lang]}</p>
       {!contracts[release].embedded && <button className="inline" onClick={() => select("0.2.0")}>{zh ? "切换到 SDK 0.2.0" : "Switch to SDK 0.2.0"}</button>}
-      <a href={url(lang, "identity") + "?version=0.2.0#availability"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></a>
+      <DocLink href={url(lang, "identity") + "?version=0.2.0#availability"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
       <h2 id="brand-kit">0.1.4　·　{zh ? "品牌资源" : "Brand assets"}</h2>
       <p>{zh ? "浏览器包增加官方花标、按钮样式与设计变量。原有登录方式和权限不变。" : "The browser package adds the SEER mark, button styles and tokens. Sign-in modes and access rules are unchanged."}</p>
       {contracts[release].brand ? <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/brand/button.css'"}</Code> :
         <button className="inline" onClick={() => select("0.1.4")}>{zh ? "切换到 SDK 0.1.4" : "Switch to SDK 0.1.4"}</button>}
-      <a href={url(lang, "components") + "?version=0.1.4#brand"}>{zh ? "预览按钮与标志" : "Preview the button and mark"} <Asset name="open"/></a>
+      <DocLink href={url(lang, "components") + "?version=0.1.4#brand"}>{zh ? "预览按钮与标志" : "Preview the button and mark"} <Asset name="open"/></DocLink>
       <h2 id="preview-release">0.1.0　·　{zh ? "公开预览" : "Public preview"}</h2>
       <p>{zh ? "提供浏览器、Node.js、React、Vue、Svelte、Next.js、Nuxt 和 Python 示例。0.1.0 的 Python 包已通过全新环境安装。" : "Browser, Node.js, React, Vue, Svelte, Next.js, Nuxt and Python examples. The 0.1.0 Python package passed a clean install."}</p>
       <h2 id="selected-release">{zh ? "所选版本" : "Selected release"} · SDK {release}</h2>
+      {release === previewVersion && <p>{previewNotice[lang]}</p>}
       <p>
         <a href={sdk + "/releases/tag/v" + release}>GitHub Release v{release}</a> · <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI {release}</a>
       </p>

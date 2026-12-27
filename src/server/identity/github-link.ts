@@ -20,7 +20,6 @@ import {
   limited,
   lockMember,
   proofCookie,
-  proofFields,
   putProof,
   rejected,
   reply,
@@ -38,7 +37,7 @@ import {
 import { signupRequest } from "./github-signup";
 import { afterFirstFactor, loginStep } from "./login";
 import { enqueue } from "./outbox";
-import { factorChanged, hasCredential, protectedChange } from "./security";
+import { factorChanged, hasCredential, protectedChange, sensitiveFields } from "./security";
 
 export { githubBound } from "./address";
 
@@ -53,7 +52,7 @@ const request = z.discriminatedUnion("kind", [
   binding.extend({ kind: z.literal("link") }),
 ]);
 const startFields = z.union([
-  z.strictObject({ link: z.literal(true), ...proofFields }),
+  z.strictObject({ link: z.literal(true), ...sensitiveFields }),
   z.strictObject({ flow: flowId.optional() }),
 ]);
 const stateFor = (key: string, token: string) => keyed(key, `github.state.${token}`);
@@ -91,9 +90,9 @@ async function bind(tx: Tx, app: Identity, actor: Device, subject: string) {
 export async function githubRequest(app: Identity, req: Request, action: string, raw: unknown) {
   const { github, secret } = app.settings;
   if (action === "github/unlink") {
-    const input = z.strictObject(proofFields).safeParse(raw);
+    const input = z.strictObject(sensitiveFields).safeParse(raw);
     if (!input.success) return rejected();
-    return protectedChange(app, req, input.data, async (tx, actor) => {
+    return protectedChange(app, req, raw, input.data, async (tx, actor) => {
       if (!actor.member.emailVerified || !(await hasCredential(tx, actor.member.id)))
         return denied();
       const [removed] = await tx
@@ -119,7 +118,7 @@ export async function githubRequest(app: Identity, req: Request, action: string,
     const input = startFields.safeParse(raw);
     if (!input.success) return rejected();
     if ("link" in input.data) {
-      return protectedChange(app, req, input.data, async (tx, actor) => {
+      return protectedChange(app, req, raw, input.data, async (tx, actor) => {
         if (await githubBound(tx, actor.member.id)) return denied();
         return start(tx, secret, github, {
           kind: "link",

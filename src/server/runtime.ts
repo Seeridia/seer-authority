@@ -19,6 +19,7 @@ function initialize() {
     portal: portal as "overview" | "security" | "apps",
     origin,
     secret,
+    adminOrigin: process.env.SEER_ADMIN_ORIGIN || undefined,
     frameOrigin: process.env.SEER_FRAME_ORIGIN || undefined,
     privateIngressKey: process.env.SEER_PRIVATE_INGRESS_KEY || undefined,
     serviceIngressKey: process.env.SEER_SERVICE_INGRESS_KEY || undefined,
@@ -26,6 +27,7 @@ function initialize() {
     serviceOrigin: process.env.SEER_SERVICE_ORIGIN || undefined,
     mailer: mailerFromEnv(process.env, origin),
     github: githubFromEnv(process.env, origin),
+    allowPermanentTokens: process.env.SEER_ALLOW_PERMANENT_TOKENS === "true",
     trustClientIp: process.env.SEER_TRUST_CLIENT_IP === "true",
   };
   if (
@@ -95,7 +97,8 @@ export async function handle(request: Request) {
     // Never forward database, token or request details to a browser or log.
   }
   const path = new URL(request.url).pathname;
-  if (path.startsWith("/api/v1/")) return fault(503, "unavailable");
+  if (path.startsWith("/api/v1/") || path.startsWith("/api/management/v1/"))
+    return fault(503, "unavailable");
   return Response.json(
     path.startsWith("/api/auth/")
       ? { error: "server_error" }

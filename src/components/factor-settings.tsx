@@ -2,19 +2,23 @@
 import { Copy, Download } from "lucide-react";
 import Image from "next/image";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { CredentialProof, Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
+import { AuthField } from "./auth-fields";
+import { Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
+import { PersonalTask, usePersonalProof } from "./personal-proof";
 import { Icon, Task, TaskActions } from "./portal/common";
+import type { Profile } from "./portal/sections";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Field, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "./ui/input-otp";
+import { VerificationIssue } from "./verification";
 
 type Mode = "factor" | "recover" | "codes";
 type Props = {
   mode: Mode;
   returnTo?: string;
-  mfa?: boolean;
+  profile?: Profile;
   back?: () => void;
   onCodes?: (saving: boolean) => void;
 };
@@ -133,7 +137,9 @@ function BackupCodes({
   );
 }
 
-export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: Props) {
+export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props) {
+  const mfa = !!profile?.mfa;
+  const approval = usePersonalProof(profile);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [code, setCode] = useState("");
@@ -188,9 +194,22 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
     const data = Object.fromEntries(new FormData(form));
     if (setup) data.id = setup.id;
     if (preview) data.continuationCode = preview;
-    setBusy(true);
     setIssue("");
     const action = setup ? "factor/confirm" : resume ? "factor/resume" : actions[mode];
+    if (!setup && !recovery && mfa) {
+      approval.confirm({
+        path: `identity/${action}`,
+        body: data,
+        summary: `${title}。${description}`,
+        accept: `验证并${label}`,
+        perform: (body) => perform(form, action, body),
+      });
+      return;
+    }
+    await perform(form, action, data);
+  }
+  async function perform(form: HTMLFormElement, action: string, data: object) {
+    setBusy(true);
     const res = await postIdentity(action, data);
     if (left.current) return;
     setBusy(false);
@@ -205,7 +224,11 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
     setCode("");
     setPreview(undefined);
     if (!res.ok) {
-      if (setup && res.status === 400) {
+      if (!setup && !recovery && mfa && res.status === 403)
+        throw new VerificationIssue(problem(res.status));
+      if (!setup && !recovery && (!res.status || res.status >= 500)) {
+        setExpired(true);
+      } else if (setup && res.status === 400) {
         setSetup(undefined);
         setExpired(true);
       } else if (setup && res.status === 403) setIssue("验证码无效，请检查新验证器中的 6 位数字。");
@@ -399,7 +422,18 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
                 />
               </Field>
             )}
-            <CredentialProof mfa={mfa} />
+            {(!mfa || recovery) && (
+              <AuthField
+                type="password"
+                id="proof-pw"
+                name="password"
+                placeholder="请输入当前密码"
+                label="当前密码"
+                autoComplete="current-password"
+                maxLength={128}
+                required
+              />
+            )}
             {recovery && (
               <Field>
                 <FieldLabel htmlFor={resume ? "continuation-code" : "backup-code"}>
@@ -501,9 +535,15 @@ export function FactorSettings({ mode, mfa = false, back, onCodes, returnTo }: P
   );
   if (!recovery)
     return (
-      <Task title={title} description={description} busy={busy} close={() => void cancel()}>
+      <PersonalTask
+        approval={approval}
+        title={title}
+        description={description}
+        busy={busy}
+        close={() => void cancel()}
+      >
         {body}
-      </Task>
+      </PersonalTask>
     );
   return (
     <>

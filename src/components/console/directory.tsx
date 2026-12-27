@@ -15,6 +15,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useState } from "react";
+import { AccountLink } from "@/components/account-link";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -553,9 +554,9 @@ function Devices({ user, self }: { user: Detail; self: boolean }) {
       <div className="adm-between">
         <h2>在线设备</h2>
         {self ? (
-          <a className="adm-link" href="/account/sessions">
+          <AccountLink className="adm-link" href="/account/sessions">
             管理自己的设备
-          </a>
+          </AccountLink>
         ) : (
           !!devices.data?.items.length && (
             <button type="button" className="adm-link" onClick={() => revoke()}>

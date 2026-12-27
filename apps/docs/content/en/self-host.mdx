@@ -24,9 +24,13 @@ Open the printed address, sign in and comment on the article. See the [two-app d
 | Admin | Restrict entry and retain a recovery account |
 | Apps | Test allow, deny and revocation separately |
 
+## Separate admin domain (optional) [#admin-origin]
+
+Administration defaults to the identity center’s private entry point. With the current source, set `SEER_ADMIN_ORIGIN=https://admin.example.org` in `deploy/.env` and recreate the Web and edge services to use a dedicated host over private mTLS. Before using a [security key](/verification#security-keys), request `GET /.well-known/webauthn` from the identity center over the private route on the admin device. Check that `origins` includes the admin origin. The public endpoint omits it. If the browser lacks related origin support, use a one-time password.
+
 ## Embedded sign-in versions [#embedded-host]
 
-<Notice caution>Embedded sign-in requires SDK 0.2.0 and a build from the current SEER Authority `main` source. The prebuilt v0.1.0 images below lack the general embedded flow. Upgrading the SDK or setting an environment variable alone cannot enable it.</Notice>
+<Notice caution>Embedded sign-in requires SDK 0.2.0 or later and a build from the current SEER Authority `main` source. The prebuilt v0.1.0 images below lack the general embedded flow. Upgrading the SDK or setting an environment variable alone cannot enable it.</Notice>
 
 For embedded sign-in, skip the v0.1.0 installation commands below. Follow the [Authority main self-hosting guide](https://github.com/Seeridia/seer-authority-oss/blob/main/docs/self-host.md) and record the commit you build. Use a dedicated HTTPS frame host and set the same `SEER_FRAME_ORIGIN` on the issuer, gateway and application backend. Register the parent origin and full callback, then [verify the frame configuration](/identity#availability).
 

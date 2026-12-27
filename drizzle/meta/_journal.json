@@ -85,6 +85,20 @@
       "when": 1798289627897,
       "tag": "0011_admission_start",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798353469072,
+      "tag": "0012_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798353469432,
+      "tag": "0013_management",
+      "breakpoints": true
     }
   ]
 }

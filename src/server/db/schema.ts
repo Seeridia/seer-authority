@@ -259,6 +259,8 @@ export const auditEvent = pgTable(
     at: instant("at").notNull().defaultNow(),
     requestId: text("request_id").notNull(),
     actor: text("actor"),
+    tokenId: text("token_id"),
+    source: text("source"),
     target: text("target"),
     action: text("action").notNull(),
     decision: text("decision", { enum: ["allowed", "denied", "pending", "failed"] }).notNull(),
@@ -267,6 +269,7 @@ export const auditEvent = pgTable(
     operationId: text("operation_id"),
   },
   (t) => [
+    index("event_token").on(t.tokenId, t.at),
     index("event_chronology").on(t.at, t.id),
     index("event_target").on(t.target, t.at),
     index("event_actor").on(t.actor, t.at),
@@ -329,4 +332,6 @@ export const accessTests = pgTable("access_tests", {
   version: integer("version").notNull(),
   cases: jsonb("cases").$type<import("../../lib/policy").TestCase[]>().notNull(),
 });
+export { managementRequest, personalToken } from "./management-schema";
 export { portalEvent, portalFavorite, portalPreference } from "./portal-schema";
+export { securityKey, verificationPreference, verificationSettings } from "./verification-schema";

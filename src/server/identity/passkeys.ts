@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Tx } from "../access/eligibility";
 import { selfEvent } from "../admin/audit";
 import { passkey, session } from "../db/auth-schema";
+import { securityKey } from "../db/verification-schema";
 import { flowId } from "../provider/browser-step";
 import { digest } from "../provider/request";
 import {
@@ -20,7 +21,6 @@ import {
   limited,
   lockMember,
   proofCookie,
-  proofFields,
   putProof,
   rejected,
   reply,
@@ -33,6 +33,7 @@ import {
   hasCredential,
   protectedChange,
   recentSetup,
+  sensitiveFields,
   setupFields,
 } from "./security";
 
@@ -80,7 +81,7 @@ const register = z.strictObject({
   ...setupFields,
   name: z.string().trim().min(1).max(40).default("通行密钥"),
 });
-const remove = z.strictObject({ ...proofFields, id: z.string().regex(/^key_[\w-]{43}$/) });
+const remove = z.strictObject({ ...sensitiveFields, id: z.string().regex(/^key_[\w-]{43}$/) });
 
 export async function listPasskeys(tx: Tx, key: string, userId: string) {
   const rows = await tx
@@ -96,7 +97,7 @@ export async function listPasskeys(tx: Tx, key: string, userId: string) {
 }
 
 // Better Auth measures freshness from session creation. An older device
-// has just proved password and (if enabled) TOTP at register-options. Keep
+// has just completed reauthentication at register-options. Keep
 // that device binding and use a temporary server-only session for the two
 // plugin calls. A failed call rolls back the helper session with the write.
 async function onVerifiedDevice<T>(
@@ -207,7 +208,7 @@ export async function passkeyRequest(
     if (action === "passkey/register-options") {
       const input = register.safeParse(raw);
       if (!input.success) return rejected();
-      return await protectedChange(app, req, input.data, async (tx, actor) => {
+      return await protectedChange(app, req, raw, input.data, async (tx, actor) => {
         if ((await listPasskeys(tx, app.settings.secret, actor.member.id)).length >= 10)
           return rejected();
         return options(
@@ -229,7 +230,7 @@ export async function passkeyRequest(
     if (action === "passkey/remove") {
       const input = remove.safeParse(raw);
       if (!input.success) return rejected();
-      return await protectedChange(app, req, input.data, async (tx, actor) => {
+      return await protectedChange(app, req, raw, input.data, async (tx, actor) => {
         if (!actor.member.emailVerified || !(await hasCredential(tx, actor.member.id)))
           return denied();
         const owned = await tx
@@ -299,6 +300,11 @@ export async function passkeyRequest(
           (intent.setupProof && !(await recentSetup(tx, app, actor)))
         )
           return denied();
+        const [secondary] = await tx
+          .select({ id: securityKey.id })
+          .from(securityKey)
+          .where(eq(securityKey.credentialId, response.id));
+        if (secondary) return denied();
         await onVerifiedDevice(tx, auth, actor, headers, (h) =>
           auth.api.verifyPasskeyRegistration({
             headers: h,

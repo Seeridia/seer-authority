@@ -10,7 +10,7 @@ export function trusted(headers: Pick<Headers, "get">, name: string, secret?: st
 export function isPrivate(settings: Settings, headers: Pick<Headers, "get">) {
   return trusted(headers, "x-seer-private-ingress", settings.privateIngressKey);
 }
-export function browserOrigin(settings: Settings, req: Request) {
+export function browserOrigin(settings: Pick<Settings, "origin">, req: Request) {
   const site = req.headers.get("sec-fetch-site");
   const origin = req.headers.get("origin");
   if (site && site !== "same-origin" && site !== "none") return false;

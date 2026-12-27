@@ -12,18 +12,19 @@ import {
   type Identity,
   limited,
   type Member,
+  matchesPassword,
   proofCookie,
   proofFields,
   putProof,
-  reauthenticate,
 } from "./common";
 import { recentEmail } from "./email-proof";
 import { enqueue } from "./outbox";
 import { proofId } from "./proof-state";
-import { claimStep } from "./totp";
+import { type FactorProof, factorFields, verifyFactor } from "./verification";
 
-export const setupFields = { password: proofFields.password.optional(), code: proofFields.code };
-type SetupProof = { password?: string; code?: string };
+export const sensitiveFields = { password: proofFields.password, ...factorFields };
+export const setupFields = { password: proofFields.password.optional(), ...factorFields };
+type SetupProof = FactorProof & { password?: string };
 
 const binding = (device: string, version: number) => ({ device, version });
 
@@ -65,20 +66,43 @@ export async function recentSetup(tx: Tx, app: Identity, actor: Device) {
   return (await recentGithub(tx, app, actor)) || recentEmail(tx, app, actor);
 }
 
-export async function reauthenticateSetup(tx: Tx, app: Identity, actor: Device, proof: SetupProof) {
-  if (proof.password !== undefined)
-    return reauthenticate(tx, app, actor, { password: proof.password, code: proof.code });
-  if (!(await recentSetup(tx, app, actor))) return false;
-  return (
-    !actor.member.twoFactorEnabled ||
-    !!(proof.code && (await claimStep(tx, app.settings.secret, actor.member.id, proof.code)))
+// All supported personal actions have flat JSON bodies. Preserve the exact
+// submitted values (before Zod trims or defaults) in the keyed digest only.
+export function changeScope(deviceId: string, path: string, ifMatch: string | null, raw: unknown) {
+  const fields = Object.entries(raw as Record<string, unknown>)
+    .filter(([key]) => key !== "code" && key !== "securityKey")
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return { deviceId, path, ifMatch, fields };
+}
+
+export async function reauthenticateSetup(
+  tx: Tx,
+  app: Identity,
+  actor: Device,
+  req: Request,
+  raw: unknown,
+  proof: SetupProof,
+) {
+  const primary =
+    proof.password !== undefined
+      ? await matchesPassword(tx, app.auth, actor.member.id, proof.password)
+      : await recentSetup(tx, app, actor);
+  if (!primary) return false;
+  if (!actor.member.twoFactorEnabled) return !proof.securityKey;
+  const scope = changeScope(
+    actor.device.id,
+    new URL(req.url).pathname,
+    req.headers.get("if-match"),
+    raw,
   );
+  return (await verifyFactor(tx, app.settings, actor.member.id, proof, scope)) === "accepted";
 }
 
 type Change = (tx: Tx, actor: Device) => Promise<Response>;
 export async function protectedChange(
   app: Identity,
   req: Request,
+  raw: unknown,
   proof: SetupProof,
   update: Change,
 ) {
@@ -91,7 +115,7 @@ export async function protectedChange(
       !actor ||
       actor.device.id !== session.session.id ||
       (actor.p.emailChangeUntil && actor.p.emailChangeUntil > new Date()) ||
-      !(await reauthenticateSetup(tx, app, actor, proof))
+      !(await reauthenticateSetup(tx, app, actor, req, raw, proof))
     )
       return denied();
     return update(tx, actor);

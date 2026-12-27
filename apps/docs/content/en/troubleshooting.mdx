@@ -25,9 +25,9 @@ Record the step, time, package versions, HTTP status and a redacted reference. E
 
 ## Install fails
 
-For `E404` or `ETARGET`, check that your npm registry resolves every exact version. If it lacks an SDK package, select GitHub Release in the [stack picker](/quickstarts) or [verify the downloaded archives](/releases) and select Local tgz. Install the browser core, framework and required server packages **in one invocation**. Check resolution with `npm ls @seeridia/authority`.
+For `E404` or `ETARGET`, check that your registry resolves every exact version. If npm verification delays the first management SDK or MCP release, use the [official GitHub Releases v0.3.0 archives](/sdk?version=0.3.0&package=mcp#packages). For other packages, select GitHub Release in the [stack picker](/quickstarts). Install the browser core, framework and required server packages **in one invocation**. Check resolution with `npm ls @seeridia/authority`.
 
-For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [PyPI installation](/sdk).
+For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [Python installation](/sdk).
 
 ## Discovery or exchange fails
 

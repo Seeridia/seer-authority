@@ -73,10 +73,14 @@ export function classify(edge, method, url) {
     if (pages.has(path)) return "page";
     if (edge === "private" && /^\/admin(?:\/[\w-]{1,128}){0,2}$/.test(path)) return "admin";
   }
+  if (edge === "private" && /^(GET|POST|PUT|PATCH|DELETE)$/.test(method) &&
+      /^\/api\/management\/v1\/(me|apps|groups|users|policies|settings|operations|audit-events)(?:\/[\w-]{1,128}){0,3}$/.test(path))
+    return "management";
+  if (method === "GET" && url === "/.well-known/webauthn") return "webauthn";
   if (protocol.has(`${method} ${path}`)) return "protocol";
   if (
     method === "POST" &&
-    /^\/api\/v1\/identity\/(sign-in|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
+    /^\/api\/v1\/identity\/(sign-in|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes|status|methods|options|register-options|register|register-cancel|remove|preference)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
       path,
     )
   )
@@ -91,8 +95,9 @@ export function classify(edge, method, url) {
   if (
     edge === "private" &&
     ((method === "POST" && path === "/api/v1/step-up/verify") ||
+      ((method === "GET" || method === "PUT") && path === "/api/v1/admin/verification") ||
       (/^(GET|POST|PUT|PATCH|DELETE)$/.test(method) &&
-        /^\/api\/v1\/admin\/(audit|overview|policies|session|users|groups|clients|operations|deliveries)(?:\/[\w-]{1,128}){0,3}$/.test(
+        /^\/api\/v1\/admin\/(audit|overview|policies|tokens|session|users|groups|clients|operations|deliveries)(?:\/[\w-]{1,128}){0,3}$/.test(
           path,
         )))
   )
@@ -134,6 +139,8 @@ export function upstream(edge, host, client, headers, proof, route) {
   const allow =
     route === "asset" || route === "image"
       ? ["accept"]
+      : route === "management"
+        ? ["authorization", "content-type", "idempotency-key", "if-match", "origin", "sec-fetch-site", "x-seer-client"]
       : route === "service"
         ? ["authorization", "content-type", "origin"]
         : route === "ops"
@@ -153,6 +160,7 @@ function fail(res, status) {
   res.end(
     JSON.stringify({
       requestId: randomUUID(),
+      retryable: status === 429 || status === 503,
       code: status === 429 ? "rate_limited" : status === 503 ? "unavailable" : "invalid_request",
     }),
   );
@@ -277,6 +285,43 @@ export function frameRoute(edge, issuer, host, method, url, configured = process
     new URL(configured).origin === configured && new URL(configured).hostname !== new URL("https://" + issuer).hostname;
 }
 
+// A console alias serves only the management UI and its API on the private
+// listener. The browser's Origin is preserved; the credential still belongs
+// to the issuer RP. A client-supplied alias header never reaches the app.
+export function adminAlias(
+  edge, issuer, host, route, configured = process.env.SEER_ADMIN_ORIGIN,
+  frame = process.env.SEER_FRAME_ORIGIN, privateFrame = process.env.SEER_PRIVATE_FRAME_ORIGIN,
+) {
+  if (edge !== "private" || !host || !["admin", "management", "asset", "image"].includes(route))
+    return false;
+  const url = URL.parse(configured ?? "");
+  return url?.protocol === "https:" && url.origin === configured && url.host === host &&
+    !url.hostname.endsWith(".") && !isIP(url.hostname.replace(/^\[|\]$/g, "")) &&
+    !["https://" + issuer, frame, privateFrame, process.env.SEER_SERVICE_ORIGIN].some(
+      other => URL.parse(other ?? "")?.hostname === url.hostname,
+    );
+}
+
+// Only this listener's isolated frames and optional private console are
+// related origins. Application callback URLs are never signing origins.
+export function webauthnOrigins(
+  edge, issuer, configured = process.env.SEER_FRAME_ORIGIN,
+  privateConfigured = undefined,
+  adminConfigured = process.env.SEER_ADMIN_ORIGIN,
+) {
+  const origins = [...new Set([configured])].filter(value => {
+    const url = URL.parse(value ?? "");
+    return url?.protocol === "https:" && url.origin === value &&
+      !url.hostname.endsWith(".") &&
+      url.hostname !== URL.parse(process.env.SEER_SERVICE_ORIGIN ?? "")?.hostname &&
+      frameRoute(edge, issuer, url.host, "POST", "/api/v1/frame", configured);
+  });
+  const admin = URL.parse(adminConfigured ?? "");
+  if (admin && adminAlias(edge, issuer, admin.host, "admin", adminConfigured, configured, privateConfigured))
+    origins.push(admin.origin);
+  return origins;
+}
+
 // Socket publication and secret loading stay outside the request handler.
 export function createGateway(edge, origin, proof, read, upstreamPort, forwardedClient) {
   if (!["public","private","service","ops"].includes(edge) ||
@@ -318,9 +363,11 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
     async (req, res) => {
       try {
         const frame = frameRoute(edge, origin.host, req.headers.host, req.method, req.url);
+        const route = frame ? (req.url.startsWith("/api/v1/frame/assets/") ? "image" : "frame") : classify(edge, req.method, req.url);
+        const alias = !frame && adminAlias(edge, origin.host, req.headers.host, route);
         if (
           req.socket.servername !== origin.hostname ||
-          (!frame && req.headers.host !== origin.host) ||
+          (!frame && !alias && req.headers.host !== origin.host) ||
           req.headersDistinct.host?.length !== 1
         )
           return fail(res, 421);
@@ -330,7 +377,6 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           req.headers["content-encoding"]
         )
           return fail(res, 400);
-        const route = frame ? (req.url.startsWith("/api/v1/frame/assets/") ? "image" : "frame") : classify(edge, req.method, req.url);
         if (!route) return fail(res, 404);
         if (internal) {
           // A full claim plus 25 acknowledgements must not starve live checks.
@@ -350,7 +396,14 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           if (next - now > capacity*1000/rate) return fail(res, 429);
           limits.set(id, { fullAt: next });
         }
+        // Only full token configurations can contain 256 long application IDs.
+        const tokenConfig = route === "admin" && (
+          (req.method === "POST" && req.url === "/api/v1/admin/tokens") ||
+          (req.method === "PATCH" && /^\/api\/v1\/admin\/tokens\/[a-f0-9-]{36}$/.test(req.url))
+        );
         const limit = internal ? 17000 :
+          route === "management" ? 131072 :
+          tokenConfig ? 64 * 1024 :
           route === "admin" && ["/api/v1/admin/policies", "/api/v1/admin/policies/tests"].includes(req.url) ? 131072 :
           route === "account" && req.url === "/api/v1/me/profile" ? 57344 : 32768;
         if (Number(req.headers["content-length"]) > limit) return fail(res, 413);
@@ -361,6 +414,11 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           ? req.socket.authorized && forwardedClient(req.headers["x-forwarded-for"])
           : req.socket.remoteAddress;
         if (!client) return fail(res, 400);
+        if (route === "webauthn") {
+          const origins = webauthnOrigins(edge, origin.host);
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-store" });
+          return res.end(JSON.stringify({ origins }));
+        }
         const headers = upstream(
           edge,
           frame ? req.headers.host : origin.host,
@@ -369,6 +427,7 @@ export function createGateway(edge, origin, proof, read, upstreamPort, forwarded
           proof,
           route,
         );
+        if (alias && route === "admin") headers["x-seer-admin-origin"] = "https://" + req.headers.host;
         proxy(req, res, headers, input, route, upstreamPort);
       } catch {
         fail(res, 503);

@@ -9,7 +9,6 @@ import { attempts, principal } from "../db/schema";
 import { digest } from "../provider/request";
 import { isPlaceholderEmail, usableIdentity } from "./address";
 import { keyed, proofId } from "./proof-state";
-import { claimStep } from "./totp";
 
 export type Auth = ReturnType<typeof configureIdentity>;
 export type Identity = {
@@ -224,15 +223,3 @@ async function activeMember(tx: Tx, auth: Auth, headers: Headers) {
   };
 }
 export type Device = NonNullable<Awaited<ReturnType<typeof currentMember>>>;
-export async function reauthenticate(
-  tx: Tx,
-  app: Identity,
-  device: Device,
-  proof: { password: string; code?: string },
-) {
-  if (!(await matchesPassword(tx, app.auth, device.member.id, proof.password))) return false;
-  return (
-    !device.member.twoFactorEnabled ||
-    !!(proof.code && (await claimStep(tx, app.settings.secret, device.member.id, proof.code)))
-  );
-}

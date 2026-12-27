@@ -4,7 +4,15 @@ import { auditEvent } from "../db/schema";
 export type Decision = typeof auditEvent.$inferSelect.decision;
 export type Event = Pick<
   typeof auditEvent.$inferInsert,
-  "action" | "decision" | "actor" | "target" | "operationId" | "reason" | "resource"
+  | "action"
+  | "decision"
+  | "actor"
+  | "target"
+  | "operationId"
+  | "reason"
+  | "resource"
+  | "tokenId"
+  | "source"
 >;
 export const referenceId = () => `req_${randomUUID()}`;
 export function record(db: Database, event: Event, requestId = referenceId()) {

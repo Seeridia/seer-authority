@@ -70,7 +70,7 @@ curl --noproxy '*' -fsS --cacert "$state/authority/tls.ca" \
 | 回环端口 | Host 与服务器证书 | 客户端与路由 |
 | --- | --- | --- |
 | 8443 | 公开域名，`edge/public.crt` 和 `.key` | 公开浏览器入口，不开放管理或内部路由 |
-| 8444 | 同一公开域名 | `private.ca`，受控管理网络和 `/admin` |
+| 8444 | 同一公开域名 | `private.ca`，受控管理网络上的 `/admin` 和 `/api/management/v1/` |
 | 9443 | 服务域名，`edge/service.crt` 和 `.key` | `service.ca`，服务间访问控制 |
 | 9444 | 同一服务域名 | `ops.ca`，运维健康检查 |
 
@@ -78,15 +78,23 @@ curl --noproxy '*' -fsS --cacert "$state/authority/tls.ca" \
 
 正式使用前，替换 `.state/edge/` 中的两组服务器 PEM 证书链和配对私钥，叶证书在前，SAN 必须匹配。为 private、service、ops 分别配置独立的单一客户端 CA 与带 `clientAuth` 用途的客户端证书，严禁共用根密钥。只给实际调用者分发对应的客户端证书和私钥，签发私钥离线保管。更新后执行 `authority_compose up -d --no-deps --force-recreate edge`，改用实际信任链重复正反向检查。提前监测服务器证书、客户端证书与 CA 到期时间。撤销受损的客户端信任时轮换对应根及客户端，重新加载网关。
 
+### 独立管理域名（可选）
+
+默认配置在身份中心的私网入口管理。若需要独立的管理域名，在 `deploy/.env` 中设置 `SEER_ADMIN_ORIGIN=https://admin.example.org`，重新创建 Web 和 edge 两个服务。使用单独的 HTTPS 主机，不能与身份中心、登录框或服务入口共用。只从私网通过双向 TLS 转发至管理监听器。保留原始 Host 和 Origin，回源 SNI 固定为身份中心域名。
+
+管理设备访问身份中心的 `GET /.well-known/webauthn` 时，响应中的 `origins` 必须包含这个管理来源。此请求使用身份中心的标准 HTTPS 端口，需通过私网路由到管理监听器，并满足客户端证书要求。公开入口不会列出独立管理域名。管理员在个人中心绑定安全密钥，在独立域名上单独登录。浏览器不支持关联来源时，可切换到一次性密码。
+
 ### 同页登录（可选）
 
-使用 SDK 0.2.0 和当前主分支构建的身份中心。v0.1.0 预构建镜像仅支持跳转和弹窗。
+使用当前主分支构建的身份中心。要在同页登录中使用安全密钥，请同时更新前端和后端 SDK 至 0.3.0。
 
 在 Compose 的环境文件设置 `SEER_FRAME_ORIGIN=https://login.example.org`。登录框必须使用独立的 HTTPS 主机，不能与身份中心、服务接口或接入网站共用。未设置时不开放该入口。
 
 为该域名配置有效证书。反向代理只转发 `GET /api/v1/frame?…`、`POST /api/v1/frame` 和 `GET /api/v1/frame/assets/<name>`。保留原 Host、Origin 和浏览器请求头，上游 TLS 仍使用身份中心域名验证证书。私网应用继续使用私网入口，保留原有网络和客户端证书限制。禁止缓存响应或记录查询参数、表单和 Cookie。
 
 在应用中登记完整回调地址和允许嵌入的网站来源。接入应用后端使用相同的 `SEER_FRAME_ORIGIN`。网站的 CSP 中 `frame-src` 允许 `'self'` 和登录框域名。发起登录的页面使用 `Referrer-Policy: same-origin`。如果遇到 `invalid_origin`，检查表单请求是否携带准确的 Origin。不要允许空来源。
+
+同页使用安全密钥时，身份中心域名上的 `GET /.well-known/webauthn` 必须返回登录框的完整来源。Web 和 edge 两个服务读取相同的 `SEER_FRAME_ORIGIN`。改动后重新创建两个服务并逐一核对。SDK 只将读取凭据的权限授给该登录框。若网站设置了 `Permissions-Policy`，一并允许该来源使用 `publickey-credentials-get`。浏览器不支持跨来源验证时，可在原位置切换到一次性密码。
 
 ## 3. 邮件和外部登录
 
@@ -130,6 +138,17 @@ unset SEER_BOOTSTRAP_USER_ID
 ```
 
 `completed` 表示已消耗一枚恢复码、封存引导并清理授权文件。用 private 客户端证书从私有入口访问 `/admin`，复核普通用户无权访问。尽快建立第二位管理员并验证独立的恢复渠道。`denied` 表示条件不满足或引导已关闭。`cleanup-required` 表示数据库已提交，须核对角色和残留文件，不要重发授权。若过期且尚未安装管理员，先确认授权状态，再把旧文件移入私有隔离目录后重新签发。不要删除数据库中的封存记录。
+
+### 管理员验证和个人访问令牌
+
+在「个人中心 → 登录与安全」绑定身份验证器。添加安全密钥后可以选择首选方式，也可以跟随管理台「设置」中的平台默认值。调整默认值和签发令牌都需要在确认后单独验证身份。切换本次验证方式不会改动首选项。
+
+1. 使用私网入口访问「开发者 → 个人访问令牌」。先选只读权限和必要的应用，再创建令牌。完整值只在创建或轮换时显示一次。永久令牌默认关闭。只有在 `deploy/.env` 中明确设置 `SEER_ALLOW_PERMANENT_TOKENS=true` 并重建 Web 容器后，才可选择「永不过期」。
+2. 在本地服务进程中设置 `SEER_URL=https://id.example.com`，通过密钥管理工具注入 `SEER_TOKEN`。使用上面的分区 DNS 保留身份中心域名。直接连接要求双向 TLS 的私网监听器时，设置 `SEER_CLIENT_CERT_FILE` 和 `SEER_CLIENT_KEY_FILE` 指向管理客户端的 PEM 证书链与私钥。如使用私有服务器 CA，配置 `SEER_CA_FILE`。这些值是本机文件路径。不要把证书内容或令牌写入代码、参数和 Agent 提示词。
+3. 先请求 `GET /api/management/v1/me/permissions`，核对持有人、应用范围和权限。公网入口对管理 API 返回 404。私网网关识别的是直连对端的地址。经过代理时，请先核对网关实际收到的来源，再配置 IP 限制。
+4. 默认写入需要令牌持有人在 10 分钟内前往详情页批准。客户端凭据通过独立流程交付。令牌不能签发其他令牌、读取私钥或替用户完成二次验证。响应丢失时先查操作记录，使用原幂等键和相同内容核对结果。
+
+详见[管理 API](https://authority-docs.seeridia.top/management/api/)、[MCP 配置](https://authority-docs.seeridia.top/management/mcp/)和[本版本接口契约](contracts/management.openapi.json)。
 
 ## 5. 备份、恢复和升级
 

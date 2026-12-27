@@ -57,7 +57,7 @@ RUN --mount=type=cache,target=/root/.npm node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 const pkg = JSON.parse(readFileSync("package.json"));
 const lock = JSON.parse(readFileSync("package-lock.json"));
-const names = ["@better-auth/oauth-provider", "@better-auth/passkey", "better-auth", "drizzle-orm",
+const names = ["@better-auth/oauth-provider", "@better-auth/passkey", "@simplewebauthn/server", "better-auth", "drizzle-orm",
                "jose", "nodemailer", "otpauth", "pg", "qrcode", "zod"];
 const deps = Object.fromEntries(names.map(name => [name, pkg.dependencies[name]]));
 deps.tsx = pkg.devDependencies.tsx;
@@ -72,7 +72,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --no
 
 COPY --chmod=644 tsconfig.json ./
 COPY src/server src/server
-COPY src/lib/policy.ts src/lib/membership.ts src/lib/
+COPY src/lib/policy.ts src/lib/membership.ts src/lib/management.ts src/lib/
 COPY --chmod=644 public/visuals/a-wide.svg public/visuals/brand-header.png ./public/visuals/
 COPY drizzle drizzle
 COPY --chmod=644 deploy/ensure-keys.mjs deploy/verify-smtp.mjs deploy/lookup.mjs deploy/

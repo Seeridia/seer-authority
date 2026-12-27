@@ -11,7 +11,8 @@ import type { CustomFetch } from "openid-client";
 import { loopbackPort } from "./postgres";
 
 export type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>;
-const sites = ["authority.test", "reader.test", "manager.test", "service.test"];
+const browserSites = ["authority.test", "reader.test", "manager.test", "console.test"];
+const sites = [...browserSites, "service.test"];
 
 async function certificate(dir: string) {
   const cert = join(dir, "local.pem");
@@ -130,6 +131,8 @@ export async function laboratory() {
         res.end();
         return;
       }
+      // Only the matched private console handler may supply this trusted header.
+      delete req.headers["x-seer-admin-origin"];
       handler(req, res, url).catch(() => {
         if (!res.headersSent) res.statusCode = 500;
         res.end();
@@ -145,12 +148,13 @@ export async function laboratory() {
   }
 
   try {
-    const port = await listen(sites.slice(0, 3));
+    const port = await listen(browserSites);
     const internalPort = await listen(["service.test"]);
     const origin = `https://authority.test:${port}`;
     const serviceOrigin = `https://service.test:${internalPort}`;
     const reader = `https://reader.test:${port}`;
     const manager = `https://manager.test:${port}`;
+    const adminOrigin = `https://console.test:${port}`;
     handlers.set(origin, (request, response, url) => {
       delete request.headers["x-seer-private-ingress"];
       delete request.headers["x-seer-service-ingress"];
@@ -275,6 +279,7 @@ export async function laboratory() {
       serviceOrigin,
       reader,
       manager,
+      adminOrigin,
       issuer,
       handlers,
       privateIngress: (value?: string) => {

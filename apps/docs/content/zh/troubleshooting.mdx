@@ -25,9 +25,9 @@ description: 先看请求失败在哪一步。不要复制密钥、验证码、�
 
 ## 包无法安装
 
-出现 `E404` 或 `ETARGET` 时，检查当前 npm registry 能否解析命令中的精确版本。若缺少某个 SDK 包，在[选择器](/quickstarts)改选 GitHub Release，或[下载校验归档](/releases)后选本地 tgz。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
+出现 `E404` 或 `ETARGET` 时，检查包源能否解析指定版本。若管理 SDK 或 MCP 首次发布仍在等待 npm 二次验证，请用[官方 GitHub Releases v0.3.0 归档](/sdk?version=0.3.0&package=mcp#packages)。其他包也可在[选择器](/quickstarts)切换到 GitHub Release。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
 
-FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [PyPI 安装步骤](/sdk)。
+FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [Python 安装步骤](/sdk)。
 
 ## 发现或换码失败
 

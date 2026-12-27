@@ -20,7 +20,11 @@ bootstrap_admin issue
 
 Expect `issued`. Within ten minutes, pipe a JSON object with `password`, `code` and `backupCode` into `bootstrap_admin complete` in the same shell. Keep values out of arguments, tickets and logs. Success returns `completed`, consumes one recovery code and seals first-admin bootstrap. Check the role and audit history before acting on an uncertain outcome.
 
-Visit `/admin` through the private listener with the required client certificate. Verify access for the administrator and denial for a regular account. Rehearse alternate administrator and recovery paths.
+Visit `/admin` through the private listener with the required client certificate. If you use a [separate admin domain](/self-host#admin-origin), sign in there separately. Verify access for the administrator and denial for a regular account. Rehearse alternate administrator and recovery paths.
+
+## Management and automation [#automation]
+
+Follow the [Management API quickstart](/management) to create a personal access token and [limit its permissions](/management/permissions). Use the [management SDK](/management/sdk) in scripts or [connect a local MCP client](/management/mcp). Review [how to confirm sensitive actions](/verification#confirm).
 
 ## Register a client
 

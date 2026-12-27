@@ -52,6 +52,32 @@ async function capture(page: Page, name: string) {
   if (process.env.P0_SCREENSHOTS === "1")
     await page.screenshot({ path: `.p0/p3-${name}.png`, fullPage: true, animations: "disabled" });
 }
+async function checkProofLayout(page: Page) {
+  const field = page.getByRole("dialog", { name: "确认身份" }).locator("#one-time");
+  await field.waitFor();
+  assert.equal(await button(page, "改用安全密钥").count(), 0);
+  const original = page.viewportSize();
+  assert.ok(original);
+  for (const width of [390, 360]) {
+    mark(`confirmation OTP at ${width}px`);
+    await page.setViewportSize({ width, height: 844 });
+    await capture(page, `confirm-${width}`);
+    // The transparent native input must fit the six visible slots too.
+    const fits = await field.evaluate((input) => {
+      const box = input.getBoundingClientRect();
+      const group = input.closest(".auth-code")?.querySelector('[data-slot="input-otp-group"]');
+      const slots = group?.getBoundingClientRect();
+      return (
+        slots &&
+        slots.width > 0 &&
+        Math.abs(box.left - slots.left) < 1 &&
+        Math.abs(box.right - slots.right) < 1
+      );
+    });
+    assert.ok(fits);
+  }
+  await page.setViewportSize(original);
+}
 async function main() {
   const test = await testDatabase();
   try {
@@ -309,6 +335,7 @@ async function main() {
         assert.ok(otp);
         const loginCode = page.locator("#code");
         await loginCode.waitFor();
+        assert.equal(await button(page, "改用安全密钥").count(), 0);
         // Reserve consecutive steps for the center login, private gate, and high-risk change.
         const remaining = 30_000 - (Date.now() % 30_000);
         if (remaining < 2_000) await delay(remaining + 100);
@@ -332,6 +359,7 @@ async function main() {
         mark("private gate");
         await page.locator("#one-time").waitFor();
         await capture(page, "gate");
+        assert.equal(await button(page, "改用安全密钥").count(), 0);
         await page.locator("#one-time").fill(otp.generate());
         const opened = page.waitForResponse(
           (r) => r.url().endsWith("/admin/session") && r.request().method() === "POST",
@@ -424,9 +452,20 @@ async function main() {
         await button(page, "撤销会话").waitFor();
         await capture(page, "device");
         await button(page, "撤销会话").first().click();
+        const confirmation = await button(page, "确认变更").evaluateHandle((button) =>
+          button.closest('[role="dialog"]'),
+        );
         await button(page, "确认变更").click();
         await page.locator("#one-time").waitFor();
+        assert.ok(
+          await confirmation.evaluate(
+            (dialog) => dialog?.querySelector("#one-time") === document.querySelector("#one-time"),
+          ),
+        );
+        await confirmation.dispose();
         await capture(page, "confirm");
+        await checkProofLayout(page);
+        mark("verified device withdrawal");
         const revokeStep = Math.floor(Date.now() / 30_000) + 1;
         await page.locator("#one-time").fill(otp.generate({ timestamp: revokeStep * 30_000 }));
         await button(page, "验证并确认").click();
@@ -474,7 +513,18 @@ async function main() {
         await button(page, "确认变更").click();
         await button(page, "刷新记录").waitFor();
         await capture(page, "conflict");
-        await button(page, "刷新记录").click();
+        // The old details stay visible while the 412 refresh is in flight.
+        // Wait for the new version before opening its keyed membership editor.
+        const [reloaded] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.url() === `${origin}/api/v1/admin/users/${target.id}` &&
+              r.request().method() === "GET",
+          ),
+          button(page, "刷新记录").click(),
+        ]);
+        assert.equal(reloaded.status(), 200);
+        await reloaded.finished();
         await button(page, "停用账户").waitFor();
         mark("membership impact preview");
         await button(page, "调整分组").click();
@@ -844,9 +894,38 @@ async function main() {
         const verified = page.waitForResponse((r) => r.url().endsWith("/admin/session/verify"));
         await button(page, "进入管理控制台").click();
         assert.equal((await verified).status(), 200);
+        await page.locator(".adm-metrics").waitFor();
+        mark("default method draft and keyboard cancellation");
+        await page.goto(`${origin}/admin/settings`);
+        await button(page, "设置默认方式").click();
+        const key = page.getByRole("radio", { name: /安全密钥/ });
+        const save = button(page, "保存设置");
+        assert.ok(await save.isDisabled());
+        await key.check();
+        assert.equal(await page.locator("#one-time").count(), 0);
+        await capture(page, "default-method");
+        await save.click();
+        await page.locator("#one-time").fill("12");
+        await page.keyboard.press("Escape");
+        await save.waitFor();
+        assert.ok(await key.isChecked());
+        await page.waitForFunction(() => document.activeElement?.textContent === "保存设置");
+        await save.click();
+        const code = page.locator("#one-time");
+        assert.ok(!(await code.inputValue()));
+        await code.fill(independent.totp.generate({ timestamp: Date.now() + 30_000 }));
+        await button(page, "验证并保存").click();
+        await page.getByText("默认验证方式已保存。").waitFor();
+        await page.reload();
+        await page.getByText(/^平台默认使用安全密钥/).waitFor();
+        console.log(
+          "PASS in-place proof, narrow OTP bounds, cancel, resume and save platform default",
+        );
+        mark("independent administrator logout");
         await button(page, "切换导航").click();
-        await page.locator(".adm-session").filter({ hasText: "control" }).waitFor();
-        await button(page, "退出管理端").click();
+        const rail = page.locator(".sa-rail");
+        await rail.locator(".adm-session").filter({ hasText: "control" }).waitFor();
+        await rail.getByRole("button", { name: "退出管理端", exact: true }).click();
         await page.locator("#admin-identifier").waitFor();
         const sessionCode = await page.evaluate(
           async () => (await (await fetch("/api/v1/admin/session")).json()).code,

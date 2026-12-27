@@ -1,9 +1,10 @@
 export type Lang = "zh" | "en";
 export const languages: Lang[] = ["zh", "en"];
 export const authorityVersion = "0.1.0";
-export const sdkVersions = ["0.2.0", "0.1.4", "0.1.0"] as const;
+export const previewVersion = "0.3.0";
+export const sdkVersions = [previewVersion, "0.2.0", "0.1.4", "0.1.0"] as const;
 export type SdkVersion = typeof sdkVersions[number];
-export const version: SdkVersion = sdkVersions[0];
+export const version: SdkVersion = previewVersion;
 export const authority = "https://github.com/Seeridia/seer-authority-oss";
 export const sdk = "https://github.com/Seeridia/seer-sdk";
 export const prefix = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -13,22 +14,32 @@ export function url(lang: Lang, path = "") {
 
 export const sections = [
   { zh: "开始使用", en: "Getting started", pages: ["quickstarts", "sdk"] },
-  { zh: "身份与应用", en: "Identity and apps", pages: ["identity", "access"] },
+  { zh: "身份与应用", en: "Identity and apps", pages: ["identity", "access", "verification"] },
   { zh: "开发参考", en: "Reference", pages: ["components", "reference", "oidc"] },
+  { zh: "管理与自动化", en: "Management and automation",
+    pages: ["management", "management/api", "management/mcp", "management/sdk", "management/permissions"] },
   { zh: "部署与维护", en: "Operations", pages: ["self-host", "troubleshooting", "releases"] },
   { zh: "更多指南", en: "More guides", pages: ["start", "manage"] },
 ];
 export const labels: Record<string, [string, string]> = {
   quickstarts: ["快速开始", "Quickstart"], sdk: ["选择 SDK", "Choose an SDK"],
   identity: ["登录与注册", "Sign-in and registration"], access: ["应用访问", "App access"],
+  verification: ["首选验证与安全密钥", "Verification and security keys"],
+  management: ["管理 API", "Management API"], "management/api": ["列出应用", "List applications"],
+  "management/mcp": ["接入 MCP", "Connect MCP"], "management/sdk": ["管理 SDK", "Management SDK"],
+  "management/permissions": ["权限说明", "Permissions"],
   components: ["登录按钮", "Sign-in components"], reference: ["会话 API", "Session API"],
   oidc: ["OIDC 接入", "OpenID Connect"], "self-host": ["自托管", "Self-host"],
   troubleshooting: ["排查问题", "Troubleshooting"], releases: ["更新日志", "Changelog"],
   start: ["本地体验", "Local demo"], manage: ["管理与应用登记", "Administration"],
 };
-export const label = (lang: Lang, path: string) => labels[path][lang === "zh" ? 0 : 1];
+export const label = (lang: Lang, path: string) => (path.startsWith("management/api/")
+  ? ["接口参考", "API reference"] : labels[path])[lang === "zh" ? 0 : 1];
 export const slugs = sections.flatMap((section) => section.pages);
-export type SearchItem = { lang: Lang; slug: string; title: string; id: string; heading: string; body: string; query?: string; version?: SdkVersion };
+export type SearchItem = {
+  lang: Lang; slug: string; title: string; id: string; heading: string; body: string;
+  identifiers?: string[]; query?: string; version?: SdkVersion;
+};
 export function route(slug: string[] = []) {
   const lang: Lang = slug[0] === "en" ? "en" : "zh";
   return { lang, path: slug.slice(lang === "en" ? 1 : 0).join("/") };

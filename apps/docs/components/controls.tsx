@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Link, X } from "lucide-react";
 import { label, prefix, sdk, url, type Lang, type SearchItem } from "@/lib/navigation";
 import { Asset, Brand } from "./asset";
-import { savePreference, useVersion, VersionPicker } from "./preferences";
+import { DocLink, savePreference, useVersion, VersionPicker } from "./preferences";
 
 function match(items: SearchItem[], query: string, lang: Lang, release: string) {
   const terms = query.trim().toLowerCase().split(/\s+/);
@@ -16,9 +16,10 @@ function match(items: SearchItem[], query: string, lang: Lang, release: string) 
     let score = entry.lang === lang ? 3 : 0;
     if (!query.trim() && (entry.heading || entry.lang !== lang)) return [];
     for (const term of terms) {
-      if (heading.includes(term)) score += 8;
+      if (entry.identifiers?.some(identifier => identifier.toLowerCase() === term)) score += 12;
+      else if (heading.includes(term)) score += 8;
       else if (title.includes(term)) score += entry.heading ? 1 : 6;
-      else if (body.includes(term)) score++;
+      else if (body.includes(term) || entry.identifiers?.some(identifier => identifier.toLowerCase().includes(term))) score++;
       else return [];
     }
     return [{ entry, score }];
@@ -57,14 +58,16 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const close = () => dialog.current?.close();
   const controller = process.env.NEXT_PUBLIC_CONSOLE_URL;
   const consoleLink = <a href={controller || url(lang, "manage")}>{zh ? "控制台" : "Console"}<Asset name="external"/></a>;
-  const language = <a className="language" href={url(target, path)} hrefLang={target} lang={target} aria-label={zh ? "English" : "中文"}
+  const language = <DocLink className="language" href={url(target, path)} hrefLang={target} lang={target} aria-label={zh ? "English" : "中文"}
     onClick={e => {
       const params = new URLSearchParams(document.getElementById("route-link")?.dataset.query);
+      const pkg = document.querySelector<HTMLElement>("[data-package]")?.dataset.package;
+      if (pkg) params.set("package", pkg);
       if (path === "components") params.set("frontend", document.querySelector<HTMLElement>("[data-front]")?.dataset.front ?? "react");
       params.set("version", release);
       e.currentTarget.search = params.toString();
       if (/^#[\w-]+$/.test(location.hash)) e.currentTarget.hash = location.hash;
-    }}>{zh ? "EN" : "中文"}</a>;
+    }}>{zh ? "EN" : "中文"}</DocLink>;
 
   function open(next: typeof panel) {
     setPanel(next);
@@ -112,13 +115,13 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   </>;
   return <header>
     <nav className="header-inner" aria-label={zh ? "主导航" : "Main"}>
-      <a href={url(lang)}><Brand/></a>
-      <span className="slash">/</span><a className="docs-link" href={url(lang)}>{zh ? "文档" : "Docs"}</a>
+      <DocLink href={url(lang)}><Brand/></DocLink>
+      <span className="slash">/</span><DocLink className="docs-link" href={url(lang)}>{zh ? "文档" : "Docs"}</DocLink>
       <button type="button" className="search-button" aria-label={search} aria-keyshortcuts={shortcuts} disabled={!shortcuts} onClick={() => open("search")}>
         <Asset name="search"/>{search}<kbd>Ctrl K</kbd>
       </button>
       <div className="tools">
-        <a href={url(lang, "sdk")}>SDK</a>{consoleLink}
+        <DocLink href={url(lang, "sdk")}>SDK</DocLink>{consoleLink}
         <ThemeToggle lang={lang}/>
         <a className="symbol" aria-label="GitHub" href={sdk}><Asset name="github"/></a>
         {language}
@@ -130,7 +133,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
         if (e.target === dialog.current || (e.target as Element).closest("a")) close();
       }}>
       <div className="dialog-body">
-        <div className="mobile-bar"><a href={url(lang)}><Brand/></a>{buttons}</div>
+        <div className="mobile-bar"><DocLink href={url(lang)}><Brand/></DocLink>{buttons}</div>
         {panel === "menu" ? <>
           <div className="menu-title"><h2>{zh ? "目录" : "Contents"}</h2>
             <button className="symbol close" onClick={close} aria-label={zh ? "关闭" : "Close"}><X size={19}/></button>
@@ -157,7 +160,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
           <div className="result-count" role="status"><span>{String(results.length).padStart(2, "0")}</span>{zh ? "搜索结果" : "Search results"}</div>
           <div role="listbox" id="results" aria-label={zh ? "搜索结果" : "Search results"}>
             {results.map(({ entry }, i) => (
-              <a id={"result-" + i} key={i} role="option" aria-selected={i === active} tabIndex={-1}
+              <DocLink id={"result-" + i} key={i} role="option" aria-selected={i === active} tabIndex={-1}
                 href={url(entry.lang, entry.slug) + (entry.query ?? "") + (entry.id ? "#" + entry.id : "")}
                 onPointerMove={() => setActive(i)}>
                 <span className="tile"><Asset name={entry.slug === "quickstarts" ? "terminal" : entry.slug === "troubleshooting" ? "link" : "settings"}/></span>
@@ -165,7 +168,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
                   <small>{entry.lang === lang ? "" : entry.lang === "en" ? "EN · " : "中文 · "}{label(entry.lang, entry.slug)}{entry.heading && " / " + entry.title}{entry.version && " · " + entry.version}</small>
                 </span>
                 <Asset name="next"/>
-              </a>
+              </DocLink>
             ))}
           </div>
           {!results.length && <div className="empty" role="status">
@@ -184,15 +187,15 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   </header>;
 }
 
-export function CopyButton({ lang, query, page, value, icon = "code-copy" }: {
-  lang: Lang; query?: string; page?: boolean; value?: string; icon?: string;
+export function CopyButton({ lang, query, page, value, action, icon = "code-copy" }: {
+  lang: Lang; query?: string; page?: boolean; value?: string; action?: string; icon?: string;
 }) {
   const zh = lang === "zh";
   const { release } = useVersion();
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
   const link = query !== undefined;
   const text = state === "done" ? (zh ? "已复制" : "Copied") : state === "failed" ? (zh ? "请手动复制" : "Copy manually")
-    : page ? (zh ? "复制页面链接" : "Copy page link") : link ? (zh ? "复制路径链接" : "Copy guide link") : (zh ? "复制代码" : "Copy code");
+    : page ? (zh ? "复制页面链接" : "Copy page link") : link ? (zh ? "复制路径链接" : "Copy guide link") : action ?? (zh ? "复制代码" : "Copy code");
   useEffect(() => {
     if (state === "idle") return;
     const timer = setTimeout(() => setState("idle"), 2200);
@@ -208,6 +211,8 @@ export function CopyButton({ lang, query, page, value, icon = "code-copy" }: {
         address.searchParams.set("version", release);
         const front = document.querySelector<HTMLElement>("[data-front]")?.dataset.front;
         if (front) address.searchParams.set("frontend", front);
+        const pkg = document.querySelector<HTMLElement>("[data-package]")?.dataset.package;
+        if (pkg) address.searchParams.set("package", pkg);
         address.hash = link ? (address.searchParams.has("pair") ? "selected-guide" : "") : location.hash;
         content = address.href;
       }
@@ -219,7 +224,7 @@ export function CopyButton({ lang, query, page, value, icon = "code-copy" }: {
         setState("failed");
       }
     }}>
-    {(link || page || state !== "idle") && text}
+    {(link || page || action || state !== "idle") && text}
     {state === "done" ? <Check size={15}/> : link ? <Link size={15}/> : <Asset name={page ? "page-copy" : icon}/>}
   </button>;
 }

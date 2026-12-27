@@ -1,0 +1,53 @@
+---
+title: Preferred verification method and security keys
+description: At sign-in and for sensitive actions, you can only use methods that are allowed for the action, enrolled on your account and supported here.
+---
+
+## Choose a preferred method [#preference]
+
+Open **Account → Sign-in and security → Preferred verification method**, choose an option and save. If a method offers a setup link, enroll it before selecting it as your preference. Confirm the change using a method available before the change.
+
+<Flow steps={[["Personal preference","Your choice comes first"],["Platform default","If you follow the platform"],["Available alternative","If your first choice is unavailable"]]} />
+
+| Option | What to do |
+| --- | --- |
+| Follow platform default | Start with the method chosen by the administrator. |
+| One-time password | Enter the six digits currently shown by your authenticator. |
+| Security key | Follow the browser prompt to insert or touch your registered key. Enter its PIN if asked. |
+
+Admins choose a one-time password or security key under **Console → Settings → Two-factor verification**. The default sets the display order. Your explicit choice and each app’s verification requirements still apply.
+
+## Add or remove a security key [#security-keys]
+
+Security keys confirm your identity and are managed separately from sign-in passkeys. Under **Sign-in and security**, set up one-time passwords first. Enter a code from the authenticator to finish setup so you can verify your identity if a key is unavailable.
+
+1. Open **Security keys**, give the new key a recognizable name and choose **Add security key**.
+2. Verify with an existing method. Follow the browser prompts to insert or touch the new hardware key. You can register up to ten keys per account.
+3. Try the new key before removing an old one. Choose **Remove**, check the name and verify your identity. If security keys are your preferred method, removing the last key resets your preference to **Follow platform default**.
+
+## Switch for one attempt [#switch]
+
+If both methods are available, choose **Use security key** or **Use one-time password**. Switching clears the previous input and cancels the unfinished check. It leaves your preference intact. If only one method is available, it appears directly.
+
+If an embedded sign-in cannot use your key, choose a one-time password where permitted or continue in a browser that supports your key. The app’s requirements still apply.
+
+## Verify after confirmation [#confirm]
+
+When [creating a personal access token](/management#token), complete and review the form before choosing **Create token**. If verification is required, the dialog shows the action, target and impact. Review them and verify once. A successful check executes the confirmed action once without another save.
+
+Verification covers the current user, target, version and input. Retry a failed attempt in the dialog. Cancel or press Esc to keep the form and clear pending verification. Cancelling leaves existing tokens valid and creates no new ones. Review the details again if the configuration changed.
+
+Token rotation, policy publication and sensitive settings changes follow the same sequence. Both full-page and embedded sign-in handle verification in place. Initial authenticator setup and email verification still require their own codes.
+
+## If verification fails [#troubleshooting]
+
+| Message | Next step |
+| --- | --- |
+| Invalid or expired one-time password | Enter the latest six digits from the authenticator. |
+| Follow the browser prompt | Insert or touch the registered key and enter its PIN if asked. |
+| Security key check cancelled | Retry in the dialog or choose an available alternative. |
+| Verification timed out | Return to the form, review the settings and confirm again. |
+| Security key unavailable here | Use another permitted method or a supported browser. |
+| No method available | Stop and go to **Sign-in and security** or use the account recovery process. |
+
+If the outcome is unclear, check activity or the [operation status](/management/permissions#confirm) first. Avoid creating a second token or rotating again.

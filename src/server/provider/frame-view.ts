@@ -9,6 +9,8 @@ function esc(value: string) {
     .replaceAll("'", "&#39;");
 }
 
+import { factorScript } from "./frame-factor";
+import { factorStyles } from "./frame-factor-styles";
 import { styles } from "./frame-styles";
 import type { DisplayStep } from "./presentation";
 
@@ -52,8 +54,8 @@ const lead = (title: string, text = "") =>
   `<div class="lead"><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>`;
 const mail = (label = "邮箱") =>
   `<label class="email">${label}${icon("mail")}<input type="email" name="email" maxlength="254" placeholder="输入邮箱地址" autocomplete="email" required></label>`;
-const code = (label: string) =>
-  `<div class="otp">${'<span aria-hidden="true"></span>'.repeat(6)}<input name="code" aria-label="${label}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>`;
+const code = (label: string, deferred = false) =>
+  `<div class="otp"${deferred ? " hidden" : ""}>${'<span aria-hidden="true"></span>'.repeat(6)}<input name="code"${deferred ? " disabled" : ""} aria-label="${label}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>`;
 const grants = new Map<string, [string, string, string]>([
   ["openid", ["key", "账户标识", "用于识别你的账户。"]],
   ["profile", ["user", "显示名称和用户名", "用于显示你的公开署名。"]],
@@ -154,11 +156,20 @@ function panels(app: FrameApp, view: FrameView) {
       add(
         "factor",
         label +
-          lead("双重验证", "输入验证器中的 6 位动态码。") +
+          lead("双重验证", `验证后进入${name}。`) +
           form(
             ticket ? "complete" : "totp",
-            (ticket ? hidden("ticket", ticket) : "") + code("6 位动态码") + submit("验证"),
+            (ticket ? hidden("ticket", ticket) : "") +
+              `<div class="factor-method" hidden><strong></strong><button type="button" class="link" hidden>切换验证方式</button></div>
+            <div class="factor-key" hidden>${icon("key")}选择下方按钮，按浏览器提示插入或轻触已绑定的安全密钥。</div>
+            ${code("一次性密码", true)}
+            <p role="status">正在检查可用的验证方式…</p>
+            <button data-retry type="button" class="link center" hidden>重新获取验证方式</button>
+            <button type="submit" hidden>验证</button>
+            <button data-stop type="button" class="link center" hidden>取消验证</button>`,
+            "factor-form",
           ) +
+          "<details><summary>使用恢复码</summary><p>请在 SEER Authority 登录页使用恢复码找回验证器，然后返回应用重新登录。</p></details>" +
           link("switch", "切换账户", "link center"),
       );
     } else if (primary) {
@@ -322,16 +333,17 @@ export function embeddedPage(app: FrameApp, view: FrameView, status = 200) {
     throw new TypeError("Invalid callback");
   const nonce = randomBytes(18).toString("base64");
   const { step } = view;
+  const challenge = step?.stage === "totp" || view.panel === "factor";
   return new Response(
     `<!doctype html><html lang="zh-CN"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>SEER Authority · 登录</title><style nonce="${nonce}">${styles}</style></head><body><main>
+    <title>SEER Authority · 登录</title><style nonce="${nonce}">${styles}${challenge ? factorStyles : ""}</style></head><body><main>
     ${step ? `<form id="cancel" method="post" action="/api/v1/frame" hidden>${hidden("flow", step.id)}${hidden("action", "cancel")}</form>` : ""}
     <header>${icon(app.managed ? "flask" : "book")}<bdi>${esc(app.name)}</bdi>
     ${step ? `<button form="cancel" type="submit" aria-label="关闭" class="close">${icon("close")}</button>` : ""}</header>
     <article><div class="brand">${icon("flower")}SEER Authority</div>${panels(app, view)}</article>
     <footer>${icon("lock")}身份由 SEER Authority 验证</footer>
-    </main><script nonce="${nonce}">${script}</script></body></html>`,
+    </main><script nonce="${nonce}">${script}${challenge ? factorScript : ""}</script></body></html>`,
     {
       status,
       headers: {
@@ -343,6 +355,7 @@ export function embeddedPage(app: FrameApp, view: FrameView, status = 200) {
           "default-src 'none'",
           "base-uri 'none'",
           "img-src 'self'",
+          ...(challenge ? ["connect-src 'self'"] : []),
           step ? `form-action 'self' ${app.callback}` : "form-action 'none'",
           `frame-ancestors ${url.origin}`,
           `style-src 'nonce-${nonce}'`,

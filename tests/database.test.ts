@@ -185,7 +185,19 @@ test("V01 · upgrade an identity-only snapshot without losing the prior user, cr
   });
   const cookie = sessionCookie(headers);
   await migrateDatabase(pool);
-  assert.equal(await count(), 37);
+  assert.equal(await count(), 42);
+  const defaults = await pool.query(
+    "SELECT platform_default, version FROM verification_settings WHERE id = 1",
+  );
+  assert.deepEqual(defaults.rows, [{ platform_default: "OTP", version: 1 }]);
+  for (const table of [
+    "security_key",
+    "verification_preference",
+    "personal_token",
+    "management_request",
+  ]) {
+    assert.equal((await pool.query(`SELECT 1 FROM ${table}`)).rowCount, 0);
+  }
   const server = createAuthority(pool, settings);
   assert.equal((await pool.query("SELECT 1 FROM access_principal")).rowCount, 0);
   const current = await server.auth.api.getSession({ headers: new Headers({ cookie }) });

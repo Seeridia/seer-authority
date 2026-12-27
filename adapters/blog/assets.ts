@@ -112,7 +112,7 @@ export async function blogAssets(frameOrigin?: string) {
     const compact = path === "/button",
       dark = path === "/discussion";
     const page =
-      html(`<!doctype html><html lang="zh-CN"${frameOrigin ? " data-embedded" : ""} data-visual="${frameOrigin ? "a" : dark ? "g" : compact ? "a" : "b"}" class="${dark ? "dark" : ""}">
+      html(`<!doctype html><html lang="zh-CN"${frameOrigin ? ` data-embedded data-frame-origin="${frameOrigin}"` : ""} data-visual="${frameOrigin ? "a" : dark ? "g" : compact ? "a" : "b"}" class="${dark ? "dark" : ""}">
     <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${frameOrigin ? "一组花瓣的八种变化" : "把春天画进一张封面"} · Blog</title>
     <link rel="stylesheet" href="/embed/login.css">

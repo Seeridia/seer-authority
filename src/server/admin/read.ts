@@ -1,4 +1,18 @@
-import { and, count, desc, eq, gt, gte, ilike, isNull, lt, not, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { referencedGroups } from "../../lib/policy";
 import { published } from "../access/rules";
@@ -16,6 +30,7 @@ import {
 import { githubBound, isPlaceholderEmail } from "../identity/address";
 import { listDevices } from "../identity/devices";
 import { hasCredential } from "../identity/security";
+import type { ManagementContext as Acting } from "../management/context";
 import { fault, result } from "./audit";
 import { registeredPolicy } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
@@ -33,7 +48,6 @@ import {
   ref,
   searchText,
 } from "./history";
-import type { Acting } from "./session";
 
 const usersFilter = pagination.extend({
   q: searchText,
@@ -72,6 +86,38 @@ const view = <T extends { disabled: boolean; email: string; emailVerified: boole
     status: disabled ? "disabled" : "active",
   };
 };
+
+export async function groupClients(tx: Acting["tx"], keys?: string[]) {
+  if (keys?.length === 0) return () => [];
+  const { book } = await published(tx);
+  const groupsByClient = new Map<string, Set<string>>();
+  for (const { clientId } of book.apps) {
+    const groups = referencedGroups(book, clientId);
+    if (!keys || keys.some((key) => groups.has(key))) groupsByClient.set(clientId, groups);
+  }
+  const apps = await tx
+    .select({
+      group: clientPolicy.requiredGroup,
+      id: oauthClient.clientId,
+      name: oauthClient.name,
+      enabled: clientPolicy.enabled,
+    })
+    .from(clientPolicy)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, clientPolicy.clientId))
+    .where(
+      keys
+        ? or(
+            inArray(clientPolicy.requiredGroup, keys),
+            inArray(clientPolicy.clientId, [...groupsByClient.keys()]),
+          )
+        : undefined,
+    )
+    .orderBy(oauthClient.name);
+  return (key: string) =>
+    apps.flatMap(({ group, ...app }) =>
+      group === key || groupsByClient.get(app.id)?.has(key) ? [app] : [],
+    );
+}
 
 export async function adminRead(ctx: Acting, path: string, searchBody?: unknown) {
   const { tx, app, requestId, req, userId } = ctx;
@@ -219,28 +265,8 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       .leftJoin(membership, eq(membership.group, directoryGroup.key))
       .groupBy(directoryGroup.key)
       .orderBy(directoryGroup.key);
-    const apps = await tx
-      .select({
-        group: clientPolicy.requiredGroup,
-        id: oauthClient.clientId,
-        name: oauthClient.name,
-        enabled: clientPolicy.enabled,
-      })
-      .from(clientPolicy)
-      .innerJoin(oauthClient, eq(oauthClient.clientId, clientPolicy.clientId))
-      .orderBy(oauthClient.name);
-    const { book } = await published(tx);
-    const groupsByClient = new Map(
-      apps.map((client) => [client.id, referencedGroups(book, client.id)]),
-    );
-    return result(200, {
-      items: items.map((row) => ({
-        ...row,
-        clients: apps.flatMap(({ group, ...app }) =>
-          group === row.key || groupsByClient.get(app.id)?.has(row.key) ? [app] : [],
-        ),
-      })),
-    });
+    const clients = await groupClients(tx);
+    return result(200, { items: items.map((row) => ({ ...row, clients: clients(row.key) })) });
   }
   const member = path.match(/^users\/([\w-]{1,128})(\/sessions)?$/);
   if (member?.[1]) {
@@ -249,9 +275,11 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     if (!person) return missing();
     if (member[2])
       return result(200, {
-        items: await listDevices(tx, app.settings.secret, id, ctx.device.device.id),
+        items: await listDevices(tx, app.settings.secret, id, ctx.device?.device.id ?? ""),
         version: person.version,
       });
+    // Credential enrollment details are only needed by the interactive console.
+    if (!ctx.device) return result(200, view(person));
     return result(200, {
       ...view(person),
       hasPassword: await hasCredential(tx, id),

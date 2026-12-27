@@ -335,6 +335,7 @@ export function EmbeddedLogin({ auth }: { auth: Auth }) {
           <iframe
             title="SEER Authority 登录"
             src={auth.frame}
+            allow={`publickey-credentials-get ${document.documentElement.dataset.frameOrigin ?? "'none'"}; publickey-credentials-create 'none'`}
             sandbox="allow-scripts allow-forms allow-same-origin"
             referrerPolicy="no-referrer"
           />

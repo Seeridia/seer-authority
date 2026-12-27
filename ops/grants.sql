@@ -38,6 +38,12 @@ GRANT UPDATE (disabled) ON service_binding TO seer_web;
 GRANT SELECT, INSERT ON audit_event, published_access TO seer_web;
 GRANT SELECT, INSERT, UPDATE ON access_tests TO seer_web;
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal_preference, portal_favorite, portal_event TO seer_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON security_key, verification_preference TO seer_web;
+GRANT SELECT, UPDATE ON verification_settings TO seer_web;
+GRANT DELETE ON oauth_client TO seer_web;
+GRANT SELECT, INSERT, UPDATE ON personal_token, management_request TO seer_web;
+GRANT UPDATE (body) ON management_request TO seer_operator;
+GRANT SELECT, DELETE ON management_request TO seer_operator;
 GRANT SELECT, INSERT, DELETE ON authority_admin TO seer_web;
 GRANT UPDATE (created_at) ON authority_admin TO seer_web;
 

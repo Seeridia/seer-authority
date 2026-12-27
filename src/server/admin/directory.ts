@@ -12,10 +12,10 @@ import {
   principal,
 } from "../db/schema";
 import { confirmRemoved, deviceRef, retireGrants } from "../identity/devices";
+import type { Access, ManagementContext as Acting } from "../management/context";
 import { fault, record } from "./audit";
 import { groupKey } from "./catalog";
 import type { Plan } from "./commands";
-import type { Acting } from "./session";
 
 const name = z
   .string()
@@ -75,7 +75,7 @@ async function hasRecovery(tx: Tx, filter: ReturnType<typeof eq>) {
 }
 
 export async function directoryChange(
-  ctx: Acting,
+  ctx: Acting | Access,
   path: string,
   body: unknown,
 ): Promise<Plan | Response> {
@@ -220,6 +220,7 @@ export async function directoryChange(
             tx,
             {
               actor: userId,
+              ...("token" in ctx ? { source: ctx.source, tokenId: ctx.token.id } : {}),
               target,
               action: present ? "member.add" : "member.remove",
               decision: "allowed",

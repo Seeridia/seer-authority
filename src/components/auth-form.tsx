@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import type { DisplayStep } from "@/server/provider/presentation";
 import { EmailLogin } from "./auth-email";
 import { AuthHeading } from "./auth-fields";
-import { AuthCode } from "./auth-otp";
 import { AuthorizationCard } from "./authorization-card";
-import { Issue, postIdentity, problem, ReturnLink, Submit } from "./identity-ui";
+import { Issue, postIdentity, problem, ReturnLink } from "./identity-ui";
 import { MethodButton, OtherMethods } from "./login-methods";
 import { PasswordSignIn } from "./password-sign-in";
 import { Status } from "./status";
 import { Spinner } from "./ui/spinner";
+import { VerificationForm } from "./verification";
 
 const expiredMessage = "请回到原应用重新发起登录，并在同一浏览器中完成验证。";
 type Action = DisplayStep["stage"] | "switch" | "cancel";
@@ -50,7 +50,6 @@ function Remaining({ until }: { until: number }) {
 export function AuthForm({ github = false, step, challenge, mail = false, mode }: Props) {
   const [active, setActive] = useState(mode && (mode !== "email" || mail) ? mode : "methods");
   const [passkey, setPasskey] = useState(false);
-  const [code, setCode] = useState("");
   const [issue, setIssue] = useState(
     step?.method === "github" && !github ? "GitHub 登录暂时不可用，请选择其他方式。" : "",
   );
@@ -66,7 +65,6 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
     const timer = expiresAt
       ? window.setTimeout(
           () => {
-            setCode("");
             setTerminal(
               (current) => current || (step ? expiredMessage : "本次验证已过期，请重新登录。"),
             );
@@ -103,7 +101,11 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
         }
         if (challenge)
           setTerminal(
-            result.status === 401 ? "验证码无效或已用过，请重新登录。" : problem(result.status),
+            result.status === 401
+              ? payload.securityKey
+                ? "安全密钥验证未通过，请重新登录。"
+                : "验证码无效或已用过，请重新登录。"
+              : problem(result.status),
           );
         else
           setIssue(
@@ -126,7 +128,11 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
         if (result.status === 429) setTerminal("尝试次数过多，请稍后从原应用重新登录。");
         else if (result.status >= 500) setTerminal("暂时无法完成验证，请稍后从原应用重新登录。");
         else if (action === "totp" && response.code === "invalid_challenge")
-          setIssue("验证码无效或已用过，请输入新的验证码。");
+          setIssue(
+            payload.securityKey
+              ? "未能验证安全密钥，请重试或选择其他可用方式。"
+              : "验证码无效或已用过，请输入新的验证码。",
+          );
         else if (action === "login" && response.code === "invalid_request")
           setIssue("请输入有效的邮箱或用户名。");
         else if (action === "login" && response.code === "invalid_credentials")
@@ -136,7 +142,6 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
     } catch {
       setTerminal("连接中断，无法确认结果。请返回原应用重试。");
     }
-    setCode("");
     setBusy(undefined);
     lock.current = false;
     requestAnimationFrame(() =>
@@ -167,26 +172,32 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
   ) : (
     <ReturnLink />
   );
-  if (stage === "totp")
+  if (stage === "totp") {
+    const scope = challenge ? { ticket: challenge.id } : { flow: step?.id };
     return (
-      <form
-        className="auth-form factor-panel"
-        method="post"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (code.length === 6) void send("totp", { code });
-        }}
-      >
-        <AuthHeading title="双重验证">输入验证器中的 6 位动态码。</AuthHeading>
+      <div className="auth-form factor-panel">
+        <AuthHeading title="双重验证">确认是你本人后继续登录。</AuthHeading>
         {step && (
           <p className="request-caption">
             继续访问 <bdi>{step.name}</bdi> · <bdi>{step.host}</bdi>
           </p>
         )}
-        <AuthCode value={code} onChange={setCode} disabled={disabled} label="6 位动态码" />
-        {expiresAt && <Remaining until={expiresAt} />}
-        <Issue message={issue} />
-        <Submit busy={busy === "totp"} disabled={disabled || code.length !== 6} label="验证" />
+        <VerificationForm
+          key={challenge?.id ?? step?.id}
+          id="code"
+          expiresAt={expiresAt}
+          query={{ path: "identity/factor/methods", body: scope }}
+          options={() => ({ path: "identity/factor/options", body: scope })}
+          accept="验证"
+          disabled={disabled}
+          beforeSubmit={
+            <>
+              {expiresAt && <Remaining until={expiresAt} />}
+              <Issue message={issue} />
+            </>
+          }
+          onVerify={(fields) => send("totp", fields)}
+        />
         <Link
           className="auth-link"
           href={
@@ -211,8 +222,9 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
           </button>
         )}
         {cancel}
-      </form>
+      </div>
     );
+  }
   const suffix = step ? `?flow=${step.id}` : "";
   const back = () => {
     setIssue("");

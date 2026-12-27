@@ -3,21 +3,21 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, RotateCcw } from "lucide-react";
 import contracts from "@/lib/sdk-contract.json";
-import { sdk, url, type Lang } from "@/lib/navigation";
+import { sdk, url, version as current, type Lang } from "@/lib/navigation";
 import {
   backend, backends, defaultPackageSource, embeddedRequirement, frontend, frontends, install,
   matrix, packageSources, pythonInstall, tested, type PackageSource, type Pair,
 } from "@/lib/examples";
 import { Asset } from "./asset";
-import { readPreference, savePreference, useVersion } from "./preferences";
+import { DocLink, readPreference, savePreference, useVersion } from "./preferences";
 import { CopyButton, ThemeToggle } from "./controls";
 import { Code } from "./code";
 
 const options = { frontend: "", backend: "", status: "", pair: "", identity: "", access: "", mode: "" };
 type Filters = typeof options & { packages: PackageSource };
-const initial: Filters = { ...options, packages: defaultPackageSource };
+const initial: typeof options & { packages?: PackageSource } = options;
 const key = (p: Pair) => p.front + "-" + p.back;
-const matches = (s: Filters) => matrix.filter((p) => (!s.frontend || p.front === s.frontend)
+const matches = (s: typeof options) => matrix.filter((p) => (!s.frontend || p.front === s.frontend)
   && (!s.backend || p.back === s.backend)
   && (s.status === "preview" ? p.status !== "protocol" : !s.status || p.status === s.status));
 
@@ -27,7 +27,7 @@ function parseFilters() {
     frontend: Object.keys(frontends), backend: Object.keys(backends), status: ["preview", ...matrix.map((p) => p.status)],
     pair: matrix.map(key), identity: ["existing"], access: ["enhanced"], mode: ["embedded"],
   };
-  const state = { ...initial, packages: packageSources.find((s) => s === params.get("packages")) ?? defaultPackageSource };
+  const state = { ...initial, packages: packageSources.find((s) => s === params.get("packages")) };
   for (const name of Object.keys(allowed) as (keyof typeof options)[]) {
     const value = params.get(name);
     if (value && allowed[name].includes(value)) state[name] = value;
@@ -47,7 +47,8 @@ function encode(state: Partial<Filters>) {
 export function Quickstart({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
   const { release } = useVersion();
-  const [filters, setFilters] = useState(initial);
+  const [selection, setFilters] = useState(initial);
+  const filters: Filters = { ...selection, packages: selection.packages ?? defaultPackageSource };
   useEffect(() => {
     const read = () => {
       const next = parseFilters();
@@ -61,9 +62,9 @@ export function Quickstart({ lang }: { lang: Lang }) {
     return () => window.removeEventListener("popstate", read);
   }, []);
   useEffect(() => {
-    if (filters === initial || !location.hash) return;
+    if (selection === initial || !location.hash) return;
     document.querySelector(":target")?.scrollIntoView({ block: "start" });
-  }, [filters]);
+  }, [selection, release]);
   useEffect(() => {
     if (!filters.mode || contracts[release].embedded) return;
     const address = new URL(location.href);
@@ -81,7 +82,7 @@ export function Quickstart({ lang }: { lang: Lang }) {
   }
   function reset() {
     savePreference("seer-docs-pair", "");
-    history.replaceState(history.state, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname + (release !== current ? "?version=" + release : ""));
     setFilters(initial);
   }
   const rows = matches(filters);
@@ -124,12 +125,12 @@ export function Quickstart({ lang }: { lang: Lang }) {
       </button>)}
       <a href="#matrix">{zh ? "其他框架" : "Other stacks"}</a>
     </div>
-    {!pair ? <p className="notice">{zh ? "此筛选没有已收录组合。重置筛选，或使用" : "No listed combinations match. Reset filters or use "}<a href={url(lang, "oidc")}>{zh ? "标准 OIDC" : "standard OIDC"}</a>{zh ? '。' : '.'}</p> :
+    {!pair ? <p className="notice">{zh ? "此筛选没有已收录组合。重置筛选，或使用" : "No listed combinations match. Reset filters or use "}<DocLink href={url(lang, "oidc")}>{zh ? "标准 OIDC" : "standard OIDC"}</DocLink>{zh ? '。' : '.'}</p> :
       <section key={key(pair)} id="selected-guide">
         <h3 className="pair-title">{frontends[pair.front]} + {backends[pair.back]}</h3>
         {pair.status !== "protocol" ? <Steps pair={pair} lang={lang} filters={filters} change={change}/> :
           <p>{zh ? "这两个适配器共享 HTTP v1，尚无联合验证，不生成安装教程。可参考" : "These adapters target HTTP v1. This pair has no verified guide. Review the "}
-            <a href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</a>{zh ? "，或切换到有教程的组合。" : " or switch to a pair with a guide."}</p>}
+            <DocLink href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</DocLink>{zh ? "，或切换到有教程的组合。" : " or switch to a pair with a guide."}</p>}
       </section>}
 
     <div className="picker" id="matrix" data-section={zh ? "其他框架" : "Other stacks"}>
@@ -161,7 +162,7 @@ export function Quickstart({ lang }: { lang: Lang }) {
       </div>
     </div>
 
-    <a href={url(lang, "sdk")}>{zh ? "查看全部 SDK" : "Explore all SDKs"} <Asset name="right"/></a>
+    <DocLink href={url(lang, "sdk")}>{zh ? "查看全部 SDK" : "Explore all SDKs"} <Asset name="right"/></DocLink>
   </>;
 }
 
@@ -187,7 +188,7 @@ function Evidence({ pair, lang }: { pair: Pair; lang: Lang }) {
     <details className="evidence">
       <summary>{zh ? "验证范围与源码" : "Test scope and source"} · {tested[pair.front]} + {tested[pair.back]}</summary>
       {pair.status === "lab" && <p>
-        <a href={url(lang, "start")}>{zh ? "双应用演示" : "Two-app demo"}</a>
+        <DocLink href={url(lang, "start")}>{zh ? "双应用演示" : "Two-app demo"}</DocLink>
         {zh ? "使用浏览器核心和 Fetch 服务端核心，GitHub 登录由本地模拟。Playwright 覆盖弹窗、整页跳转、取消、草稿隔离和本站退出。" :
           " uses the browser and Fetch server cores with a local GitHub simulation. Playwright covered popup and redirect flows, cancellation, draft isolation and local sign-out."}
       </p>}
@@ -241,13 +242,13 @@ function Steps({ pair, lang, filters, change }: {
     {python && <Code lang={lang} title="Python · PyPI">{pythonInstall(version)}</Code>}
     <h2 id="configure" className="step" data-step="02">{zh ? "配置应用" : "Configure the app"}</h2>
     <p>{zh ? "在" : "In "}
-      <a href={url(lang, "manage")}>{zh ? "管理端" : "administration"}</a>
+      <DocLink href={url(lang, "manage")}>{zh ? "管理端" : "administration"}</DocLink>
       {zh ? "登记 openid 和 profile，回调填写 " : " register openid and profile. Set the callback to "}
       <code>https://blog.example.com/auth/callback</code>{zh ? "。把示例替换为真实配置，仅在后端注入。" : ". Replace the examples on the server only."}</p>
     {contracts[version].embedded && <div className="options">
       <label><input type="checkbox" checked={embedded} onChange={e => change({ mode: e.target.checked ? "embedded" : "" })}/>
         {zh ? "同页登录" : "Embedded sign-in"}</label>
-      <a href={url(lang, "identity") + "?version=" + version + "#availability"}>{zh ? "检查登录框域名与网站来源" : "Check the frame and parent origins"}</a>
+      <DocLink href={url(lang, "identity") + "?version=" + version + "#availability"}>{zh ? "检查登录框域名与网站来源" : "Check the frame and parent origins"}</DocLink>
     </div>}
     {embedded && <p>{embeddedRequirement[lang]}</p>}
     <div className="config">
@@ -266,15 +267,15 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
     </div>
     <h2 id="server" className="step" data-step="03">{zh ? "启动服务端" : "Start the backend"}</h2>
     {python ? <p>{zh ? "为 SQLite 预先创建私有可写目录。Python 示例不包含增强准入，Uvicorn 只应信任已知代理。" : "Create a private writable directory for SQLite. This example omits enhanced admission. Only trust known proxies in Uvicorn."}</p> :
-      <p>{zh ? "先按" : "Follow "}<a href={url(lang, "sdk")}>{zh ? "持久存储初始化" : "store setup"}</a>{zh ? "执行 store.setup()。先挂载认证路由，再注册全局表单中间件。" : " to run store.setup(). Mount auth before global form parsers."}</p>}
+      <p>{zh ? "先按" : "Follow "}<DocLink href={url(lang, "sdk")}>{zh ? "持久存储初始化" : "store setup"}</DocLink>{zh ? "执行 store.setup()。先挂载认证路由，再注册全局表单中间件。" : " to run store.setup(). Mount auth before global form parsers."}</p>}
     {filters.identity && <p>{zh ? "本例假设业务库里有 site_identity(issuer, subject, active) 绑定表，前两列组成唯一键。按已有表结构调整查询，事先用可信流程绑定测试用户。" : "This example assumes a site_identity(issuer, subject, active) table in your app database, uniquely keyed by the first two columns. Adapt the query and link a test account through a trusted process first."}</p>}
     {backend(pair.back, enhanced, Boolean(filters.identity)).map(([title, source]) => <Code key={title} title={title} lang={lang}>{source}</Code>)}
     {filters.identity && <p>{zh ? "上线前按 issuer 与 subject 的组合关联本地记录。未绑定时拒绝。使用 " : "Link local records by issuer and subject and deny unmapped users. Use "}
       <code>{python ? "create_auth(authorize=...)" : "authorize"}</code>
       {zh ? " 限制访问，业务查询再按本地用户过滤。参见" : " and scope business queries by local user. See "}
-      <a href={url(lang, "sdk")}>{zh ? "账号关联" : "identity mapping"}</a>{zh ? '。' : '.'}</p>}
+      <DocLink href={url(lang, "sdk")}>{zh ? "账号关联" : "identity mapping"}</DocLink>{zh ? '。' : '.'}</p>}
     {enhanced && <p>{zh ? "示例使用服务器端的增强准入包。将私有入口、服务密钥及三个 PEM 文件路径注入示例指定的环境变量，确保服务身份已登记。模拟撤权与网络失败，确认两者都阻止访问。参见" : "Inject the service origin, key and the three PEM file paths through the indicated server variables. Register this service identity first. Test denial on revocation and network failure. See "}
-      <a href={url(lang, "reference")}>{zh ? "增强准入" : "enhanced admission"}</a>{zh ? '。' : '.'}</p>}
+      <DocLink href={url(lang, "reference")}>{zh ? "增强准入" : "enhanced admission"}</DocLink>{zh ? '。' : '.'}</p>}
 
     {!fullstack && <Code lang={lang} title="Shell">{python ? "python -m uvicorn app:app --host 127.0.0.1 --port 4100 --no-access-log" : "node server.mjs"}</Code>}
     {fullstack && <p>{zh ? "沿用项目的开发或生产启动命令。在 Node 服务器上运行，确保框架收到正确的对外 HTTPS 源。不能使用纯静态导出承载认证路由。" : "Use your app's normal scripts on a Node server. Ensure the framework sees the public HTTPS origin. Auth routes require a runtime server."}</p>}
@@ -286,7 +287,7 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
     <h2 id="verify" className="step" data-step="05">{zh ? "验证登录" : "Verify sign-in"}</h2>
     <p>{zh ? "在 /articles 渲染组件，配置下方同源代理。登录后确认 /auth/session 的 status 为 authenticated，并访问 /api/me。退出后再次访问应返回 401。" :
       "Render the component on /articles and set up the same-origin proxy below. Sign in, check for authenticated at /auth/session, then visit /api/me. Expect 401 after signing out."}</p>
-    <a href={url(lang, "reference")}>{zh ? "查看会话响应" : "See the session response"} <Asset name="right"/></a>
+    <DocLink href={url(lang, "reference")}>{zh ? "查看会话响应" : "See the session response"} <Asset name="right"/></DocLink>
     <Evidence pair={pair} lang={lang}/>
     <div className="guide-options">
       <h2 id="options">{zh ? "安装来源与接入选项" : "Package sources and integration options"}</h2>
@@ -299,13 +300,13 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
       {filters.packages === "release" && <p>
         <a href={sdk + "/releases/tag/v" + version}>SDK v{version}</a>
         {zh ? " 的归档需一起安装。使用本地文件前先" : " · Install all required archives together. For local copies, first "}
-        <a href={url(lang, "releases")}>{zh ? "核对 SHA256SUMS" : "verify SHA256SUMS"}</a>{zh ? "。" : "."}
+        <DocLink href={url(lang, "releases")}>{zh ? "核对 SHA256SUMS" : "verify SHA256SUMS"}</DocLink>{zh ? "。" : "."}
       </p>}
       {filters.packages === "npm" && <p>
         {zh ? `第 1 步的 npm 命令将所选 SDK 包固定到 ${version}，只安装当前组合需要的依赖。` :
           `The npm command pins the SDK packages for your stack to ${version}.`}
       </p>}
-      {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<a href={url(lang, "releases")}>{zh ? "下载或打包步骤" : "download or pack steps"}</a>{zh ? "将归档放到相邻的 ../seer-sdk/dist。在应用根目录执行第 1 步。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
+      {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<DocLink href={url(lang, "releases") + "?version=" + version + "#selected-release"}>{zh ? "归档准备步骤" : "archive instructions"}</DocLink>{zh ? "将归档放到相邻的 ../seer-sdk/dist。在应用根目录执行第 1 步。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
       <div className="options">
         <label><input type="checkbox" checked={filters.identity === "existing"} onChange={(e) => change({ identity: e.target.checked ? "existing" : "" })}/>
           {zh ? "已有用户表" : "Existing users"}</label>

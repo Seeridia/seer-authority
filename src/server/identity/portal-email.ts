@@ -51,7 +51,8 @@ const expired = () => rejected(400, "expired_code");
 // the existing security hold, cancellation and old-address notification.
 export async function bindEmail(app: Identity, req: Request) {
   if (!app.settings.mailer) return unavailable();
-  const parsed = input.safeParse(await readJson(req));
+  const raw = await readJson(req, 16384);
+  const parsed = input.safeParse(raw);
   if (!parsed.success) return rejected();
   const data = parsed.data;
   const signed = await app.auth.api.getSession({ headers: req.headers });
@@ -97,7 +98,7 @@ export async function bindEmail(app: Identity, req: Request) {
       return reply(202, { ticket, expiresAt: proof.expiresAt });
     }
     if (data.action === "bind-email") {
-      if (!(await reauthenticateSetup(tx, app, actor, data))) return denied();
+      if (!(await reauthenticateSetup(tx, app, actor, req, raw, data))) return denied();
       return send(data.email, actor.device.id, actor.p.securityVersion);
     }
     const [row] = await tx

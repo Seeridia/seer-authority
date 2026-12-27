@@ -24,9 +24,13 @@ npm run demo:blog
 | 管理员 | 限制管理入口，保留可恢复的管理员 |
 | 应用 | 分别测试允许、拒绝和撤销访问 |
 
+## 独立管理域名（可选） [#admin-origin]
+
+默认使用身份中心的私网入口。使用当前源码时，可在 `deploy/.env` 设置 `SEER_ADMIN_ORIGIN=https://admin.example.org`，重建 Web 和 edge 服务。独立主机仅经私网双向 TLS 接入。使用[安全密钥](/verification#security-keys)前，从管理设备经私网请求身份中心的 `GET /.well-known/webauthn`，确认 `origins` 包含该管理来源。公开入口不列出此来源。浏览器不支持关联来源时，可改用一次性密码。
+
 ## 同页登录的版本要求 [#embedded-host]
 
-<Notice caution>同页登录需要从 SEER Authority 当前 `main` 源码构建身份中心，并使用 SDK 0.2.0。下方 v0.1.0 预建镜像不支持通用同页登录。仅升级 SDK 或设置环境变量无法启用该功能。</Notice>
+<Notice caution>同页登录需要从 SEER Authority 当前 `main` 源码构建身份中心，并使用 SDK 0.2.0 或更高版本。下方 v0.1.0 预建镜像不支持通用同页登录。仅升级 SDK 或设置环境变量无法启用该功能。</Notice>
 
 需要同页登录时，请跳过下方 v0.1.0 的安装命令。按 [Authority main 的自托管说明](https://github.com/Seeridia/seer-authority-oss/blob/main/docs/self-host.md)构建，记录使用的提交。为登录框配置独立 HTTPS 主机，在中心、网关和业务后端设置相同的 `SEER_FRAME_ORIGIN`。登记网站来源与完整回调后，按[同页登录条件](/identity#availability)验证。
 

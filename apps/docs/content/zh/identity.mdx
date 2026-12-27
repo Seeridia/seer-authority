@@ -13,11 +13,15 @@ description: 用户先验证身份。首次通过 GitHub 注册时，按身份�
 
 使用整页或弹窗登录。如果某个浏览器无法使用 GitHub，可在支持该方式的浏览器中进入账户中心，验证邮箱后再返回。登录方式取决于身份中心、已绑定的凭据和浏览器。
 
+## 双重验证 [#verification]
+
+在「个人中心 → 登录与安全」设置[首选验证方式和安全密钥](/verification)。登录或确认敏感操作时，可在本次可用的方式间切换。
+
 ## 同页登录条件 [#availability]
 
-<Embedded fallback="仅支持整页和弹窗登录。同页登录需要 SDK 0.2.0 与 Authority 当前 main 源码，不能使用 v0.1.0 预建镜像。">
+<Embedded fallback="仅支持整页和弹窗登录。同页登录需要 SDK 0.2.0 或更高版本与 Authority 当前 main 源码，不能使用 v0.1.0 预建镜像。">
 
-请从 [SEER Authority 当前 `main` 源码](/self-host#embedded-host)构建身份中心，并将[浏览器与后端 SDK](/sdk)统一到 SDK 0.2.0。v0.1.0 预建镜像没有通用同页登录入口 `/api/v1/frame`，请使用整页或弹窗登录。
+请从 [SEER Authority 当前 `main` 源码](/self-host#embedded-host)构建身份中心，并将[浏览器与后端 SDK](/sdk)统一到 SDK 0.2.0 或更高版本。v0.1.0 预建镜像没有通用同页登录入口 `/api/v1/frame`，请使用整页或弹窗登录。
 
 同页登录保留当前页面和草稿。密码、验证码和通行密钥由身份中心处理。
 

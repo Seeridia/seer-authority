@@ -6,8 +6,13 @@ import { postIdentity, problem } from "./identity-ui";
 import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
 import { Spinner } from "./ui/spinner";
+import type { BrowserPrompt } from "./verification";
 
-export async function credentialPrompt(kind: "register" | "login", data: object) {
+export async function credentialPrompt(
+  kind: "register" | "login",
+  data: object,
+  prompt?: BrowserPrompt,
+) {
   const browser = await import("@simplewebauthn/browser");
   if (!browser.browserSupportsWebAuthn()) return "此浏览器不支持通行密钥，请换用其他登录方式。";
   const start = await postIdentity(`passkey/${kind}-options`, data);
@@ -16,7 +21,9 @@ export async function credentialPrompt(kind: "register" | "login", data: object)
   try {
     const response =
       kind === "register"
-        ? await browser.startRegistration({ optionsJSON: options })
+        ? await (prompt
+            ? prompt((b) => b.startRegistration({ optionsJSON: options }))
+            : browser.startRegistration({ optionsJSON: options }))
         : await browser.startAuthentication({ optionsJSON: options });
     const result = await postIdentity(`passkey/${kind}`, { id, response });
     if (!result.ok)

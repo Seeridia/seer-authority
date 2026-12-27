@@ -12,8 +12,11 @@ import type { Admin, Section } from "./model";
 import { Deliveries } from "./operations";
 import { Overview } from "./overview";
 import { ActionProvider } from "./proof";
+import { MCPPage } from "./token-setup";
+import { TokenPage } from "./tokens";
 import "./console.css";
 import "./authority.css";
+import "./tokens.css";
 
 type Props = { page: Section; id?: string };
 function PageContent({ page, id }: Props) {
@@ -24,6 +27,10 @@ function PageContent({ page, id }: Props) {
     case "settings":
     case "setup":
       return <AccessPage page={page} />;
+    case "tokens":
+      return <TokenPage id={id} />;
+    case "mcp":
+      return <MCPPage />;
     case "overview":
       return <Overview />;
     case "users":

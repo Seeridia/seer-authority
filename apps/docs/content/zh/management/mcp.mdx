@@ -1,0 +1,32 @@
+---
+title: 接入 MCP
+description: 使用本机的 Node.js 启动 MCP 服务。你可以自己填写配置，也可以交给 Agent。
+---
+
+## 准备工作 [#prepare]
+
+连接私网，确认本机已安装 Node.js 24 或更高版本并能运行 npx。为客户端单独[创建一枚令牌](/management#token)。两种接入方式任选其一。
+
+## 手动配置 [#manual]
+
+<ManagementExample name="localMcp" />
+
+在本机替换示例地址和令牌，或使用控制台生成的配置。只把 seer-authority 合并到已有的 mcpServers 中。
+
+<ManagementExample name="mcp" />
+
+<PrivateConfig>完整配置包含令牌，只保存在本机的私有配置中，不要提交到 Git 仓库。</PrivateConfig>
+
+<ManagementExample name="tls" />
+
+## 发给 Agent [#agent]
+
+先将令牌存入客户端可读取的 SEER_TOKEN 环境变量，确认客户端能读取 SEER_URL 私网地址，再发送以下提示词。
+
+<ManagementExample name="agent" />
+
+## 检查连接 [#check]
+
+重载客户端后，请它只调用 `seer_get_identity` 和 `seer_get_permissions`，核对当前身份和[权限](/management/permissions)。若看不到工具，检查 npx 路径和客户端日志。401 请更新本机令牌，403 请核对私网和授权范围。
+
+具备 `apps:read` 后，可用 `seer_list_apps` 读取应用。MCP 写入工具默认预览。请先核对影响，明确批准后才能设置 `preview: false` 申请执行。[等待确认](/management/permissions#confirm)期间不要重复提交。

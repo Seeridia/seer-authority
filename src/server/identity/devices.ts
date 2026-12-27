@@ -190,7 +190,8 @@ export async function deviceRequest(app: Identity, request: Request, path: strin
   const target = selectedPath?.[1];
   const clientId = selectedPath?.[2];
   if (!logoutAll && !others && !target) return rejected(404);
-  const proof = z.strictObject(setupFields).safeParse(await readJson(request));
+  const raw = await readJson(request, 16384);
+  const proof = z.strictObject(setupFields).safeParse(raw);
   if (!proof.success) return rejected();
   const signed = await app.auth.api.getSession({ headers: request.headers });
   if (!signed) return denied();
@@ -203,7 +204,7 @@ export async function deviceRequest(app: Identity, request: Request, path: strin
       request.headers.get("if-match") !== `"${portalContext(app.settings.secret, actor)}"`
     )
       return rejected(412, "version_conflict");
-    if (!(await reauthenticateSetup(tx, app, actor, proof.data))) return denied();
+    if (!(await reauthenticateSetup(tx, app, actor, request, raw, proof.data))) return denied();
     const owner = actor.member.id;
     if (logoutAll) {
       await app.scoped(tx).api.revokeSessions({ headers: request.headers });

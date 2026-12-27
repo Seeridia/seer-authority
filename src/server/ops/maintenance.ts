@@ -19,6 +19,7 @@ const jobs = {
     `expires_at<now()-interval '1 day' AND NOT EXISTS
    (SELECT 1 FROM admission WHERE transaction_id=auth_transaction.id AND released_at IS NULL AND expires_at>now())`,
   ],
+  management: ["management_request", "expires_at < now() - interval '30 days'"],
   actions: [
     "admin_operation",
     `(state='challenge' AND expires_at<=now()) OR
@@ -43,6 +44,14 @@ export async function maintain(db: Database, apply = false) {
       report[label] = (await tx.execute(sql.raw(query))).rowCount ?? 0;
     }
     if (apply) {
+      // Preserve idempotency results, but discard an expired confirmation's draft promptly.
+      report.expiredManagementDrafts =
+        (
+          await tx.execute(sql`UPDATE management_request SET body=null
+          WHERE id IN (SELECT id FROM management_request
+            WHERE state='pending' AND body IS NOT NULL AND expires_at<=now()
+            LIMIT 500 FOR UPDATE SKIP LOCKED)`)
+        ).rowCount ?? 0;
       report.expiredMail =
         (
           await tx.execute(sql`UPDATE mail_job SET payload=null,status='expired'

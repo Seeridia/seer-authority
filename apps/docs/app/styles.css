@@ -128,6 +128,7 @@ footer span:first-child { margin-right: auto; }
 .version { height: 40px; display: flex; background: var(--field); position: relative; padding: 0 12px; align-items: center; gap: 16px; border-radius: 8px; font: 500 12px/18px var(--mono); }
 .version select { appearance: none; flex: 1; padding: 0; height: 100%; border: 0; font: inherit; background: transparent; }
 .version .asset { position: absolute; right: 12px; pointer-events: none; }
+.version small { position: absolute; right: 35px; pointer-events: none; color: var(--blue); }
 .toc { display: grid; gap: 16px; font-size: 13px; color: var(--muted); line-height: 20px; padding: 3px; }
 .toc strong { color: var(--ink); font-size: 14px; }
 .toc a[aria-current], .toc a:not(:last-child) { border-left: 2px solid var(--hair); padding-left: 12px; min-height: 21px; }
@@ -164,7 +165,7 @@ footer span:first-child { margin-right: auto; }
 }
 .step::before { content: attr(data-step); }
 .pager { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; border-top: 1px solid var(--hair); padding-top: 22px; margin-top: 24px; font-weight: 550; color: var(--muted); }
-.pager a:last-child { margin-left: auto; color: var(--blue); }
+.pager .next-article { margin-left: auto; color: var(--blue); }
 .callout, .notice, .prose blockquote { display: flex; gap: 10px; align-items: flex-start; background: var(--soft); color: var(--blue); padding: 13px 15px; font-size: 13px; border-radius: 10px; }
 .prose .callout p { margin: 0; }
 .prose .callout div { min-width: 0; }
@@ -182,6 +183,11 @@ tr + tr td { border-top: 1px solid var(--hair); }
 .sdk td:first-child { width: 16%; }
 .sdk td:nth-child(2) { width: 40%; min-width: 239px; }
 .sdk table code { font-family: inherit; background: none; padding: 0; font-size: inherit; }
+.sdk-install .callout { display: block; }
+.sdk-install .callout a { white-space: nowrap; }
+.sdk-install label { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.sdk-install select { max-width: 100%; }
+.sdk-install figcaption, .management figcaption { overflow-wrap: anywhere; }
 :not(pre) > code { font-size: .92em; font-weight: 500; background: var(--field); color: var(--ink); padding: .1em .33em; border-radius: .34em; }
 .code { overflow: hidden; background: #121317; color: #fafbfa; border-radius: 14px; font: 400 13px/26px var(--mono); }
 .code figcaption { background: #171d24; min-height: 46px; color: #e8edeb; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; font-size: 12px; }
@@ -206,6 +212,59 @@ button.code-copy { padding: 8px; min-height: 34px; border-radius: 6px; font: 500
 .flow > div { flex: 1; position: relative; padding: 16px; display: grid; gap: 5px; border-radius: 10px; font-size: 13px; }
 .flow > div:not([class]) { background: var(--soft); color: var(--blue); }
 .flow-arrow { position: absolute; left: -26px; top: calc(50% - 9px); }
+
+/* Management guides and the static API reference */
+.management .article-nav, .management .article-nav > a, .management .method-line, .private-config {
+  display: flex; align-items: center; gap: 10px;
+}
+.management .article-nav { flex-wrap: wrap; color: var(--blue); font-size: 13px; line-height: 20px; }
+.management .article-nav > a { margin-left: auto; gap: 6px; font-weight: 550; }
+.management .crumb { min-height: 20px; gap: 12px; }
+.management .crumb a { color: inherit; }
+.management .crumb a:hover { text-decoration: underline; }
+.management h1 { margin-top: 10px; font-weight: 700; }
+.management .intro { font-size: 14px; line-height: 22px; margin-top: 10px; }
+.management .prose { display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--hair); }
+.management .prose > * { margin: 0; min-width: 0; }
+.management .prose h2 { font-weight: 550; }
+.management #token + p { color: var(--ink); }
+.management .pager { color: var(--blue); margin-top: 18px; padding-top: 18px; }
+.management .code { border-radius: 12px; }
+.management .code figcaption { padding: 18px 18px 14px; min-height: 0; font: 400 12px/18px "Manrope Variable", sans-serif; white-space: pre-wrap; }
+.management .code .code-copy { margin: -8px; }
+.management .code pre { padding: 0 18px 18px; }
+.management .code pre .line { color: inherit; }
+.private-config, .agent-prompt { background: var(--field); color: var(--ink); }
+.private-config { padding: 14px 16px; border-radius: 12px; font-size: 13px; line-height: 20px; }
+.private-config .asset { flex: none; }
+.private-config p { margin: 0; }
+.agent-prompt { padding: 20px; border-radius: 16px; white-space: pre-wrap; }
+.agent-prompt .code-copy { display: flex; margin: 6px -8px -8px auto; color: var(--blue); font-family: inherit; }
+.method-line { flex-wrap: wrap; font: 400 13px/20px var(--mono); color: var(--ink); }
+.method-line > code { color: inherit; padding: 0; background: none; font: inherit; }
+.method-line a { margin-left: auto; }
+.method-line .verb { padding: 3px 10px; border-radius: 999px; font: 600 12px/20px var(--mono); color: var(--blue); background: var(--soft); }
+.verb[data-method="GET"] { color: var(--green); background: var(--green-soft); }
+.verb[data-method="DELETE"] { color: var(--danger); background: var(--danger-soft); }
+.verb::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 2px; }
+.management .table-wrap { border-radius: 20px; border: 1px solid var(--hair); }
+.management :is(td,th) { font-size: 13px; line-height: 20px; padding: 12px 16px; }
+.management td:first-child { font-weight: 400; }
+.management .table-wrap code { font-size: inherit; font-weight: inherit; padding: 0; background: none; }
+.management .reference-table :is(td,th):first-child { width: 22%; }
+.management .reference-table :is(td,th):nth-child(2) { width: 19%; }
+.management .reference-table :is(td,th):last-child { min-width: 210px; }
+.management .error-table :is(td,th):first-child { width: 16%; }
+.management .error-table :is(td,th):nth-child(2) { width: 22%; }
+.management .directory :is(td,th):nth-child(2) { width: 48%; min-width: 210px; }
+.management .table-wrap:focus-visible { outline-offset: -3px; }
+.response-schemas { display: grid; gap: 10px; }
+.schema-details summary { color: var(--blue); font-weight: 550; }
+.schema-details > strong { display: block; margin-top: 16px; font-size: 14px; }
+.schema-details dl { margin: 12px 0 0; padding: 12px 16px; background: var(--field); border-radius: 12px; }
+.schema-details dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; padding: 6px 0; }
+.schema-details dd { margin: 0; font-size: 13px; }
+.schema-details code { padding: 0; background: transparent; }
 
 /* Frameworks and examples */
 .tabs { width: fit-content; display: flex; flex-wrap: wrap; padding: 4px; gap: 4px; background: var(--field); border-radius: 11px; }
@@ -328,6 +387,16 @@ dialog::backdrop { background: #10182070; }
   footer span:first-child { width: 100%; }
 }
 @media (max-width: 630px) {
+  .management .table-wrap table { table-layout: fixed; }
+  .management .table-wrap :is(td,th) { min-width: 0; padding: 10px 8px; vertical-align: top; }
+  .management .reference-table :is(td,th):first-child { width: 28%; }
+  .management .reference-table :is(td,th):nth-child(2) { width: 23%; }
+  .management .error-table :is(td,th):first-child { width: 19%; }
+  .management .directory :is(td,th):nth-child(2) { width: 39%; }
+  .management .method-line { column-gap: 8px; }
+  .management .method-line code { max-width: 100%; }
+  .management .private-config { align-items: start; }
+  .management .agent-prompt { padding: 16px; }
   [data-theme="dark"] body { background: #101916; }
   .hero { flex-direction: column; align-items: stretch; }
   .art { height: 172px; width: auto; }

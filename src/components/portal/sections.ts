@@ -1,3 +1,5 @@
+import type { Verification } from "../verification";
+
 export const sections = {
   overview: "首页",
   apps: "应用",
@@ -20,6 +22,7 @@ export type Profile = {
   mail: boolean;
   changing: boolean;
   mfa: boolean;
+  verification: Verification;
   password: boolean;
   github: boolean;
   githubAvailable: boolean;

@@ -4,11 +4,13 @@ import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "./ui/input-otp";
 
 export function AuthCode({
+  id = "code",
   value,
   onChange,
   disabled,
   label,
 }: {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
@@ -18,9 +20,10 @@ export function AuthCode({
     <div className="auth-code">
       <InputOTP
         maxLength={6}
-        id="code"
+        id={id}
         name="code"
         autoComplete="one-time-code"
+        pushPasswordManagerStrategy="none"
         aria-label={label}
         value={value}
         onChange={onChange}

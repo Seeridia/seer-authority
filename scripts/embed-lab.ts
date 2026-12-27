@@ -415,6 +415,7 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, secret
         : <AuthForm step={data.step} github/>)`,
     },
     bundle: true,
+    outfile: "interaction.js",
     write: false,
     minify: true,
     platform: "browser",
@@ -422,10 +423,13 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, secret
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   });
-  const script = bundle.outputFiles[0]?.text;
+  const script = bundle.outputFiles.find((file) => file.path.endsWith(".js"))?.text;
+  const style = bundle.outputFiles.find((file) => file.path.endsWith(".css"))?.text;
   if (!script) throw new Error("Missing auth components");
   return async (req: Request) => {
     const { pathname, searchParams } = new URL(req.url);
+    if (pathname === "/interaction.css" && style)
+      return new Response(style, { headers: { "content-type": "text/css" } });
     if (pathname === "/interaction.js")
       return new Response(script, { headers: { "content-type": "text/javascript" } });
     if (!["/sign-in", "/consent", "/sign-in/github"].includes(pathname))
@@ -444,7 +448,7 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, secret
     if (!data.ticket && !data.step) return new Response(null, { status: 400 });
     const json = JSON.stringify(data).replaceAll("<", "\\u003c");
     return new Response(
-      `<!doctype html><meta charset=utf-8><div id="root"></div><script type="application/json" id="data">${json}</script><script src="/interaction.js"></script>`,
+      `<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/interaction.css"><div id="root"></div><script type="application/json" id="data">${json}</script><script src="/interaction.js"></script>`,
       {
         headers: {
           "content-type": "text/html",
@@ -478,6 +482,10 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   const frame = page.frameLocator("iframe");
   const password = frame.getByRole("button", { name: "使用密码", exact: true });
   async function checkFrame() {
+    assert.equal(
+      await page.locator("iframe").getAttribute("allow"),
+      `publickey-credentials-get ${lab.manager}; publickey-credentials-create 'none'`,
+    );
     // The frame navigates independently. Check the actual document and its
     // icons before clicking controls whose positions depend on image layout.
     const valid = await frame.locator("body").evaluate(async (_, origin) => {
@@ -565,9 +573,35 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   await checkFrame();
   await frame.getByLabel("邮箱或用户名").fill(person.email);
   await frame.locator("input[name=password]").fill(person.password);
-  phase = "same-page consent";
+  phase = "same-page OTP challenge";
+  assert.ok(person.totp);
+  const methods = page.waitForResponse(
+    (r) =>
+      r.url() === `${lab.manager}/api/v1/frame` &&
+      r.request().resourceType() === "fetch" &&
+      new URLSearchParams(r.request().postData() ?? "").get("action") === "factor-methods",
+  );
   await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
+  const available = await methods;
+  assert.equal(available.status(), 200);
+  assert.deepEqual((await available.json()).methods, ["OTP"]);
+  const code = frame.getByLabel("一次性密码");
+  await code.waitFor();
+  await checkFrame();
+  assert.equal(await frame.getByRole("button", { name: /^改用/ }).count(), 0);
+  assert.equal(await code.getAttribute("autocomplete"), "one-time-code");
+  assert.equal(await draft.inputValue(), text);
+  const challenge = page.waitForRequest(
+    (req) => req.url() === `${lab.manager}/api/v1/frame` && req.method() === "POST",
+  );
+  await code.fill(person.totp.generate());
+  await clickFrameButton(frame.getByRole("button", { name: "验证", exact: true }));
+  const factor = new URLSearchParams((await challenge).postData() ?? "");
+  assert.equal(factor.get("action"), "totp");
+  assert.ok(factor.has("code") && !factor.has("securityKey"));
+  phase = "same-page consent";
   await approve();
+  console.log("PASS Blog · narrow OTP challenge inside the partitioned frame");
   phase = "same-page callback";
   await button(page, "发表评论").waitFor();
   assert.equal(page.url(), `${lab.reader}/`);
@@ -744,7 +778,10 @@ async function main() {
           nodeHandler(lab.reader, async (req) => (await embedded(req)) ?? frameAssets(req)),
         );
         if (demo) await demonstrate(context, lab, lin, chen);
-        else await exerciseFrame(context, lab, lin, chen);
+        else {
+          const member = await registerUser(authority, "blog.mfa", { totp: true });
+          await exerciseFrame(context, lab, member, chen);
+        }
       } finally {
         await browser.close();
       }

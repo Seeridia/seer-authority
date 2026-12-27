@@ -5,6 +5,7 @@ import { retire } from "../access/revocation";
 import { published } from "../access/rules";
 import { oauthClient } from "../db/auth-schema";
 import { clientPolicy, directoryGroup, operation, publishedAccess } from "../db/schema";
+import type { ManagementContext as Acting } from "../management/context";
 import { fault } from "./audit";
 import {
   approvedClient,
@@ -16,7 +17,6 @@ import {
 } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
 import type { Plan } from "./commands";
-import type { Acting } from "./session";
 
 export async function clientChange(
   ctx: Acting,

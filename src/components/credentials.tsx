@@ -3,8 +3,9 @@
 import { CircleHelp, Fingerprint } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { AuthField } from "./auth-fields";
-import { CredentialProof, Issue, postIdentity, problem } from "./identity-ui";
+import { Issue, postIdentity, problem } from "./identity-ui";
 import { credentialPrompt } from "./login-methods";
+import { PersonalTask, usePersonalProof } from "./personal-proof";
 import { Added, BindEmail } from "./portal/bind-email";
 import { Detail, GithubMark, Task, TaskActions, Tile } from "./portal/common";
 import type { Profile } from "./portal/sections";
@@ -12,6 +13,7 @@ import { Button } from "./ui/button";
 import { Field, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
 import { Spinner } from "./ui/spinner";
+import { type BrowserPrompt, VerificationIssue } from "./verification";
 
 export type PublicKeyInfo = { id: string; name: string; created?: string };
 type Props = {
@@ -89,6 +91,7 @@ function KeyFields() {
 }
 
 export function Credentials({ provider, profile, keys, addKey, back }: Props) {
+  const approval = usePersonalProof(profile);
   const [selection, select] = useState<PublicKeyInfo>();
   const [manage, setManage] = useState(provider === "passkey" && !!keys.length && !addKey);
   const [issue, setIssue] = useState("");
@@ -139,38 +142,48 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
         form.querySelector<HTMLInputElement>("#confirm-password")?.focus();
         return;
       }
-      if (data.newPassword === data.password) {
-        setIssue("请使用与当前密码不同的新密码。");
-        return;
-      }
       delete data.confirmation;
     }
     if (provider === "passkey" && !selection && !String(data.name).trim()) {
       setIssue("请输入密钥名称。");
       return;
     }
-    setBusy(true);
+    const action = {
+      github: profile.github ? "github/unlink" : "github/start",
+      passkey: selection ? "passkey/remove" : "passkey/register-options",
+      password: "change-password",
+      email: "change-email",
+    }[provider];
     setIssue("");
-    try {
-      if (provider === "passkey" && !selection) {
-        const message = await credentialPrompt("register", data);
-        if (message) setIssue(message);
-        else setAdded(true);
-        return;
-      }
-      const action = {
-        github: profile.github ? "github/unlink" : "github/start",
-        passkey: "passkey/remove",
-        password: "change-password",
-        email: "change-email",
-      }[provider];
-      const result = await postIdentity(action, {
+    approval.confirm({
+      path: `identity/${action}`,
+      body: {
         ...data,
         ...(action === "github/start" && { link: true }),
         ...(selection && { id: selection.id }),
-      });
+      },
+      summary: `${title}。${description}`,
+      accept: `验证并${label.replace(/^确认/, "")}`,
+      perform: (body, prompt) => perform(action, body, prompt),
+    });
+  }
+
+  async function perform(action: string, data: object, prompt: BrowserPrompt) {
+    setBusy(true);
+    try {
+      if (provider === "passkey" && !selection) {
+        const message = await credentialPrompt("register", data, prompt);
+        if (message) {
+          if (!passwordless || profile.mfa) throw new VerificationIssue(message);
+          setIssue(message);
+        } else setAdded(true);
+        return;
+      }
+      const result = await postIdentity(action, data);
       if (!result.ok) {
         if (passwordless && result.status === 403) setCheck(true);
+        else if ((!passwordless || profile.mfa) && (result.status === 403 || result.status === 401))
+          throw new VerificationIssue(problem(result.status));
         else {
           setIssue(problem(result.status));
           setUnknown(!result.status || result.status >= 500);
@@ -179,14 +192,15 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
       else if (provider === "password") window.location.replace("/sign-in");
       else if (remove) window.location.replace("/account/security");
       else if (result.data.location) window.location.assign(result.data.location);
-      else setIssue(problem(0));
-    } catch {
+      else {
+        setUnknown(true);
+        setIssue(problem(0));
+      }
+    } catch (error) {
+      if (error instanceof VerificationIssue) throw error;
       setIssue(problem(0));
       setUnknown(true);
     } finally {
-      for (const input of form.querySelectorAll<HTMLInputElement>("input")) {
-        if (input.name !== "email" && input.name !== "name") input.value = "";
-      }
       setBusy(false);
     }
   }
@@ -277,7 +291,8 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   if (provider === "email" && !profile.confirmed && !profile.changing)
     return <BindEmail profile={profile} close={back} reverify={() => setCheck(true)} />;
   return (
-    <Task
+    <PersonalTask
+      approval={approval}
       icon={provider === "passkey" && !selection ? "fingerprint-dialog" : undefined}
       title={title}
       description={description}
@@ -299,13 +314,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
           />
         )}
         {provider === "passkey" && !selection && <KeyFields />}
-        {(!passwordless || profile.mfa) && (
-          <CredentialProof
-            mfa={profile.mfa}
-            passwordless={passwordless}
-            recentGithub={profile.recentGithub}
-          />
-        )}
         {provider === "password" && (
           <>
             <AuthField
@@ -352,6 +360,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
           <TaskActions cancel={back} busy={busy} label={label} destructive={remove} />
         )}
       </form>
-    </Task>
+    </PersonalTask>
   );
 }

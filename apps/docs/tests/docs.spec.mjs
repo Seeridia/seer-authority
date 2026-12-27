@@ -4,9 +4,16 @@ import { basePath } from "../scripts/base-path.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { defaultPackageSource } from "../lib/examples.ts";
 
-const releaseURL = "https://github.com/Seeridia/seer-sdk/releases/download/v0.2.0";
-const pythonPackage = "seer-authority[fastapi]==0.2.0";
+const releaseURL = "https://github.com/Seeridia/seer-sdk/releases/download/v0.3.0";
+const pythonPackage = "seer-authority[fastapi]==0.3.0";
+const releases = ["0.3.0", "0.2.0", "0.1.4", "0.1.0"];
 const contracts = JSON.parse(readFileSync(new URL("../lib/sdk-contract.json", import.meta.url), "utf8"));
+const management = JSON.parse(readFileSync(new URL("../../../docs/contracts/management.openapi.json", import.meta.url), "utf8"));
+const apiPages = new Map(Object.entries(management.paths).flatMap(([path, methods]) =>
+  Object.entries(methods).filter(([, operation]) => operation.operationId).map(([method, operation]) => [
+    operation.operationId === "listApps" ? "management/api" : "management/api/" + operation.operationId,
+    { ...operation, method: method.toUpperCase(), path: management.servers[0].url + path },
+  ])));
 const jsCommand = (page) => page.locator("figure").filter({ hasText: "JavaScript · " }).locator("pre");
 const sourceOption = (page, source) => page.locator(`input[name="source"][value="${source}"]`);
 
@@ -18,22 +25,31 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("static routes, assets, hashes and search index resolve under the build prefix", async ({ page, request, baseURL }) => {
+  // This check visits both complete language trees, including one page per operation.
+  test.setTimeout(120_000);
   const response = await request.get("search.json");
   expect(response.ok()).toBeTruthy();
   const index = await response.json();
   const pages = (lang) => [...new Set(index.filter((e) => e.lang === lang).map((e) => e.slug))];
   expect(pages("zh")).toEqual(pages("en"));
-  expect(pages("zh")).toHaveLength(12);
-  expect(Object.keys(contracts)).toEqual(["0.2.0", "0.1.4", "0.1.0"]);
+  expect([...apiPages.keys()]).toEqual(expect.arrayContaining([
+    "management/api/updateAppOrigins", "management/api/rotateAppSecret",
+    "management/api/listAppSessions", "management/api/revokeAppSession",
+  ]));
+  expect(pages("zh")).toHaveLength(17 + apiPages.size);
+  expect(pages("zh")).toEqual(expect.arrayContaining([
+    "management", "management/api", "management/mcp", "management/sdk", "management/permissions", "verification",
+  ]));
+  expect(Object.keys(contracts)).toEqual(releases);
   for (const lang of ["zh", "en"]) {
     const versionsFor = id => index.filter(e => e.lang === lang && e.id === id).map(e => e.version);
-    expect(versionsFor("brand")).toEqual(["0.2.0", "0.1.4"]);
+    expect(versionsFor("brand")).toEqual(["0.3.0", "0.2.0", "0.1.4"]);
     for (const id of ["embedded", "availability", "frame-handoff", "embedded-host", "visuals"]) {
-      expect(versionsFor(id), id).toEqual(["0.2.0"]);
+      expect(versionsFor(id), id).toEqual(["0.3.0", "0.2.0"]);
     }
     for (const entry of index.filter(e => e.lang === lang && e.version)) {
       expect(new URLSearchParams(entry.query).get("version")).toBe(entry.version);
-      if (entry.version !== "0.2.0") expect(entry.body).not.toMatch(/embedded|SEER_FRAME_ORIGIN|--frontend/);
+      if (!contracts[entry.version].embedded) expect(entry.body).not.toMatch(/embedded|SEER_FRAME_ORIGIN|--frontend/);
     }
   }
   const assets = new Set();
@@ -59,6 +75,57 @@ test("static routes, assets, hashes and search index resolve under the build pre
       expect(result?.status()).toBe(200);
       await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : "en");
       await expect(page.locator("main h1")).toHaveCount(1);
+      const operation = apiPages.get(slug);
+      if (operation) {
+        const entry = index.find(e => e.lang === lang && e.slug === slug);
+        expect(entry.title).toBe(operation.method + " " + operation.path);
+        const python = operation.operationId.replace(/[A-Z]/g, c => "_" + c.toLowerCase());
+        const mcpName = "seer_" + python;
+        const cli = python.replaceAll("_", "-");
+        expect(entry.identifiers).toEqual([operation.operationId, mcpName, python, cli, ...operation["x-scopes"]]);
+        const details = await page.locator("main").evaluate(main => ({
+          method: main.querySelector(".verb").textContent,
+          path: main.querySelector(".method-line code").textContent,
+          scopes: main.querySelector(".method-line a").textContent,
+          fields: [...main.querySelectorAll(".reference-table:not(.error-table) td:first-child")].map(td => td.textContent),
+          statuses: [...main.querySelectorAll(".error-table td:first-child")].map(td => td.textContent),
+          clients: [...main.querySelectorAll(".response-schemas details:last-child dd")].map(dd => dd.textContent),
+          curl: [...main.querySelectorAll("pre")].find(pre => pre.textContent.startsWith("curl")).textContent,
+          result: JSON.parse(main.querySelector("#response + figure pre").textContent),
+          responses: Object.fromEntries([...main.querySelectorAll(".response-schemas details:not(:last-child)")].map(detail => [
+            detail.querySelector("summary").textContent.slice(0,3),
+            [...detail.querySelectorAll("dl")].map(dl => [...dl.querySelectorAll("dt")].map(dt => dt.textContent)),
+          ])),
+        }));
+        expect(details.method).toBe(operation.method);
+        expect(details.clients).toEqual([operation.operationId, "client." + operation.operationId, "client." + python,
+          "create-authority management " + cli, mcpName]);
+        expect(details.path).toBe(operation.path);
+        if (operation["x-scopes"].length) expect(details.scopes).toBe(operation["x-scopes"].join(" + "));
+        const keys = Object.keys(operation.requestBody?.content["application/json"].schema.properties ?? {});
+        expect(details.fields.sort()).toEqual([...operation.parameters.map(p => p.name), ...keys].sort());
+        expect(details.statuses).toEqual(Object.keys(operation.responses).filter(s => Number(s) >= 400));
+        expect(details.curl).toContain("Authorization: Bearer $SEER_TOKEN");
+        expect(details.curl).not.toMatch(/--location| -L\b/);
+        const write = operation.parameters.some(p => p.name === "Idempotency-Key");
+        expect(details.curl.includes("?preview=true")).toBe(write);
+        expect(details.curl.includes("Idempotency-Key:")).toBe(write);
+        const version = operation.parameters.some(p => p.name === "If-Match")
+          ? operation.operationId === "updateTests" ? 2 : 3 : null;
+        expect(details.curl.match(/If-Match: "(\d+)"/)?.[1] ?? null).toEqual(version && String(version));
+        expect(details.curl.includes("--data")).toBe(Boolean(operation.requestBody));
+        if (write) expect(details.result).toMatchObject({ preview: true, version });
+        const variants = s => s.oneOf ? s.oneOf.flatMap(variants) : [s];
+        for (const [status, response] of Object.entries(operation.responses).filter(([s]) => s.startsWith("2"))) {
+          const shapes = variants(response.content["application/json"].schema);
+          expect(details.responses[status]).toHaveLength(shapes.length);
+          for (const [i, shape] of shapes.entries()) {
+            expect(details.responses[status][i]).toEqual(expect.arrayContaining(Object.keys(shape.properties)));
+          }
+        }
+        const schema = operation.responses["200"].content["application/json"].schema;
+        expect(Object.keys(details.result)).toEqual(expect.arrayContaining((schema.oneOf?.[0] ?? schema).required ?? []));
+      }
       const ids = await page.locator("[id]").evaluateAll((nodes) => nodes.map((node) => node.id));
       for (const asset of await page.locator("img.asset").evaluateAll(images => images.map(img => ({
         name: img.src.split("/").pop(),
@@ -91,6 +158,177 @@ test("static routes, assets, hashes and search index resolve under the build pre
   for (const file of ["LICENSE", "NOTICE", "THIRD-PARTY.txt"]) {
     expect(links).toContain(baseURL + "licenses/" + file);
   }
+});
+
+test("public export excludes tokens, private keys and live Figma links", () => {
+  const root = new URL("../out/", import.meta.url);
+  const forbidden = [
+    /seer_pat_[\w-]{20,}/i, /Bearer\s+[\w.~+/-]{20,}/i, /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+    /\b(?:ghp_|gho_|github_pat_)[\w]{30,}/, /figma\.com\/api\/mcp\/asset\//,
+  ];
+  const unsafe = readdirSync(root, { recursive: true })
+    .filter(file => /\.(?:html|js|json|svg|css|txt|xml)$/.test(file))
+    .filter(file => {
+      const contents = readFileSync(new URL(file, root), "utf8");
+      return forbidden.some(pattern => pattern.test(contents));
+    });
+  // Report paths only. A failure must never print the matching value.
+  expect(unsafe).toEqual([]);
+});
+
+test("management quickstart, OpenAPI directory, bilingual search and per-operation links", async ({ page }) => {
+  await page.goto("management/");
+  await expect(page.locator("main h2")).toHaveText(["创建令牌", "设置环境变量", "验证身份", "请求失败"]);
+  await expect(page.locator("main pre").first()).toContainText("read -rsp");
+  await expect(page.locator("main pre").nth(1)).toContainText("$SEER_URL/api/management/v1/me");
+  await page.locator(".pager").getByRole("link", { name: "列出应用" }).click();
+  await expect(page.locator("main h1")).toHaveText("列出应用");
+  await expect(page.locator(".method-line")).toContainText("apps:read");
+  await expect(page.locator("#query + .table-wrap")).toContainText("nextCursor");
+  await expect(page.locator("#query + .table-wrap")).toContainText("默认 25 项");
+  await page.locator(".response-schemas summary").first().click();
+  await expect(page.locator(".response-schemas dl").first()).toContainText("items[].version");
+  await page.getByRole("link", { name: "全部接口" }).click();
+  await expect(page.locator(".directory tbody a")).toHaveCount(apiPages.size);
+  await page.locator(".directory").getByRole("link", { name: "修改应用配置" }).click();
+  await expect(page.locator("main h1")).toHaveText("修改应用配置");
+  await page.locator("h2#body a").click();
+  if (page.viewportSize().width < 890) await page.getByRole("button", { name: "打开导航" }).click();
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page).toHaveURL(/en\/management\/api\/updateApp\/\?version=0\.3\.0#body$/);
+  await expect(page.locator("#body")).toBeInViewport();
+  await expect(page.locator("main h1")).toHaveText("Update an application");
+  await expect(page.locator(".rail .sidebar a[aria-current]")).toHaveText("Update an application");
+  await expect(page.locator(".rail .sidebar a").filter({ hasText: "List applications" })).toHaveAttribute("href", basePath + "/en/management/api/");
+  for (const [query, destination] of [
+    ["GET /api/management/v1/apps", "management/api/"],
+    ["publishPolicies", "management/api/publishPolicies/"],
+    ["seer_revoke_app_session", "management/api/revokeAppSession/"],
+    ["rotateAppSecret", "management/api/rotateAppSecret/"],
+    ["apps:rotate", "management/api/rotateAppSecret/"],
+    ["seer_get_identity", "management/api/getIdentity/"],
+    ["client.list_app_sessions", "management/api/listAppSessions/"],
+    ["create-authority management rotate-app-secret", "management/api/rotateAppSecret/"],
+    ["@seeridia/authority-management", "sdk/\\?version=0.3.0&package=management#packages"],
+    ["@seeridia/authority-mcp", "sdk/\\?version=0.3.0&package=mcp#packages"],
+    ["WebAuthn", "verification/#security-keys"],
+    ["SEER_ADMIN_ORIGIN", "self-host/#admin-origin"],
+  ]) {
+    await page.getByRole("button", { name: "Search docs" }).click();
+    await page.locator("dialog input").fill(query);
+    await expect(page.locator("#result-0")).toHaveAttribute("href", new RegExp("/en/" + destination));
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("application changes reference the right version and keep credential delivery separate", async ({ page }) => {
+  for (const lang of ["", "en/"]) {
+    const api = lang + "management/api/";
+    await page.goto(api + "updateAppOrigins/");
+    await expect(page.locator("main pre").first()).toContainText('"origins":["https://blog.example.com"],"testVersion":2');
+    await expect(page.locator('main a[href$="/api/getPolicies/"]')).toHaveCount(1);
+    await page.goto(api + "rotateAppSecret/");
+    await expect(page.locator(".method-line")).toContainText("apps:rotate");
+    await expect(page.locator("main")).toContainText('delivery: "pending"');
+    await expect(page.locator('main a[href$="/api/getApp/"]')).toHaveCount(1);
+    const approval = JSON.parse(await page.locator("#response + figure pre").textContent());
+    expect(approval).toEqual({ preview: true, action: "client.rotate", target: "blog", version: 3, requiresConfirmation: true });
+    await page.goto(api + "listAppSessions/");
+    const { items: [session] } = JSON.parse(await page.locator("#response + figure pre").textContent());
+    expect(session).toMatchObject({ verified: true, userId: "demo-user", at: expect.any(String), until: expect.any(String) });
+    await page.goto(api + "revokeAppSession/");
+    await expect(page.locator("main pre").first()).toContainText("/apps/blog/sessions/" + session.id + "?preview=true");
+    await expect(page.locator("main pre").first()).toContainText('If-Match: "' + session.version + '"');
+    await expect(page.locator('main a[href$="/api/listAppSessions/"]')).toHaveCount(1);
+  }
+});
+
+test("policy, group, hosted application and session examples match the current contract", async ({ page }) => {
+  for (const lang of ["", "en/"]) {
+    const sample = async id => {
+      await page.goto(lang + "management/api/" + id + "/?version=0.3.0");
+      return JSON.parse(await page.locator("#response + figure pre").textContent());
+    };
+    const app = await sample("getApp");
+    expect(app).toMatchObject({ purpose: "reader", group: null });
+    const group = await sample("getGroup");
+    expect(group.clients[0]).toEqual({ id: expect.any(String), name: expect.any(String), enabled: expect.any(Boolean) });
+    expect((await sample("listGroups")).items[0]).toEqual(group);
+    const saved = await sample("getPolicies");
+    expect(saved.testVersion).toBe(2);
+    expect((await sample("updateTests")).version).toBe(saved.testVersion);
+    await expect(page.locator("main pre").first()).toContainText('If-Match: "2"');
+    const expected = page.locator("dt").filter({ hasText: "tests[].expected" }).locator("+ dd");
+    await expect(expected).toContainText("allow / deny / verify");
+    await expect(expected).not.toContainText("unknown");
+    await sample("simulateAccess");
+    await expect(page.locator(".response-schemas")).toContainText("allow / deny / verify / unknown");
+    await sample("createApp");
+    await expect(page.locator("#body + p")).toContainText(/scopes.*environment.*policy/);
+    await expect(page.locator("#body + p")).toContainText(/1 (至|to) 8/);
+    await expect(page.locator("main")).toContainText('delivery: "pending"');
+    await sample("updateApp");
+    await expect(page.locator("#body + p")).toContainText(/托管版.*policy|Hosted.*policy/);
+    await expect(page.locator("#body + p")).toContainText(/1 (至|to) 8/);
+    for (const id of ["updateUser", "revokeSessions", "revokeSession"]) {
+      await sample(id);
+      await expect(page.locator("main")).toContainText('applicationLogout: "unconfirmed"');
+    }
+    await page.goto(lang + "management/permissions/");
+    await expect(page.locator("#effective ~ ul").first()).toContainText(/sessions:read.*sessions:revoke.*\/users\/\{id\}\/sessions/);
+  }
+});
+
+test("MCP configuration and agent prompt copy only synthetic, offline instructions", async ({ page }) => {
+  const unexpected = [];
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === "127.0.0.1" && !url.pathname.includes("/api/management/")) return route.continue();
+    unexpected.push(url.pathname);
+    return route.abort();
+  });
+  for (const lang of ["", "en/"]) {
+    await page.goto(lang + "management/mcp/");
+    await expect(page.locator("main")).toContainText("seer_get_identity");
+    await expect(page.locator("main")).toContainText("seer_get_permissions");
+    await expect(page.locator("main")).toContainText("seer_list_apps");
+    await expect(page.locator("main input, main form")).toHaveCount(0);
+    await expect(page.locator("button[aria-keyshortcuts]:visible")).toHaveCount(1);
+    await page.locator("main figure button").click();
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(clipboard).toBe(await page.locator("main pre").textContent());
+    const config = JSON.parse(await clipboard()).mcpServers["seer-authority"];
+    expect(config).toEqual({ command: "npx", args: ["-y", "@seeridia/authority-mcp@0.3.0"],
+      env: { SEER_URL: "https://id.example.com", SEER_TOKEN: "<YOUR_TOKEN>" } });
+    await page.locator(".agent-prompt button").click();
+    await expect.poll(clipboard).toContain("stdio");
+    const prompt = await clipboard();
+    expect(prompt).toContain("SEER_TOKEN");
+    expect(prompt).toContain("npx -y @seeridia/authority-mcp@0.3.0");
+    expect(prompt).not.toMatch(/<YOUR_TOKEN>|seer_pat_|https?:\/\/|SEER_TOKEN\s*[:=]/i);
+    await page.goto(lang + "management/sdk/");
+    await expect(page.locator("main")).toContainText("createManagement()");
+    await expect(page.locator("main pre").nth(1)).toContainText("client.getIdentity()");
+    await expect(page.locator("main pre").nth(1)).toContainText("cursor: page.nextCursor");
+    await expect(page.locator("main pre").nth(2)).toContainText("version: app.version");
+    await expect(page.locator("main")).toContainText("preview: true");
+    await expect(page.locator("main pre").first()).toContainText("npm install --save-exact @seeridia/authority-management@0.3.0");
+    await expect(page.locator("main")).toContainText("python -m pip install seer-authority==0.3.0");
+    await expect(page.locator('main a[href$="/v0.3.0/seeridia-authority-management-0.3.0.tgz"]')).toHaveCount(1);
+    await expect(page.locator("main")).toContainText("await client.list_apps(limit=10)");
+    for (const path of ["management/sdk/", "management/mcp/", "management/"]) {
+      await page.goto(lang + path);
+      const tls = page.locator("details").filter({ hasText: "mTLS" });
+      await tls.locator("summary").click();
+      await expect(tls).toContainText(/SEER_CLIENT_CERT_FILE.*SEER_CLIENT_KEY_FILE.*SEER_CA_FILE/);
+      await expect(tls).toContainText(/--cert.*--key.*--cacert/);
+      await expect(tls).not.toContainText(/--insecure| -k\b/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+    }
+    await page.goto(lang + "verification/");
+    await expect(page.locator("#preference, #security-keys, #switch, #confirm, #troubleshooting")).toHaveCount(5);
+  }
+  expect(unexpected).toEqual([]);
 });
 
 test("bilingual offline index handles keyboard, error codes, package names and framework pairs", async ({ page }) => {
@@ -133,7 +371,7 @@ test("matrix filters, clean deep links, language switch, copy and empty state", 
   await page.getByLabel("增强准入").check();
   await page.getByLabel("npm 精确版本").check();
   await expect(page.locator(".pairs button")).toHaveCount(1);
-  await expect(jsCommand(page)).toContainText("@seeridia/authority-admission@0.2.0");
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-admission@0.3.0");
   await page.getByRole("button", { name: "复制路径链接" }).click();
   await expect(page.locator("#route-link")).toContainText("已复制");
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -215,6 +453,7 @@ test("verification levels, Python mapping, framework switch and protocol-only gu
 });
 
 test("every indexed pairing opens the intended guide or protocol boundary", async ({ page, request }) => {
+  test.setTimeout(120_000);
   const index = await (await request.get("search.json")).json();
   for (const item of index.filter((row) => row.lang === "en" && row.id === "selected-guide")) {
     await page.goto("en/quickstarts/" + item.query + "#" + item.id);
@@ -243,15 +482,22 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
   for (const lang of ["", "en/"]) {
     const main = page.locator("main");
     await page.goto(lang + "releases/");
-    await expect(main).toContainText(lang ? "13 assets" : "13 个附件");
+    await expect(main).toContainText(lang ? "15 assets" : "15 个附件");
     await expect(main.locator("#embedded-release")).toContainText(lang ? "Embedded sign-in" : "同页登录");
     await expect(main).toContainText(lang ? "passed a clean install" : "已通过全新环境安装");
     await expect(main).toContainText("shasum -a 256 -c SHA256SUMS");
-    await expect(main.locator('a[href="https://github.com/Seeridia/seer-sdk/releases/tag/v0.2.0"]')).toHaveCount(1);
-    await expect(main.locator('a[href="https://pypi.org/project/seer-authority/0.2.0/"]')).toHaveCount(1);
+    await expect(main.locator('a[href="https://github.com/Seeridia/seer-sdk/releases/tag/v0.3.0"]')).toHaveCount(1);
+    await expect(main.locator('a[href="https://pypi.org/project/seer-authority/0.3.0/"]')).toHaveCount(1);
     await main.getByRole("button", { name: "SEER Authority" }).click();
     await expect(main.locator('a[href="https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0"]')).toHaveCount(1);
-    await page.goto(lang + "self-host/");
+    await page.goto(lang + "manage/");
+    await main.locator('a[href$="/self-host/#admin-origin"]').click();
+    await expect(main.locator("#admin-origin")).toBeInViewport();
+    const admin = main.locator("#admin-origin + p");
+    for (const term of ["SEER_ADMIN_ORIGIN=https://admin.example.org", "GET /.well-known/webauthn", "origins"]) {
+      await expect(admin).toContainText(term);
+    }
+    await expect(admin.locator('a[href$="/verification/#security-keys"]')).toHaveCount(1);
     await expect(main).toContainText("git clone --branch v0.1.0");
     await expect(main.locator("#embedded-host + .callout")).toContainText(/SDK 0\.2\.0.*main.*v0\.1\.0|main.*SDK 0\.2\.0.*v0\.1\.0/);
     await expect(main).toContainText("releases/download/v0.1.0");
@@ -259,13 +505,13 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
     await expect(main).toContainText("cat dist/authority/offline.env >> deploy/.env");
     await expect(main).toContainText("up -d --no-build --wait");
     await page.goto(lang + "sdk/");
-    await expect(main).toContainText("npm install --save-exact @seeridia/authority@0.2.0");
+    await expect(main).toContainText("npm install --save-exact @seeridia/authority@0.3.0");
     await expect(main).toContainText("@next");
-    await expect(main).toContainText("npm install -D --save-exact @seeridia/create-authority@0.2.0");
-    await main.locator("select").selectOption("fastapi");
+    await expect(main).toContainText("npm install -D --save-exact @seeridia/create-authority@0.3.0");
+    await main.getByLabel(lang ? "Initial framework" : "初始化框架").selectOption("fastapi");
     await expect(main).toContainText("npx create-authority init --framework fastapi");
     await expect(main).toContainText(`python -m pip install '${pythonPackage}' uvicorn`);
-    await expect(main.locator(`a[href="${releaseURL}/seeridia-create-authority-0.2.0.tgz"]`)).toHaveCount(1);
+    await expect(main.locator(`a[href="${releaseURL}/seeridia-create-authority-0.3.0.tgz"]`)).toHaveCount(1);
     await page.goto(lang + "start/");
     await expect(main).toContainText("seer-blog-lab-0.1.0.tgz");
     await expect(main).toContainText("npm run build && npm run test:sso");
@@ -291,18 +537,18 @@ test("the configured source handles reset and invalid input while explicit links
     await page.reload();
     await expect(page.locator("#selected-guide h3")).toHaveText("React + Next.js");
     await expect(sourceOption(page, source)).toBeChecked();
-    const expected = source === "npm" ? "@seeridia/authority-next@0.2.0"
-      : (source === "release" ? releaseURL : "../seer-sdk/dist") + "/seeridia-authority-next-0.2.0.tgz";
+    const expected = source === "npm" ? "@seeridia/authority-next@0.3.0"
+      : (source === "release" ? releaseURL : "../seer-sdk/dist") + "/seeridia-authority-next-0.3.0.tgz";
     await expect(jsCommand(page)).toContainText(expected);
     expect(await jsCommand(page).evaluate((el) => el.scrollWidth <= el.clientWidth || getComputedStyle(el).overflowX === "auto")).toBeTruthy();
     await jsCommand(page).locator("..").getByRole("button").click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await jsCommand(page).textContent());
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
   }
-  await expect(page.locator("#selected-guide")).toContainText("npm 命令将所选 SDK 包固定到 0.2.0");
+  await expect(page.locator("#selected-guide")).toContainText("npm 命令将所选 SDK 包固定到 0.3.0");
   await page.goto("en/quickstarts/?packages=release&pair=vue-nuxt#selected-guide");
   await expect(page.getByRole("radio", { name: "GitHub Release" })).toBeChecked();
-  await expect(jsCommand(page)).toContainText(releaseURL + "/seeridia-authority-nuxt-0.2.0.tgz");
+  await expect(jsCommand(page)).toContainText(releaseURL + "/seeridia-authority-nuxt-0.3.0.tgz");
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(sourceOption(page, defaultPackageSource)).toBeChecked();
   await expect(page).toHaveURL(new RegExp(basePath + "/en/quickstarts/$"));
@@ -325,12 +571,12 @@ test("all nine guides install matched npm, Release and local packages, with Pyth
     await page.goto("en/quickstarts/?pair=" + pair + "&packages=npm");
     await expect(page.locator("#route-link")).toHaveAttribute("data-query", new RegExp("pair=" + pair));
     await expect(page.getByRole("radio", { name: "npm exact version" })).toBeChecked();
-    await expect(page.locator("#selected-guide")).toContainText("The npm command pins the SDK packages for your stack to 0.2.0");
+    await expect(page.locator("#selected-guide")).toContainText("The npm command pins the SDK packages for your stack to 0.3.0");
     const deps = ["authority", ...suffixes.map((name) => "authority-" + name)];
     const command = jsCommand(page);
     const npmArgs = () => command.evaluate((el) => el.textContent.match(/@seeridia\/\S+/g));
     await expect(command).toContainText("npm install --save-exact");
-    expect(await npmArgs(), pair).toEqual(deps.map((name) => `@seeridia/${name}@0.2.0`));
+    expect(await npmArgs(), pair).toEqual(deps.map((name) => `@seeridia/${name}@0.3.0`));
     await expect(command).not.toContainText(".tgz");
     if (python) {
       await expect(page.getByLabel("Enhanced admission")).toHaveCount(0);
@@ -338,12 +584,12 @@ test("all nine guides install matched npm, Release and local packages, with Pyth
     } else {
       await page.getByLabel("Enhanced admission").check();
       deps.splice(deps.indexOf("authority-server") + 1, 0, "authority-admission");
-      expect(await npmArgs(), pair).toEqual(deps.map((name) => `@seeridia/${name}@0.2.0`));
+      expect(await npmArgs(), pair).toEqual(deps.map((name) => `@seeridia/${name}@0.3.0`));
     }
     for (const [source, path] of [["release", releaseURL], ["local", "../seer-sdk/dist"]]) {
       await sourceOption(page, source).check();
       const archives = await command.evaluate((el) => el.textContent.match(/\S+\.tgz/g));
-      expect(archives, pair).toEqual(deps.map((name) => `${path}/seeridia-${name}-0.2.0.tgz`));
+      expect(archives, pair).toEqual(deps.map((name) => `${path}/seeridia-${name}-0.3.0.tgz`));
       await expect(command).not.toContainText("@seeridia/");
       if (python) {
         const pip = page.locator("figure").filter({ hasText: "Python · PyPI" }).locator("pre");
@@ -375,8 +621,12 @@ test("mobile menu, component demos and persistent theme", async ({ page }) => {
 });
 
 test("WCAG automated checks for both themes and main interaction surfaces", async ({ page }) => {
-  for (const path of ["./", "quickstarts/", "components/", "en/sdk/", "self-host/"]) {
+  test.setTimeout(120_000);
+  for (const path of ["./", "quickstarts/", "components/", "en/sdk/", "self-host/", "management/",
+    "management/api/", "en/management/api/updateApp/", "management/permissions/", "management/mcp/", "en/management/sdk/", "verification/",
+    "sdk/?version=0.3.0&package=management", "en/quickstarts/?version=0.3.0&pair=vue-fastapi"]) {
     await page.goto(path);
+    if (path.includes("management/api/")) await page.locator("details.schema-details").first().locator("summary").click();
     for (const theme of ["light", "dark"]) {
       await page.evaluate((value) => document.documentElement.dataset.theme = value, theme);
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -397,8 +647,8 @@ test("version selection updates commands, shared links and available brand impor
   const openMenu = () => page.locator(".mobile-tools .menu-open").click();
   if (narrow) await openMenu();
   const versions = page.getByRole("combobox", { name: "SDK 版本" });
-  await expect(versions).toHaveValue("0.2.0");
-  await expect(versions.locator("option")).toHaveText(["0.2.0", "0.1.4", "0.1.0"]);
+  await expect(versions).toHaveValue("0.3.0");
+  await expect(versions.locator("option")).toHaveText(releases);
   await versions.selectOption("0.1.4");
   await expect(page.locator("#selected-guide")).toContainText('mode="popup"');
   await expect(page.locator("#selected-guide")).toContainText("/brand/button.css");
@@ -427,11 +677,107 @@ test("version selection updates commands, shared links and available brand impor
   await expect(jsCommand(page)).toContainText("@seeridia/authority-react@0.1.4");
 });
 
-test("tagged declarations, frame configuration and CLI options follow the selected release", async ({ page }) => {
+test("0.3.0 indexes every SDK package and pins registry versions with matching release archives in both languages", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const index = await (await request.get("search.json")).json();
+  const preview = contracts["0.3.0"];
+  expect(Object.keys(preview.packages).sort()).toEqual([
+    "admission", "browser", "cli", "management", "mcp", "next", "nuxt", "react", "server", "svelte", "vue",
+  ]);
+  for (const id of [...apiPages.values()].map(op => op.operationId)) expect(preview.management).toContain("  " + id + "(");
+  for (const lang of ["zh", "en"]) {
+    const dir = lang === "zh" ? "" : "en/";
+    const packages = index.filter(e => e.lang === lang && e.slug === "sdk" && e.id === "packages" && e.version === "0.3.0");
+    expect(packages).toHaveLength(12);
+    await page.goto(dir + "sdk/?version=0.2.0");
+    for (const entry of packages) {
+      const id = new URLSearchParams(entry.query).get("package");
+      const pkg = preview.packages[id];
+      const spec = id === "python" ? "seer-authority==0.3.0" : pkg.name + "@0.3.0";
+      await page.locator("button[aria-keyshortcuts]:visible").click();
+      await page.locator("dialog input").fill(spec);
+      await expect(page.locator("#result-0")).toHaveAttribute("href", basePath + "/" + dir + "sdk/" + entry.query + "#packages");
+      await page.keyboard.press("Enter");
+      const chooser = page.locator(".sdk-install");
+      await expect(chooser.locator("select")).toHaveValue(id);
+      await expect(chooser.locator("figcaption").first()).toContainText(spec);
+      await expect(chooser).toContainText("@next");
+      const archive = chooser.locator("details pre");
+      const install = chooser.locator("pre").first();
+      await expect(install).toContainText(pkg ? "npm ls " + pkg.name + " --depth=0" : "python -m pip show seer-authority");
+      if (pkg) {
+        for (const name of [pkg.name, ...pkg.dependencies]) {
+          await expect(install).toContainText(name + "@0.3.0");
+          await expect(archive).toContainText(releaseURL + "/" + name.slice(1).replace("/", "-") + "-0.3.0.tgz");
+        }
+      } else {
+        await expect(install).toContainText("python -m pip install seer-authority==0.3.0");
+        await expect(archive).toContainText(releaseURL + "/seer_authority-0.3.0-py3-none-any.whl");
+      }
+      await expect(install).not.toContainText(/0\.2\.0|github\.com|pypi\.org/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+    }
+    await page.goto(dir + "sdk/?version=0.3.0&package=unsupported#packages");
+    await expect(page.locator(".sdk-install [role=status]")).toBeVisible();
+    await expect(page.locator(".sdk-install pre")).toHaveCount(0);
+    await page.locator(".sdk-install select").selectOption("mcp");
+    await expect(page.locator(".sdk-install figcaption").first()).toContainText("@seeridia/authority-mcp@0.3.0");
+    await page.locator('.sdk-install a[href*="selected-release"]').click();
+    await expect(page).toHaveURL(new RegExp("/" + dir + "releases/\\?version=0\\.3\\.0#selected-release$"));
+    await expect(page.locator("#selected-release")).toContainText("0.3.0");
+    await expect(page.locator("main")).toContainText("npm run pack");
+    await expect(page.locator("main")).toContainText("gh release download v0.3.0");
+    await expect(page.locator('main a[href$="/releases/tag/v0.3.0"]')).toHaveCount(1);
+    await expect(page.locator('main a[href$="/project/seer-authority/0.3.0/"]')).toHaveCount(1);
+  }
+});
+
+test("0.3.0 survives language changes, copied links, navigation without storage and old version switches", async ({ page }) => {
+  await page.addInitScript(() => { Storage.prototype.getItem = () => null; });
+  const mobile = page.viewportSize().width < 890;
+  const menu = async () => { if (mobile) await page.locator(".mobile-tools .menu-open").click(); };
+  await page.goto("sdk/?version=0.3.0&package=next#packages");
+  await expect(page.locator(".sdk-install select")).toHaveValue("next");
+  await expect(page.locator(".sdk-install pre").first()).toContainText("@seeridia/authority@0.3.0");
+  await page.locator(".sdk-install select").selectOption("mcp");
+  await expect(page).toHaveURL(/version=0\.3\.0&package=mcp#packages$/);
+  await menu();
+  if (mobile) await page.locator(".mobile-outline summary").click();
+  await page.getByRole("button", { name: "复制页面链接" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("version=0.3.0&package=mcp#packages");
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page.locator(".sdk-install select")).toHaveValue("mcp");
+  await page.locator(".sdk-install").getByRole("link", { name: "Connect MCP" }).click();
+  await expect(page).toHaveURL(/en\/management\/mcp\/\?version=0\.3\.0$/);
+  await menu();
+  const sidebar = page.locator(mobile ? "dialog .sidebar" : ".rail .sidebar");
+  await sidebar.getByRole("link", { name: "Quickstart", exact: true }).click();
+  await expect(page).toHaveURL(/en\/quickstarts\/$/);
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-react@0.3.0");
+  await expect(page.locator("#route-link")).toHaveAttribute("data-query", /packages=npm.*version=0\.3\.0/);
+  await sourceOption(page, "release").check();
+  await expect(jsCommand(page)).toContainText(releaseURL + "/seeridia-authority-react-0.3.0.tgz");
+  await sourceOption(page, "npm").check();
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-react@0.3.0");
+  await menu();
+  const versions = page.getByRole("combobox", { name: "SDK version" });
+  await versions.selectOption("0.1.0");
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-react@0.1.0");
+  await versions.selectOption("0.3.0");
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-react@0.3.0");
+  await page.goto("en/sdk/?version=unsupported");
+  await expect(page.getByRole("status").filter({ hasText: "requested SDK version" })).toContainText("SDK 0.3.0");
+  await page.goto("en/sdk/?version=0.3.0");
+  await expect(page.locator(".sdk-install")).toContainText("npm ls @seeridia/authority --depth=0");
+  await expect(page.getByText("No documentation is available", { exact: false })).toHaveCount(0);
+});
+
+test("SDK declarations, frame configuration and CLI options follow the selected version", async ({ page }) => {
+  test.setTimeout(120_000);
   const main = page.locator("main");
-  for (const version of ["0.1.4", "0.1.0", "0.2.0"]) {
+  for (const version of releases) {
     const api = contracts[version];
-    const embedded = version === "0.2.0";
+    const embedded = ["0.3.0", "0.2.0"].includes(version);
     const query = "?version=" + version;
     expect(api.embedded).toBe(embedded);
     expect(api.brand).toBe(version !== "0.1.0");
@@ -452,9 +798,10 @@ test("tagged declarations, frame configuration and CLI options follow the select
     await page.goto("en/sdk/" + query);
     await expect(main).toContainText("@seeridia/create-authority@" + version);
     await expect(main).toContainText("seer-authority[fastapi]==" + version);
-    await expect(main.locator("select option")).toHaveText(api.frameworks);
+    const frameworks = main.getByLabel("Initial framework");
+    await expect(frameworks.locator("option")).toHaveText(api.frameworks);
     if (embedded) await expect(main).toContainText(api.modes.join(" / "));
-    await main.locator("select").selectOption("nuxt");
+    await frameworks.selectOption("nuxt");
     await expect(main).toContainText("init --framework nuxt");
     if (embedded) {
       await expect(main).toContainText("--framework nuxt --frontend vue --mode embedded");
@@ -551,7 +898,7 @@ test("Vue setup anchors and changelog tabs survive shared links at tablet width"
   await page.goto("./");
   await page.getByRole("link", { name: "Vue", exact: true }).click();
   await expect(page.locator("h1")).toContainText("Vue");
-  await expect(page.locator("#install")).toContainText("@seeridia/authority-vue@0.2.0");
+  await expect(page.locator("#install")).toContainText("@seeridia/authority-vue@0.3.0");
   await page.locator('.toc a[href="#register"]').click();
   await expect(page.locator("#register")).toBeInViewport();
   await page.locator(".toc .link-copy").click();

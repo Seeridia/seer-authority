@@ -323,8 +323,17 @@ export async function accountBrowser(
     await link(page, "更换邮箱").click();
     email = "confirmed-member@example.test";
     await page.locator("#next-email").fill(email);
-    await page.locator("#proof-pw").fill(phrase);
+    assert.equal(await page.locator("#proof-pw").count(), 0);
     await button(page, "发送确认邮件").click();
+    await page.locator("#proof-pw").fill(phrase);
+    await page.keyboard.press("Escape");
+    await button(page, "发送确认邮件").waitFor();
+    assert.equal(await page.locator("#next-email").inputValue(), email);
+    await page.waitForFunction(() => document.activeElement?.textContent === "发送确认邮件");
+    await button(page, "发送确认邮件").click();
+    assert.ok(!(await page.locator("#proof-pw").inputValue()));
+    await page.locator("#proof-pw").fill(phrase);
+    await button(page, "验证并发送确认邮件").click();
     await page.getByRole("heading", { name: "请查看新邮箱" }).waitFor();
     const change = await mail.waitFor(email, "change", 8000);
     await openMail(page, lab.origin, change, "确认新邮箱");
@@ -462,9 +471,10 @@ async function credentialBrowser(
     phase("passkey setup");
     await openKeys();
     await page.locator("#key-name").fill("测试电脑");
+    await button(page, "继续").click();
     await page.locator("#proof-pw").fill(phrase);
     phase("passkey creation");
-    await submit("继续", "passkey/register", 201);
+    await submit("验证并继续", "passkey/register", 201);
     await page.getByRole("heading", { name: "已添加登录方式" }).waitFor();
     await button(page, "完成").click();
     await page.getByRole("button", { name: /^通行密钥.*测试电脑/ }).waitFor();
@@ -500,7 +510,7 @@ async function credentialBrowser(
     const second = (await credentials())[0];
     assert.ok(second && second.signCount > first.signCount);
     phase("MFA setup");
-    await page.getByRole("button", { name: /^双重验证/ }).click();
+    await page.getByRole("button", { name: /^一次性密码/ }).click();
     await page.locator("#proof-pw").fill(phrase);
     await button(page, "生成二维码").click();
     const { device, backup } = await enrollDevice(page);
@@ -508,11 +518,16 @@ async function credentialBrowser(
     await setManagerLock(username, true);
     await submit("使用通行密钥", "passkey/login", 202);
     await page.waitForURL((url) => url.pathname === "/sign-in/factor");
-    await page.locator("#code").waitFor();
+    await page.getByText("没有可用的验证方式。").waitFor();
+    assert.equal(await page.locator("#code").count(), 0);
+    assert.equal(await button(page, "验证").count(), 0);
     const original = page.url();
     await link(page, "使用恢复码").click();
     await page.getByText("找不到恢复码？").click();
     await page.getByText(/请联系管理员核实账户归属/).waitFor();
+    // A lock hides all methods. Also check a lock taking effect after the
+    // form was rendered, without relying on the UI to enforce the lockout.
+    await setManagerLock(username, false);
     await button(page, "返回双重验证").click();
     await page.locator("#code").waitFor();
     assert.ok(page.url() === original);
@@ -520,6 +535,8 @@ async function credentialBrowser(
     await page.setViewportSize(desktop);
     await themes(page, "factor-desktop");
     await page.setViewportSize(mobile);
+    await setManagerLock(username, true);
+    assert.equal(await button(page, "改用安全密钥").count(), 0);
     await otp(page, "code", device.generate());
     await submit("验证", "complete-login", 429);
     await page.getByText("尝试次数过多，请稍后再试。").waitFor();
@@ -544,9 +561,10 @@ async function credentialBrowser(
       .getByRole("listitem")
       .filter({ hasText: "测试电脑" });
     await keyRow.getByRole("button", { name: "移除", exact: true }).click();
+    await button(page, "确认移除").click();
     await page.locator("#proof-pw").fill(phrase);
     await page.locator("#proof-code").fill(device.generate({ timestamp: Date.now() + 30000 }));
-    await submit("确认移除", "passkey/remove", 200);
+    await submit("验证并移除", "passkey/remove", 200);
     await page.getByRole("button", { name: /^通行密钥.*添加/ }).waitFor();
     assert.equal((await page.goto(`${lab.manager}/account`))?.status(), 403);
     await page.goto(`${lab.origin}/account/security`);
@@ -691,8 +709,9 @@ async function githubCancel(page: Page, lab: Lab, phrase: string, phase: (name: 
     await route.fulfill({ status: 302, headers: { location: callback.href } });
   });
   await page.getByRole("button", { name: /^GitHub/ }).click();
-  await page.locator("#proof-pw").fill(phrase);
   await button(page, "前往 GitHub 授权").click();
+  await page.locator("#proof-pw").fill(phrase);
+  await button(page, "验证并前往 GitHub 授权").click();
   await page.getByRole("heading", { name: "已取消 GitHub 授权" }).waitFor();
   assert.ok(intercepted);
   assert.ok(initial === (await unboundSession()));
@@ -730,8 +749,9 @@ async function remoteLogout(
     await safeScreenshot(page, "devices-mobile");
     await remoteDevice.click();
     await page.getByRole("dialog").getByText(/Blog/).waitFor();
-    await page.locator("#proof-pw").fill(phrase);
     await button(page, "确认退出").click();
+    await page.locator("#proof-pw").fill(phrase);
+    await button(page, "验证并退出").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await page.getByText(/本地退出状态尚未确认/).waitFor();
     const access = await remote.reload();

@@ -4,6 +4,8 @@
 
 公开预览包含自托管身份中心、个人账户安全、独立管理控制台，以及可在其他网站内使用的同源登录组件。支持密码、通行密钥、TOTP 和 GitHub 首次无邮箱注册。网站自行判断用户能否访问业务资源。
 
+管理员可在私网控制台创建个人访问令牌。参见[管理 API](https://authority-docs.seeridia.top/management/)、[MCP 接入](https://authority-docs.seeridia.top/management/mcp/)和 [OpenAPI 契约](docs/contracts/management.openapi.json)。
+
 ## 本地体验
 
 准备 Node.js 24、npm 11、OpenSSL 和普通用户环境。运行以下命令。

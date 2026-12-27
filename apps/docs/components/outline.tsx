@@ -1,5 +1,6 @@
 "use client";
 
+import { DocLink } from "./preferences";
 import { useEffect, useState } from "react";
 import { url, type Lang } from "@/lib/navigation";
 import { CopyButton } from "./controls";
@@ -36,6 +37,6 @@ export function Outline({ lang, mobile = false }: { lang: Lang; mobile?: boolean
   return <aside className="toc">
     <strong>{title}</strong>{links}
     <hr/><CopyButton page lang={lang}/>
-    <a href={url(lang, "troubleshooting")}>{zh ? "查找问题" : "Troubleshoot"}<Asset name="help"/></a>
+    <DocLink href={url(lang, "troubleshooting")}>{zh ? "查找问题" : "Troubleshoot"}<Asset name="help"/></DocLink>
   </aside>;
 }

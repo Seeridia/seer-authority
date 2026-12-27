@@ -10,7 +10,7 @@ import { factorCounter, pending, principal } from "../db/schema";
 import { authorization } from "../provider/authorization";
 import { signedFields } from "../provider/request";
 
-type Decision = "accepted" | "invalid" | "limited";
+export type Decision = "accepted" | "invalid" | "limited";
 
 // Principal first, then the authenticator. Both locks stay held through the
 // provider call, the monotonic counter and the business failure budget.
@@ -66,9 +66,17 @@ export async function verifyStep(
   code: string,
 ): Promise<Decision> {
   const window = await factorWindow(tx, userId);
-  if (!window) return "invalid";
+  return window ? verifyOtp(tx, key, window, code) : "invalid";
+}
+
+export async function verifyOtp(
+  tx: Tx,
+  key: string,
+  window: Window,
+  code: string,
+): Promise<Decision> {
   if (window.limited) return "limited";
-  const { factor, account } = window;
+  const { factor } = window;
   const text = await symmetricDecrypt({ key, data: factor.secret });
   const secret = text.startsWith("base32:")
     ? Secret.fromBase32(text.slice(7))
@@ -88,11 +96,15 @@ export async function verifyStep(
     })
     .returning({ id: factorCounter.factorId });
   if (accepted.length !== 1) return recordFailure(tx, window);
+  return recordSuccess(tx, window);
+}
+
+export async function recordSuccess(tx: Tx, { account }: Window): Promise<Decision> {
   if (account.challengeFailures || account.retryAt) {
     await tx
       .update(principal)
       .set({ challengeFailures: 0, retryAt: null })
-      .where(eq(principal.userId, userId));
+      .where(eq(principal.userId, account.userId));
   }
   return "accepted";
 }
@@ -112,8 +124,11 @@ export async function allowNewSession(db: Database, key: string, userId: string,
       return true;
     }
     if (ctx.snapshot?.userId !== userId || ctx.snapshot.version !== version) return false;
-    if (typeof code !== "string") return false;
-    const decision = await verifyStep(tx, key, userId, code);
+    let decision: Decision;
+    if (ctx.verifyKey) decision = await ctx.verifyKey(tx, userId);
+    else if (typeof code === "string") decision = await verifyStep(tx, key, userId, code);
+    else return false;
+    if (ctx.verifyKey && decision !== "accepted") ctx.challengeFailed = true;
     if (decision === "limited") ctx.throttled = true;
     return decision === "accepted";
   });
@@ -133,7 +148,7 @@ export async function proveStepUp(
   key: string,
   userId: string,
   sessionId: string,
-  code: string,
+  code: string | undefined,
 ) {
   const ctx = authorization.getStore();
   if (!ctx) return false;
@@ -146,7 +161,11 @@ export async function proveStepUp(
     );
     if (current?.flow.state !== "pending" || !current.access.proofRequired) return false;
     const { now } = current;
-    const decision = await verifyStep(tx, key, userId, code);
+    const decision = ctx.verifyKey
+      ? await ctx.verifyKey(tx, userId, sessionId)
+      : code
+        ? await verifyStep(tx, key, userId, code)
+        : "invalid";
     if (decision !== "accepted") {
       ctx.challengeFailed = true;
       ctx.throttled = decision === "limited";

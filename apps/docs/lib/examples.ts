@@ -1,9 +1,9 @@
 import contracts from "./sdk-contract.json" with { type: "json" };
-import { sdk, version as current, type SdkVersion, type Lang } from "./navigation";
+import { previewVersion, sdk, version as current, type SdkVersion, type Lang } from "./navigation";
 
 export const embeddedRequirement = {
-  zh: "同页登录需要 SDK 0.2.0 与 SEER Authority 当前 main 源码构建的身份中心。v0.1.0 预建镜像不支持该方式。",
-  en: "Embedded sign-in requires SDK 0.2.0 and a build from the current SEER Authority main source. The prebuilt v0.1.0 images lack this flow.",
+  zh: "同页登录需要 SDK 0.2.0 或更高版本与 SEER Authority 当前 main 源码构建的身份中心。v0.1.0 预建镜像不支持该方式。",
+  en: "Embedded sign-in requires SDK 0.2.0 or later and a build from the current SEER Authority main source. The prebuilt v0.1.0 images lack this flow.",
 };
 
 export const frontends = { browser: "JavaScript", react: "React", vue: "Vue", svelte: "Svelte" };
@@ -40,7 +40,38 @@ const sources = ["npm", "release", "local"] as const;
 export type PackageSource = typeof sources[number];
 export const defaultPackageSource: PackageSource = "npm";
 export const packageSources = [defaultPackageSource, ...sources.filter((source) => source !== defaultPackageSource)];
-export const pythonInstall = (version: SdkVersion = current) => `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
+export const previewNotice = {
+  zh: "SDK 0.3.0 为预发布版。npm 使用 @next，安装时固定版本号。首次发布的管理 SDK 和 MCP 可能因 npm 二次验证延迟同步，届时请用官方 GitHub Releases v0.3.0 归档。",
+  en: "SDK 0.3.0 is a prerelease on npm’s @next channel. Pin exact versions. If npm verification delays the first management SDK or MCP release, use the official GitHub Releases v0.3.0 archives.",
+};
+const preview = contracts[previewVersion];
+export const pythonInstall = (version: SdkVersion = current) =>
+  `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
+
+export const previewPackages = [
+  ...Object.entries(preview.packages).map(([id, pkg]) => ({ id, name: pkg.name, spec: pkg.name + "@" + previewVersion })),
+  { id: "python", name: preview.python, spec: preview.python + "==" + previewVersion },
+];
+
+// Install the same-version dependency chain together, including when registries are still syncing.
+export function previewInstall(id: string, source: "npm" | "release" = "npm") {
+  const base = sdk + "/releases/download/v" + previewVersion;
+  if (id === "python") return "python -m pip install " + (source === "npm" ? preview.python + "==" + previewVersion
+    : base + "/" + preview.python.replaceAll("-", "_") + "-" + previewVersion + "-py3-none-any.whl");
+  const pkg = preview.packages[id as keyof typeof preview.packages];
+  const names = new Set<string>();
+  function include(name: string) {
+    if (names.has(name)) return;
+    names.add(name);
+    const dependency = Object.values(preview.packages).find(entry => entry.name === name);
+    if (!dependency) throw new Error("Unknown SDK package " + name);
+    for (const dep of dependency.dependencies) include(dep);
+  }
+  include(pkg.name);
+  const args = Array.from(names, name => source === "npm" ? name + "@" + previewVersion
+    : `${base}/${name.slice(1).replace("/", "-")}-${previewVersion}.tgz`);
+  return (id === "cli" ? "npm install -D" : "npm install") + " --save-exact " + args.join(" \\\n  ");
+}
 
 export function install({ front, back }: Pair, source: PackageSource, enhanced = false, version: SdkVersion = current) {
   const packages = ["authority"];

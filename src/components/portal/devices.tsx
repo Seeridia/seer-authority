@@ -1,11 +1,13 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { CredentialProof, Issue, problem } from "@/components/identity-ui";
+import { Issue, problem } from "@/components/identity-ui";
+import { PersonalTask, usePersonalProof } from "@/components/personal-proof";
 import { Button } from "@/components/ui/button";
+import { VerificationIssue } from "@/components/verification";
 import { ApiIssue, api, Loading, Notice, useResource } from "@/components/workspace";
 import { AppIcon } from "./applications";
-import { fullTime, Icon, Panel, Row, StatusBadge, shortTime, Task, TaskActions } from "./common";
+import { fullTime, Icon, Panel, Row, StatusBadge, shortTime, TaskActions } from "./common";
 import type { Device, DeviceApp, Profile } from "./sections";
 
 type Target = { device: Device; app?: DeviceApp } | { others: Device[] };
@@ -20,6 +22,7 @@ function Retire({
   close: () => void;
   refresh: () => void;
 }) {
+  const approval = usePersonalProof(profile);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [unknown, setUnknown] = useState(false);
@@ -31,32 +34,39 @@ function Retire({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || unknown) return;
-    const form = event.currentTarget;
-    setBusy(true);
+    const path = others
+      ? "me/logout-others"
+      : `me/sessions/${target.device.id}${app ? `/apps/${encodeURIComponent(app.id)}` : ""}`;
     setIssue("");
-    try {
-      await api(
-        others
-          ? "me/logout-others"
-          : `me/sessions/${target.device.id}${app ? `/apps/${encodeURIComponent(app.id)}` : ""}`,
-        {
-          method: others ? "POST" : "DELETE",
-          version: profile.context,
-          body: Object.fromEntries(new FormData(form)),
-        },
-      );
-      refresh();
-    } catch (error) {
-      const status = error instanceof ApiIssue ? error.status : 0;
-      setIssue(problem(status));
-      setUnknown(!status || status >= 500);
-      setBusy(false);
-    } finally {
-      form.reset();
-    }
+    approval.confirm({
+      path,
+      body: {},
+      version: profile.context,
+      summary: others
+        ? `退出其他 ${devices.length} 台设备，结束这些设备上的会话和应用访问。`
+        : app
+          ? `退出 ${target.device.label} 上的 ${app.name}，其他应用不受影响。`
+          : `退出 ${target.device.label}，结束这台设备上的会话和应用访问。`,
+      accept: "验证并退出",
+      perform: async (body) => {
+        setBusy(true);
+        try {
+          await api(path, { method: others ? "POST" : "DELETE", version: profile.context, body });
+          refresh();
+        } catch (error) {
+          const status = error instanceof ApiIssue ? error.status : 0;
+          setBusy(false);
+          if (status === 403 && (profile.password || profile.mfa))
+            throw new VerificationIssue(problem(status));
+          setIssue(problem(status));
+          setUnknown(!status || status >= 500);
+        }
+      },
+    });
   }
   return (
-    <Task
+    <PersonalTask
+      approval={approval}
       icon={app ? "book-dialog" : others ? "devices-dialog" : "exit-dialog"}
       title={app ? `退出 ${app.name}？` : others ? "退出其他设备？" : "退出这台设备？"}
       close={close}
@@ -88,13 +98,6 @@ function Retire({
         </>
       ) : (
         <form method="post" onSubmit={submit}>
-          {!unknown && (!passwordless || profile.mfa) && (
-            <CredentialProof
-              mfa={profile.mfa}
-              passwordless={passwordless}
-              recentGithub={profile.recentGithub}
-            />
-          )}
           <Issue message={issue} />
           {unknown ? (
             <Button type="button" variant="outline" onClick={() => location.reload()}>
@@ -105,7 +108,7 @@ function Retire({
           )}
         </form>
       )}
-    </Task>
+    </PersonalTask>
   );
 }
 

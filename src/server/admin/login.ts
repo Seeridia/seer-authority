@@ -17,16 +17,24 @@ import {
   random,
   secretToken,
 } from "../identity/common";
-import { verifyStep } from "../identity/totp";
+import { factorQuery, methodsFor, verifyFactor } from "../identity/verification";
 import { fault, record, result } from "./audit";
-import { adminRole, deviceToken, factorCode, openAdmin, sessionSeconds } from "./session";
+import {
+  adminFactorFields,
+  adminRole,
+  allowAdminVerification,
+  deviceToken,
+  openAdmin,
+  sessionSeconds,
+  validFactor,
+} from "./session";
 
 const password = z.strictObject({
   identifier: loginIdentifier,
   password: z.string().min(1).max(128),
 });
 const ticketId = z.string().regex(/^[\w-]{24}$/);
-const verify = z.strictObject({ ticket: ticketId, code: factorCode });
+const verify = z.strictObject({ ticket: ticketId, ...adminFactorFields }).refine(validFactor);
 const ticketData = z.strictObject({
   ticket: ticketId,
   userId: z.string(),
@@ -78,7 +86,7 @@ export async function beginLogin(app: Identity, req: Request, body: unknown, req
     );
     return result(
       202,
-      { challenge: "totp", ticket, expiresAt: proof.expiresAt },
+      { challenge: "totp", ticket, expiresAt: proof.expiresAt, ...(await methodsFor(tx, actor)) },
       new Headers({
         "set-cookie": proofCookie(challengeCookie, proof.token).replace(
           "SameSite=Lax",
@@ -92,19 +100,21 @@ export async function beginLogin(app: Identity, req: Request, body: unknown, req
 export async function finishLogin(app: Identity, req: Request, body: unknown, requestId: string) {
   const input = verify.safeParse(body);
   if (!input.success) return fault(400, "invalid_request", requestId);
-  const { ticket, code } = input.data;
+  const { ticket, action } = input.data;
   const token = cookieValue(req.headers, challengeCookie);
   if (!token || !secretToken.safeParse(token).success)
     return fault(403, "challenge_expired", requestId);
   const pending = await inspectProof(app.db, purpose, token, ticketData);
   if (!pending || pending.data.ticket !== ticket) return fault(403, "challenge_expired", requestId);
   const { userId } = pending.data;
-  if (!(await allowAttempts(app, req, "admin", userId, 12)))
+  if (!(await allowAdminVerification(app, req, userId, action)))
     return fault(429, "rate_limited", requestId);
   const response = await app.db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(417740601)`);
     const actor = await lockMember(tx, userId);
-    const proof = await consumeProof(tx, purpose, token, ticketData);
+    const proof = action
+      ? await inspectProof(tx, purpose, token, ticketData)
+      : await consumeProof(tx, purpose, token, ticketData);
     const role = actor && (await adminRole(tx, actor));
     const deny = async (status: number, reason: string) => {
       await record(
@@ -130,7 +140,9 @@ export async function finishLogin(app: Identity, req: Request, body: unknown, re
       proof.data.securityVersion !== actor.p.securityVersion
     )
       return deny(403, "challenge_expired");
-    const decision = await verifyStep(tx, app.settings.secret, userId, code);
+    const scope = ["admin-login", ticket, role.revision];
+    if (action) return factorQuery(tx, app.settings, actor, action, scope);
+    const decision = await verifyFactor(tx, app.settings, userId, input.data, scope);
     if (decision === "limited") return deny(429, "rate_limited");
     if (decision !== "accepted") return deny(403, "invalid_code");
     if (proof.expiresAt <= new Date()) return deny(403, "challenge_expired");
@@ -159,6 +171,6 @@ export async function finishLogin(app: Identity, req: Request, body: unknown, re
       throw new Error("Unconfirmed administrator device");
     return openAdmin(tx, app, requestId, { ...actor, device }, role.revision, raw);
   });
-  response.headers.append("set-cookie", proofCookie(challengeCookie, "", 0));
+  if (!action) response.headers.append("set-cookie", proofCookie(challengeCookie, "", 0));
   return response;
 }

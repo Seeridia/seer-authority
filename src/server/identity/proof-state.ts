@@ -26,9 +26,14 @@ export async function expireAccountProofs(tx: Tx, key: string, userId: string) {
         eq(verification.identifier, bootstrapPending(key, userId)),
       ),
     );
-  const ids = ["reset", "change", "confirm-github", "enroll", "github-recent"].map((kind) =>
-    proofId(key, kind, userId),
-  );
+  const ids = [
+    "reset",
+    "change",
+    "confirm-github",
+    "enroll",
+    "security-key-register",
+    "github-recent",
+  ].map((kind) => proofId(key, kind, userId));
   await tx.delete(verification).where(inArray(verification.id, ids));
   await tx
     .update(mailJob)

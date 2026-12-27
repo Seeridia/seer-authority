@@ -6,12 +6,16 @@ import { FactorSettings } from "./factor-settings";
 import { Issue, postIdentity, problem } from "./identity-ui";
 import { Icon, More, Panel, Row, StatusBadge, Task, TaskActions } from "./portal/common";
 import type { Profile } from "./portal/sections";
+import { PersonalPreference, SecurityKeys } from "./portal/security-methods";
 import { Button } from "./ui/button";
 import { DialogFooter } from "./ui/dialog";
+import { methodName } from "./verification";
 import { Notice } from "./workspace";
 
-type PanelId = "github" | "passkey" | "password" | "email" | "factor" | "codes";
+type PanelId =
+  "github" | "passkey" | "password" | "email" | "factor" | "codes" | "securityKey" | "preference";
 function initialPanel(edit: string | undefined, profile: Profile) {
+  if (edit === "securityKey" || edit === "preference") return edit;
   if (edit === "password" || edit === "factor" || edit === "passkey") return edit;
   if (edit === "email" && (profile.mail || profile.changing)) return edit;
   if (edit === "github" && (profile.github || profile.githubAvailable)) return edit;
@@ -110,7 +114,11 @@ export function Security({
       history.replaceState(history.state, "", "/account/security");
   }
   const needsAnchor =
-    panel === "factor" || panel === "codes" || (panel === "github" && profile.github);
+    panel === "factor" ||
+    panel === "codes" ||
+    (panel === "securityKey" && profile.mfa) ||
+    (panel === "preference" && profile.mfa) ||
+    (panel === "github" && profile.github);
   function dialog() {
     if (!panel) return null;
     if (profile.changing) return <PendingEmail close={close} profile={profile} />;
@@ -169,13 +177,23 @@ export function Security({
         </Task>
       );
     }
+    if (panel === "preference")
+      return <PersonalPreference profile={profile} close={close} open={setPanel} />;
+    if (panel === "securityKey")
+      return <SecurityKeys profile={profile} close={close} open={setPanel} />;
     if (panel === "factor" || panel === "codes") {
-      return <FactorSettings mode={panel} mfa={profile.mfa} back={close} onCodes={onCodes} />;
+      return <FactorSettings mode={panel} profile={profile} back={close} onCodes={onCodes} />;
     }
     return (
       <Credentials provider={panel} profile={profile} keys={keys} addKey={addKey} back={close} />
     );
   }
+  const { securityKeys, preference, platformDefault, preferred } = profile.verification;
+  const preferredName = methodName[preference];
+  const summary =
+    preference === "Default"
+      ? `跟随平台默认，当前默认使用${methodName[platformDefault]}。`
+      : `优先使用${preferredName}。`;
   const onlyGithub = profile.github && !profile.password && !profile.passkeys && !profile.confirmed;
   const openKey = () => {
     setAddKey(true);
@@ -251,20 +269,36 @@ export function Security({
             <div className="ac-rows">
               <Row
                 icon={<Icon name="shield" />}
-                title={
-                  <>
-                    <span className="ac-desktop">验证器</span>
-                    <span className="ac-mobile">双重验证</span>
-                  </>
-                }
-                detail="登录时再输入一次动态码。"
+                title="一次性密码"
+                detail="使用身份验证器生成的 6 位数字。"
                 trailing={
                   <StatusBadge tone={profile.mfa ? "success" : "info"}>
-                    {profile.mfa ? "更换" : "开启"}
+                    {profile.mfa ? "更换" : "设置"}
                   </StatusBadge>
                 }
                 onClick={() => setPanel("factor")}
               />
+              <Row
+                icon={<Icon name="key" />}
+                title="安全密钥"
+                detail={
+                  securityKeys.length
+                    ? `已绑定 ${securityKeys.length} 把密钥 · ${securityKeys[0]?.name}`
+                    : "使用已绑定的硬件密钥确认身份。"
+                }
+                trailing={
+                  <StatusBadge tone="info">{securityKeys.length ? "管理" : "设置"}</StatusBadge>
+                }
+                onClick={() => setPanel("securityKey")}
+              />
+              <div className="ac-mobile">
+                <Row
+                  icon={<Icon name="shield" />}
+                  title="首选验证方式"
+                  trailing={<StatusBadge tone="info">{preferredName}</StatusBadge>}
+                  onClick={() => setPanel("preference")}
+                />
+              </div>
               {profile.mfa && (
                 <Row
                   icon={<Icon name="key" />}
@@ -281,6 +315,22 @@ export function Security({
           </a>
         </div>
         <aside className="ac-stack ac-desktop">
+          <Panel title="首选验证方式">
+            <p>
+              {summary}
+              {!profile.mfa
+                ? "请先设置一次性密码。"
+                : !preferred
+                  ? "当前没有可用的验证方式，请稍后再试或使用恢复码。"
+                  : securityKeys.length
+                    ? "验证时可临时切换。"
+                    : "未绑定安全密钥时使用一次性密码。"}
+            </p>
+            <button type="button" className="ac-link" onClick={() => setPanel("preference")}>
+              更改首选方式
+              <Icon name="arrow" />
+            </button>
+          </Panel>
           <Panel title="保护你的账户">
             <p>
               {onlyGithub

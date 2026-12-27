@@ -107,7 +107,9 @@ services:
     networks: [default, storage]
     environment:
       <<: [*origins, *mail]
-      SEER_FRAME_ORIGIN: ${SEER_FRAME_ORIGIN:-}
+      SEER_ADMIN_ORIGIN: &admin-origin ${SEER_ADMIN_ORIGIN:-}
+      SEER_FRAME_ORIGIN: &frame-origin ${SEER_FRAME_ORIGIN:-}
+      SEER_ALLOW_PERMANENT_TOKENS: "${SEER_ALLOW_PERMANENT_TOKENS:-false}"
       SEER_ALLOWED_CALLBACKS: ${SEER_ALLOWED_CALLBACKS:-}
     volumes:
       - ./.state/web:/run/secrets:ro
@@ -132,7 +134,10 @@ services:
     image: ${SEER_IMAGE:-seer-authority:local}
     pull_policy: never
     entrypoint: [node, /edge/edge.mjs]
-    environment: *origins
+    environment:
+      <<: *origins
+      SEER_ADMIN_ORIGIN: *admin-origin
+      SEER_FRAME_ORIGIN: *frame-origin
     network_mode: service:web
     depends_on:
       web:

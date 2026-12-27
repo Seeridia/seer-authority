@@ -5,6 +5,7 @@ import { session as devices } from "../db/auth-schema";
 import { adminSession, authorityAdmin } from "../db/schema";
 import { isPlaceholderEmail } from "../identity/address";
 import {
+  allowAttempts,
   cookieValue,
   currentMember,
   type Device,
@@ -16,7 +17,15 @@ import {
   random,
   secretToken,
 } from "../identity/common";
-import { verifyStep } from "../identity/totp";
+import {
+  type FactorProof,
+  factorFields,
+  factorQuery,
+  methodsFor,
+  oneFactor,
+  queryFactor,
+  verifyFactor,
+} from "../identity/verification";
 import { fault, record, result } from "./audit";
 
 const cookieName = "__Host-seer.admin";
@@ -25,12 +34,30 @@ export const sessionSeconds = 4 * 3600;
 export const deviceToken = (app: Identity, token: string) =>
   keyed(app.settings.secret, `admin-device.${token}`);
 const idleMs = 30 * 60_000;
-export const factorCode = z.string().regex(/^\d{6}$/);
-export const sessionBody = z.strictObject({ code: factorCode });
-export const stepBody = z.strictObject({
-  challenge: z.string().regex(/^[\w-]{43}$/),
-  code: factorCode,
-});
+export const adminFactorFields = { ...factorFields, action: queryFactor.optional() };
+export const validFactor = (v: FactorProof & { action?: string }) =>
+  v.action ? !v.code && !v.securityKey : oneFactor(v);
+export const sessionBody = z.strictObject(adminFactorFields).refine(validFactor);
+export const stepBody = z
+  .strictObject({
+    challenge: z.string().regex(/^[\w-]{43}$/),
+    ...adminFactorFields,
+  })
+  .refine(validFactor);
+// Discovering methods and acquiring a WebAuthn challenge must not consume
+// an authentication attempt. Only a strictly parsed, proof-free action gets
+// this separate, bounded allowance (methods + options + one retry per proof).
+export function allowAdminVerification(
+  app: Identity,
+  req: Request,
+  userId: string,
+  action: z.infer<typeof queryFactor> | undefined,
+) {
+  return action
+    ? allowAttempts(app, req, "admin-prepare", userId, 36)
+    : allowAttempts(app, req, "admin", userId, 12);
+}
+
 export type Acting = {
   tx: Tx;
   app: Identity;
@@ -134,6 +161,7 @@ export async function openAdmin(
     200,
     {
       name: device.member.name,
+      verification: await methodsFor(tx, device),
       userId,
       expiresAt,
       verifiedAt: now,
@@ -199,7 +227,9 @@ export async function withAdmin(
   if (sessionPath && req.method === "POST") {
     const parsed = sessionBody.safeParse(body);
     if (!parsed.success) return fault(400, "invalid_request", requestId);
-    const proof = await verifyStep(tx, app.settings.secret, userId, parsed.data.code);
+    const scope = ["admin-session", device.device.id, grant.revision];
+    if (parsed.data.action) return factorQuery(tx, app.settings, device, parsed.data.action, scope);
+    const proof = await verifyFactor(tx, app.settings, userId, parsed.data, scope);
     if (proof !== "accepted")
       return deny(
         proof === "limited" ? 429 : 403,
@@ -237,6 +267,7 @@ export async function withAdmin(
   if (sessionPath && req.method === "GET")
     return result(200, {
       name: device.member.name,
+      verification: await methodsFor(tx, device),
       userId,
       expiresAt: session.expiresAt,
       verifiedAt: session.verifiedAt,

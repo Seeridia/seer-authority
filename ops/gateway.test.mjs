@@ -116,3 +116,49 @@ test("registration, device scope, policy boundary and dedicated embedded origin"
   for(const path of ["/admin","/api/v1/frame/","/sign-in","/api/v1/frame?state=1#"])
     assert.equal(route("public","GET",path),false);
 });
+
+test("personal token UI, approval and management routes stay on the private entry", () => {
+  const calls = [
+    ["GET", "/admin/tokens", "admin"],
+    ["GET", "/admin/tokens/new", "admin"],
+    ["GET", "/admin/tokens/930a-46c2", "admin"],
+    ["GET", "/admin/mcp?tab=agent", "admin"],
+    ["POST", "/api/v1/admin/tokens", "admin"],
+    ["POST", "/api/v1/admin/tokens/approvals/123/approve", "admin"],
+    ["PATCH", "/api/v1/admin/tokens/123", "admin"],
+    ["POST", "/api/v1/admin/tokens/123/rotate", "admin"],
+    ["GET", "/api/management/v1/me/permissions", "management"],
+    ["GET", "/api/management/v1/apps?limit=5", "management"],
+    ["POST", "/api/management/v1/groups?preview=true", "management"],
+    ["PATCH", "/api/management/v1/users/123", "management"],
+    ["PUT", "/api/management/v1/policies/tests", "management"],
+    ["DELETE", "/api/management/v1/groups/ops/members/123", "management"],
+  ];
+  for (const [method, path, route] of calls) {
+    assert.equal(classify("private", method, path), route, path);
+    for (const edge of ["public", "service", "ops"]) assert.equal(classify(edge, method, path), undefined);
+  }
+  assert.equal(classify("private", "OPTIONS", "/api/management/v1/me"), undefined);
+  assert.equal(classify("private", "POST", "/api/management/v1/tokens"), undefined);
+  const allowed = {
+    authorization: "Bearer example",
+    "content-type": "application/json",
+    "idempotency-key": "operation_identifier",
+    "if-match": '"2"',
+    "x-seer-client": "mcp",
+    origin: "https://browser.example",
+    "sec-fetch-site": "cross-site",
+  };
+  const headers = upstream("private", "authority.test", "192.0.2.8", {
+    ...allowed,
+    "x-seer-confirm": "recent." + "1".repeat(43),
+    "x-seer-client-ip": "192.0.2.9",
+    "x-seer-private-ingress": "untrusted",
+    cookie: "sid=example",
+  }, "local-proof", "management");
+  for (const [key, value] of Object.entries(allowed)) assert.equal(headers[key],value);
+  assert.equal(headers["x-seer-client-ip"], "192.0.2.8");
+  assert.equal(headers["x-seer-private-ingress"], "local-proof");
+  assert.equal(headers["x-seer-confirm"], undefined);
+  assert.equal(headers.cookie, undefined);
+});

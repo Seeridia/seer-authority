@@ -109,6 +109,8 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
               items={[
                 ["操作结果", <Decision key="decision" item={item} />],
                 ["原因", reasons[item.reason] ?? item.reason],
+                ...(item.source ? [["请求来源", item.source] as [string, string]] : []),
+                ...(item.tokenId ? [["令牌编号", item.tokenId] as [string, string]] : []),
                 [
                   "操作人",
                   item.actorName ? `${item.actorName} · ${item.actor}` : (item.actor ?? "系统"),
@@ -123,9 +125,15 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
                 ["操作编号", item.operationId],
               ]}
             />
-            {item.operationId && item.actor === admin.userId && item.decision !== "denied" && (
-              <OperationStatus id={item.operationId} />
+            {item.tokenId && item.actor === admin.userId && (
+              <a className="pat-link" href={"/admin/tokens/" + item.tokenId}>
+                查看令牌与使用记录
+              </a>
             )}
+            {item.operationId &&
+              (!item.tokenId || item.reason === "delivery_required") &&
+              item.actor === admin.userId &&
+              item.decision !== "denied" && <OperationStatus id={item.operationId} />}
             {subject ? (
               <Button onClick={() => open(subject)}>查看账户与设备</Button>
             ) : (

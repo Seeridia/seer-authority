@@ -3,6 +3,8 @@ title: Choose an SDK
 description: Choose matching packages. You can integrate the frontend and backend independently.
 ---
 
+Choose a browser, backend or full-stack sign-in package. Private management tools start with the [0.3.0 prerelease](/sdk?version=0.3.0&package=management#packages). See the [management SDK](/management/sdk) and [MCP setup](/management/mcp). Keep personal access tokens out of the browser.
+
 ## Browser
 
 | Environment | Package | Entry point |
@@ -35,11 +37,13 @@ description: Choose matching packages. You can integrate the frontend and backen
 
 Use Node.js 24+ and ESM. Follow the [quickstart](/quickstarts) to install matching packages. Use exact versions to keep packages in sync as the `@next` tag moves.
 
+## Install an SDK [#packages]
+
 <Commands name="browser" />
 
 ## Python and FastAPI
 
-Install the PyPI release in a fresh Python 3.11+ virtual environment. Keep the quotes around the extra to prevent shell expansion. Check the installation with the interpreter that will run your app.
+Install the selected version in a fresh Python 3.11+ virtual environment. Keep the quotes around the extra to prevent shell expansion. Check the installation with the interpreter that will run your app.
 
 <Commands name="python" />
 
@@ -47,7 +51,7 @@ Choose FastAPI in the [stack picker](/quickstarts), set `SEER_SQLITE_PATH` and m
 
 ## Setup and diagnostics
 
-Install the CLI from npm in the app root. To use the GitHub Release archive, replace the package name and version with its URL. `init` previews by default. Review the changes before adding `--write` to create files. Install [matching dependencies](/quickstarts).
+Install the matching CLI in the app root. `init` previews by default. Review the changes before adding `--write` to create files. Install [matching dependencies](/quickstarts).
 
 <Commands name="cli" />
 

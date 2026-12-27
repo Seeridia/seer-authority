@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { AccountLinks } from "@/components/account-link";
 import { Console } from "@/components/console/console";
 import { type Admin, nav, type Section } from "@/components/console/model";
 import { getRuntime } from "@/server/runtime";
@@ -14,7 +15,9 @@ export default async function Page({ params }: { params: Promise<{ section?: str
   if (
     !Object.hasOwn(nav, section) ||
     path.length > 2 ||
-    (id && (!/^[\w-]{1,128}$/.test(id) || (section !== "clients" && section !== "users")))
+    (id &&
+      (!/^[\w-]{1,128}$/.test(id) ||
+        (section !== "clients" && section !== "users" && section !== "tokens")))
   )
     notFound();
   const check = await server.handle(
@@ -27,5 +30,9 @@ export default async function Page({ params }: { params: Promise<{ section?: str
   );
   const initial = check.ok ? ((await check.json()) as Admin) : undefined;
   const code = check.ok ? "" : (await check.json()).code;
-  return <Console page={section as Section} id={id} admin={initial} code={code} />;
+  return (
+    <AccountLinks origin={settings.origin}>
+      <Console page={section as Section} id={id} admin={initial} code={code} />
+    </AccountLinks>
+  );
 }

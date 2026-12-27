@@ -62,6 +62,7 @@ export function AccountPortal({
           else
             setProfile((current) => ({
               ...current,
+              verification: latest.verification,
               recentGithub: latest.recentGithub,
               recentEmail: latest.recentEmail,
             }));

@@ -103,7 +103,7 @@ export async function lifecycle(app: Identity, req: Request, action: string, raw
         !actor ||
         actor.device.id !== signed.session.id ||
         (actor.member.emailVerified && !input.data.password) ||
-        !(await reauthenticateSetup(tx, app, actor, input.data))
+        !(await reauthenticateSetup(tx, app, actor, req, raw, input.data))
       )
         return denied();
       const { member, device, p } = actor;

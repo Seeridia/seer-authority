@@ -20,7 +20,11 @@ bootstrap_admin issue
 
 确认输出 `issued`。在 10 分钟内将含 `password`、`code` 和 `backupCode` 的 JSON 对象通过受控管道送到同一 shell 的 `bootstrap_admin complete`。不要放入命令行、工单或日志。成功返回 `completed`，消费一次恢复码并封存首管引导。若结果不明，先检查实际角色与审计记录。
 
-从拥有管理客户端证书的私有入口访问 `/admin`。确认管理员可用，普通用户被拒。演练备用管理员和恢复渠道。
+通过带客户端证书的私网入口访问 `/admin`。使用[独立管理域名](/self-host#admin-origin)时，在该域名单独登录。确认管理员可用，普通用户被拒。演练备用管理员和恢复渠道。
+
+## 管理与自动化 [#automation]
+
+从[管理 API 快速开始](/management)创建个人访问令牌，按[权限说明](/management/permissions)限定可操作的应用。脚本可以使用[管理 SDK](/management/sdk)，本地客户端可以[接入 MCP](/management/mcp)。敏感操作见[确认后验证](/verification#confirm)。
 
 ## 登记客户端
 
