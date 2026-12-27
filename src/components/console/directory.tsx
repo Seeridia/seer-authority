@@ -8,7 +8,6 @@ import {
   History,
   Laptop,
   LockKeyhole,
-  Search as SearchIcon,
   Shield,
   ShieldAlert,
   SlidersHorizontal,
@@ -97,20 +96,8 @@ export function Directory() {
   const summary = `${sessionLabel || range} · 共 ${users.data?.total ?? "…"} 位用户`;
   const filters = () => setOpen(true);
   return (
-    <Screen
-      page="users"
-      tools={
-        <>
-          <Button variant="ghost" size="icon" aria-label="搜索用户" onClick={filters}>
-            <SearchIcon />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="筛选用户" onClick={filters}>
-            <SlidersHorizontal />
-          </Button>
-        </>
-      }
-    >
-      <Heading title="用户" description="近期访问的账户及其登录保护状态。选择账户管理权限或设备。">
+    <Screen page="users">
+      <Heading title="用户">
         <Button variant="outline" onClick={() => list.apply({ mfa: "disabled" })}>
           <ShieldAlert data-icon="inline-start" />
           缺少双重验证
@@ -118,6 +105,10 @@ export function Directory() {
       </Heading>
       <div className="adm-between adm-narrow adm-meta">
         <span>{summary}</span>
+        <button type="button" className="adm-link adm-end" onClick={filters}>
+          <SlidersHorizontal />
+          筛选
+        </button>
         <button type="button" onClick={list.reset} className="adm-link">
           重置
         </button>

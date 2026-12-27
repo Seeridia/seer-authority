@@ -367,7 +367,10 @@ async function main() {
         await button(page, "进入管理控制台").click();
         assert.equal((await opened).status(), 200);
         mark("overview");
-        await page.getByRole("heading", { name: "每日登录次数" }).waitFor();
+        await page.getByRole("heading", { name: "登录次数" }).waitFor();
+        await button(page, "显示数值").press("Enter");
+        assert.equal(await page.locator(".adm-values tbody tr").count(), 7);
+        await button(page, "隐藏数值").click();
         await capture(page, "overview");
         if (demo) {
           console.log("管理演示已在隔离浏览器中打开。仅含示例数据。按 Ctrl+C 或关闭窗口结束。");
@@ -621,9 +624,11 @@ async function main() {
           const receipt = await created.json();
           assert.equal(receipt.enabled, false);
           assert.equal(receipt.delivery, "pending");
-          await page.getByRole("heading", { name: "选择技术栈", level: 1 }).waitFor();
+          await page.getByRole("heading", { name: "接入方式", level: 1 }).waitFor();
           await button(page, "继续").click();
           await page.getByText(callback, { exact: true }).waitFor();
+          await button(page, "继续").click();
+          await page.getByRole("heading", { name: "访问策略", level: 1 }).waitFor();
           await button(page, "继续").click();
           await page
             .getByText(`${lab.issuer}/.well-known/openid-configuration`, { exact: true })
@@ -777,6 +782,20 @@ async function main() {
             "PASS V13 fresh proof after expiry, second save, stale form rejected and reloaded",
           );
         }
+        mark("global search");
+        // The fast path leaves the client editor open. Shortcuts must not stack dialogs.
+        if (await page.locator("#app-name").isVisible()) {
+          await page.keyboard.press("Control+k");
+          assert.equal(await page.getByRole("textbox", { name: "搜索控制台" }).count(), 0);
+          await page.getByRole("dialog").getByRole("button", { name: "取消", exact: true }).click();
+          await page.locator('[role="dialog"]').waitFor({ state: "detached" });
+        }
+        await page.keyboard.press("Control+k");
+        const finder = page.getByRole("textbox", { name: "搜索控制台" });
+        await finder.fill("Blog");
+        await page.locator(".sa-hits a").filter({ hasText: "Blog" }).first().waitFor();
+        await page.keyboard.press("Escape");
+        await finder.waitFor({ state: "hidden" });
         mark("tablet and mobile");
         for (const width of [768, 360]) {
           await page.setViewportSize({ width, height: 844 });
@@ -799,6 +818,58 @@ async function main() {
             mark(`viewport ${width} ${route}`);
             await page.goto(origin + route);
             await page.locator(selector).filter({ visible: true }).first().waitFor();
+            if (route === "/admin/policies") {
+              await button(page, "管理默认策略").click();
+              await button(page, "修改默认访问").waitFor();
+              assert.equal(await page.locator(".sa-split input[type=checkbox]").count(), 0);
+              await capture(page, "default-access-" + width);
+              await button(page, "修改默认访问").click();
+              const option = page.locator(".sa-split input[type=checkbox]:enabled").first();
+              await option.waitFor();
+              const original = await option.isChecked();
+              await option.click();
+              await button(page, "放弃更改").click();
+              assert.equal(await option.isChecked(), original);
+              await button(page, "返回目录").click();
+              await page.locator(".sa-graph").waitFor();
+            }
+            if (route === "/admin/setup") {
+              const apps = page.locator(".sa-split select").first();
+              await apps.selectOption({ index: 1 });
+              const upload = button(page, "更换应用图标");
+              await upload.waitFor();
+              if (await upload.isEnabled()) {
+                await upload.click();
+                const picker = page.getByRole("dialog", { name: "应用图标" });
+                await picker.locator("input[type=file]").setInputFiles({
+                  name: "blog.svg",
+                  mimeType: "image/svg+xml",
+                  buffer: Buffer.from(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12" fill="#2460da"/></svg>',
+                  ),
+                });
+                await picker.locator("canvas").waitFor();
+                await picker.getByRole("button", { name: "取消", exact: true }).click();
+              }
+              await page.getByRole("radio", { name: "同页登录" }).check();
+              await button(page, "预览登录").click();
+              await button(page, "手机").click();
+              await button(page, "深色").click();
+              await button(page, "无边框").click();
+              await button(page, "English").click();
+              await button(page, "访问受限").click();
+              await button(page, "Switch account").click();
+              await capture(page, "preview-" + width);
+              await button(page, "查看安装代码").click();
+              const code = await page.locator("code").filter({ hasText: "SignInCard" }).innerText();
+              for (const prop of [
+                'mode="embedded"',
+                'layout="borderless"',
+                'theme="dark"',
+                'locale="en"',
+              ])
+                assert.ok(code.includes(prop));
+            }
             if (route === "/account/apps") {
               const entries = await page
                 .locator(selector)

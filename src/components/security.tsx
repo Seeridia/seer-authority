@@ -201,7 +201,12 @@ export function Security({
   };
   return (
     <>
-      <h1>登录与安全</h1>
+      <div className="ac-heading">
+        <h1>登录与安全</h1>
+        <a className="ac-link" href="/account/security?edit=check">
+          安全检查
+        </a>
+      </div>
       {profile.changing && (
         <>
           <Notice message="新邮箱待确认，当前已暂停应用授权。请检查新邮箱。" />

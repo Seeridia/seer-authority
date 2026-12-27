@@ -137,6 +137,9 @@ async function execute() {
         await frame.locator("input[name=password]").fill(person.password);
         await frame.getByRole("button", { name: "登录", exact: true }).press("Enter");
         stage = "consent";
+        await frame.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+        if (await frame.getByRole("switch", { name: "名称和头像" }).count())
+          await frame.getByRole("switch", { name: "名称和头像" }).check();
         await frame.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).press("Enter");
         stage = "session";
         await page.getByText(/^authenticated/).waitFor();

@@ -20,7 +20,7 @@ import {
 } from "./token-shared";
 
 export type Issued = { token: TokenView; secret: string; apps: string; rotated: boolean };
-const mcpPackage = "@seeridia/authority-mcp@0.3.0";
+const mcpPackage = "@seeridia/authority-mcp@0.4.0";
 
 export function mcpJSON(origin: string, token: string) {
   return `{

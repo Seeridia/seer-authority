@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  ArrowLeft,
-  ChevronRight,
-  RotateCcw,
-  Search as SearchIcon,
-  SlidersHorizontal,
-} from "lucide-react";
+import { ArrowLeft, ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -228,7 +222,7 @@ function localTime(value: string) {
 export function Audit() {
   const list = useList<Event>(
     "audit",
-    ["action", "decision", "target", "actor", "operationId", "since", "until"],
+    ["action", "decision", "target", "actor", "operationId", "requestId", "since", "until"],
     8,
   );
   const result = list.result;
@@ -286,28 +280,18 @@ export function Audit() {
     </>
   );
   return (
-    <Screen
-      page="audit"
-      tools={
-        <>
-          <Button variant="ghost" size="icon" aria-label="搜索事件" onClick={show}>
-            <SearchIcon />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="筛选事件" onClick={show}>
-            <SlidersHorizontal />
-          </Button>
-        </>
-      }
-    >
-      <Heading
-        title="审计日志"
-        description="检查管理操作和访问决策。打开事件查看关联记录、执行来源和结果。"
-      />
+    <Screen page="audit">
+      <Heading title="审计日志" />
       <div className="adm-between adm-narrow adm-meta">
         <span>{total}</span>
         {actions}
       </div>
       <section className="adm-table-box">
+        {list.value("requestId") && (
+          <button className="adm-link" type="button" onClick={() => list.apply({ requestId: "" })}>
+            清除请求 ID 筛选 · {list.value("requestId")}
+          </button>
+        )}
         <form
           method="post"
           className="adm-toolbar adm-wide adm-audit-toolbar"
@@ -322,7 +306,7 @@ export function Audit() {
             id="audit-q"
             label="搜索审计事件"
             submit="搜索"
-            placeholder="操作人或对象"
+            placeholder="操作人、对象或请求 ID"
             defaultValue={list.term}
           />
           {selectFilters}
@@ -369,7 +353,11 @@ export function Audit() {
           }}
         >
           <FieldGroup>
-            <Search label="操作人或对象" placeholder="操作人或对象" defaultValue={list.term} />
+            <Search
+              label="操作人或对象"
+              placeholder="操作人、对象或请求 ID"
+              defaultValue={list.term}
+            />
             <Choice
               label="事件类型"
               name="action"

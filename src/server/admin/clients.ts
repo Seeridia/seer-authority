@@ -147,6 +147,34 @@ export async function clientChange(
     .for("update");
   if (!current?.application) return hidden();
   const { version } = current;
+  if (!rotate && body && typeof body === "object" && "iconPixels" in body) {
+    if (!ctx.device || "token" in ctx) return hidden();
+    const pixels = body.iconPixels;
+    if (
+      Object.keys(body).length !== 1 ||
+      (pixels !== null &&
+        (typeof pixels !== "string" ||
+          pixels.length !== 5464 ||
+          Buffer.from(pixels, "base64").length !== 4096 ||
+          Buffer.from(pixels, "base64").toString("base64") !== pixels))
+    )
+      return invalid();
+    if (current.delivery === "pending") return fault(409, "delivery_pending", requestId);
+    const [previous] = await tx
+      .select({ pixels: clientPolicy.iconPixels })
+      .from(clientPolicy)
+      .where(where);
+    if (!previous || previous.pixels === pixels) return invalid();
+    return {
+      action: "client.icon",
+      target: id,
+      version,
+      perform: async () => {
+        await tx.update(clientPolicy).set({ iconPixels: pixels }).where(where);
+        return { status: 200, data: { version: version + 1 } };
+      },
+    };
+  }
   const pending = await tx
     .select({ id: operation.id })
     .from(operation)

@@ -61,7 +61,11 @@ type Site = Pick<Settings, "origin" | "secret">;
 
 // Set only by the validated, server-side frame adapter. No forwarded headers
 // or JSON fields may select an alternate signing origin or embedding parent.
-export const frameVerification = new AsyncLocalStorage<{ origin: string; parent: string }>();
+export const frameVerification = new AsyncLocalStorage<{
+  origin: string;
+  parent: string;
+  flow?: string;
+}>();
 
 // Set by the private admin endpoint only after the gateway proof, configured
 // console hostname and exact browser Origin have all been checked.

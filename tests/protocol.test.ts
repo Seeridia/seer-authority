@@ -138,6 +138,41 @@ test("V02 · login, consent, one real code, signed ID Token and UserInfo", async
   await assert.rejects(rp.redeem(callback, checks));
 });
 
+test("Optional profile · sign-in succeeds without name, username or picture", async () => {
+  const person = await registerUser(server, "minimal");
+  const app = await registerClient(server, person, "reader", "https://minimal.test");
+  const rp = await relyingParty(issuer, app, inProcess(server.handle));
+  const browser = agent(origin, server.handle);
+  const { url, checks } = await rp.begin();
+  const login = await browser.visit(url);
+  assert.equal(login.pathname, "/sign-in");
+  assert.deepEqual([...login.searchParams.keys()], ["flow"]);
+  const consent = await browser.submit(login, {
+    action: "login",
+    email: person.email,
+    password: person.password,
+  });
+  assert.equal(consent.pathname, "/consent");
+  const callback = await browser.submit(consent, {
+    action: "consent",
+    accept: true,
+    shareProfile: false,
+  });
+  const { claims, profile, tokens } = await rp.redeem(callback, checks);
+  assert.ok(!tokens.scope?.split(" ").includes("profile"));
+  for (const result of [profile, claims]) {
+    assert.equal(result.name, undefined);
+    assert.equal(result.preferred_username, undefined);
+    assert.equal(result.picture, undefined);
+  }
+  assert.equal(profile.email_verified, true);
+  assert.equal(profile.email, person.email);
+  assert.equal(claims.sub, person.id);
+  assert.ok(claims.sid);
+  assert.equal(tokens.refresh_token, undefined);
+  await assert.rejects(rp.redeem(callback, checks));
+});
+
 test("V03 · unregistered callbacks, missing request bindings and disallowed scopes stop before login", async () => {
   const client = await registerClient(
     server,

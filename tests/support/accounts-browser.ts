@@ -159,7 +159,7 @@ async function confirmPassword(page: Page, value: string, submit: string) {
 
 async function overview(page: Page, lab: Lab) {
   await page.waitForURL((url) => url.origin === lab.origin && url.pathname === "/account/overview");
-  await page.getByRole("heading", { name: /^你好，/ }).waitFor();
+  await page.locator(".ac-hero h1 bdi").filter({ hasText: /\S/ }).waitFor();
   if ((page.viewportSize()?.width ?? 0) <= 700) await link(page, "设备与会话").waitFor();
   else if (await button(page, "打开导航").isVisible()) await link(page, "编辑个人资料").waitFor();
   else await link(page, "首页").and(page.locator('[aria-current="page"]')).waitFor();
@@ -349,6 +349,12 @@ export async function accountBrowser(
     await page.setViewportSize(desktop);
     await page.getByRole("heading", { name: "登录与安全", exact: true }).waitFor();
     await themes(page, "security-desktop");
+    await page.getByRole("link", { name: "安全检查", exact: true }).click();
+    await page.getByRole("heading", { name: "安全检查", exact: true }).waitFor();
+    await themes(page, "check-desktop");
+    await page.setViewportSize(mobile);
+    await themes(page, "check-mobile");
+    await security(page, lab);
     await page.setViewportSize(mobile);
     console.log("PASS V07 change address, old-session retirement and confirmed email login");
     await githubCancel(page, lab, phrase, phase);
@@ -397,7 +403,7 @@ async function portalSettings(page: Page, lab: Lab, username: string) {
   await alerts.waitFor();
   await navigate(page, "首页");
   await overview(page, lab);
-  await page.getByRole("heading", { name: "你好，个人中心测试" }).waitFor();
+  await page.getByRole("heading", { name: "个人中心测试" }).waitFor();
 
   await navigate(page, "应用");
   const search = page.getByRole("searchbox", { name: "搜索应用" });
@@ -548,12 +554,23 @@ async function credentialBrowser(
     await page.waitForURL((url) => url.pathname === "/sign-in/factor");
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me/sessions")).status), 403);
     await otp(page, "code", device.generate());
+    phase("manager MFA completion");
     await button(page, "验证").click();
+    await page.waitForURL((url) => url.pathname === "/consent");
+    phase("manager profile consent");
+    await button(page, "允许并继续").waitFor();
+    if (await page.getByRole("switch", { name: "名称和头像" }).count())
+      await page.getByRole("switch", { name: "名称和头像" }).check();
     await button(page, "允许并继续").click();
     await page.waitForURL(`${lab.manager}/account`);
     assert.equal(await page.locator("body").innerText(), "authorized");
+    phase("manager security check");
     await page.goto(`${lab.origin}/account/security`);
     await page.getByRole("button", { name: /^通行密钥.*测试电脑/ }).waitFor();
+    await page.getByRole("link", { name: "安全检查", exact: true }).click();
+    await page.getByText(/^还剩 [0-9]+ 个$/).waitFor();
+    await themes(page, "check-mfa");
+    await page.goto(`${lab.origin}/account/security`);
     phase("passkey removal");
     await openKeys();
     const keyRow = page
@@ -736,6 +753,9 @@ async function remoteLogout(
     await passwordLogin(remote, username, phrase);
     await overview(remote, lab);
     await remote.goto(`${lab.reader}/login`);
+    await button(remote, "允许并继续").waitFor();
+    if (await remote.getByRole("switch", { name: "名称和头像" }).count())
+      await remote.getByRole("switch", { name: "名称和头像" }).check();
     await button(remote, "允许并继续").click();
     await remote.waitForURL(`${lab.reader}/account`);
     await page.reload();

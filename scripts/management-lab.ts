@@ -253,7 +253,7 @@ async function main() {
           ];
           assert.equal(config.env.SEER_URL, origin);
           assert.ok(config.env.SEER_TOKEN === token);
-          assert.deepEqual(config.args, ["-y", "@seeridia/authority-mcp@0.3.0"]);
+          assert.deepEqual(config.args, ["-y", "@seeridia/authority-mcp@0.4.0"]);
         };
         await readConfig();
         await checkLayout(page, "manual");

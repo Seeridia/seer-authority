@@ -127,6 +127,9 @@ export async function demonstrate(
       );
       await page.getByRole("button", { name: "登录", exact: true }).click();
       await page.getByRole("button", { name: "验证", exact: true }).click();
+      await page.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+      if (await page.getByRole("switch", { name: "名称和头像" }).count())
+        await page.getByRole("switch", { name: "名称和头像" }).check();
       await page.getByRole("button", { name: "允许并继续" }).click();
       await page.waitForURL(`${lab.reader}/account`);
       assert.equal(await page.locator("body").innerText(), "authorized");

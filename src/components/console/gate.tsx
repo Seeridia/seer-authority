@@ -246,7 +246,7 @@ export function ManagementGate({
             </DialogDescription>
           </DialogHeader>
           <ul className="grid gap-3">
-            <li>请从私有网络访问，并确认账户已获平台管理员角色。用户组只控制应用访问。</li>
+            <li>请从私有网络访问，并确认账户已获平台管理员角色。权限组只控制应用访问。</li>
             <li>
               确认账户邮箱已验证，且已设置密码和一次性密码。可使用已绑定的安全密钥。一次性密码不可重复使用。
             </li>

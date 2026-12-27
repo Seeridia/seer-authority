@@ -12,13 +12,13 @@ import {
   PenLine,
   Plus,
   RefreshCw,
-  Search as SearchIcon,
   ShieldCheck,
   SlidersHorizontal,
   Vault,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { AppMark } from "@/components/app-mark";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import {
@@ -61,6 +61,7 @@ function deliveryLabel(item: Client) {
   return item.requiresReadback ? "待核实" : delivery[item.delivery];
 }
 function AppTile({ item }: { item: Client }) {
+  if (item.iconPixels) return <AppMark pixels={item.iconPixels} />;
   return item.requiresMfa ? (
     <Tile icon={ShieldCheck} tone="warning" />
   ) : (
@@ -253,7 +254,7 @@ function ClientView({
       title: item.enabled ? "停用应用？" : "确认新的访问条件",
       summary: item.enabled
         ? `「${title}」将不能继续获取授权，旧访问在复核时失效。`
-        : `「${title}」将可在 ${item.redirectUris.join("、")} 接收登录结果。请核对准入策略。`,
+        : `「${title}」将可在 ${item.redirectUris.join("、")} 接收登录结果。请核对访问策略。`,
       review: <Policy item={item} groups={groups} />,
       path,
       method: "PATCH",
@@ -280,10 +281,7 @@ function ClientView({
         <ArrowLeft />
         全部应用
       </a>
-      <Heading
-        title="应用详情"
-        description="检查授权会返回到哪里、可以读取哪些资料，以及谁能访问应用。"
-      />
+      <Heading title="应用详情" />
       <section className="adm-card adm-summary adm-client-summary">
         <Tile icon={PanelTop} tone="info" />
         <div className="adm-label">
@@ -357,7 +355,7 @@ function ClientView({
           <Integration item={item} issuer={apps.issuer} />
           <section className="adm-card">
             <div className="adm-between">
-              <h2>准入策略</h2>
+              <h2>访问策略</h2>
               <button type="button" className="adm-link" onClick={() => show("policy")}>
                 核对策略
               </button>
@@ -428,7 +426,7 @@ function ClientView({
       <Task
         open={task === "policy"}
         close={close}
-        title="核对准入策略"
+        title="核对访问策略"
         description="严格策略要求组成员使用已验证邮箱和验证器。应用需要在线复核管理请求。"
       >
         <Details
@@ -440,7 +438,7 @@ function ClientView({
         <Policy item={item} groups={groups} />
         {item.group && (
           <a href={`/admin/groups?group=${item.group}`} className="adm-link">
-            查看用户组成员
+            查看权限组成员
             <ArrowRight />
           </a>
         )}
@@ -523,23 +521,8 @@ function ClientDirectory({ apps, groups }: { apps: Apps; groups?: Group[] }) {
     );
   }
   return (
-    <Screen
-      page="clients"
-      tools={
-        <>
-          <Button variant="ghost" size="icon" aria-label="搜索应用" onClick={() => show("filter")}>
-            <SearchIcon />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="登记应用" onClick={add}>
-            <Plus />
-          </Button>
-        </>
-      }
-    >
-      <Heading
-        title="应用"
-        description="管理可以使用 SEER 的客户端，核对准入条件和个人中心的显示状态。"
-      >
+    <Screen page="clients">
+      <Heading title="应用" mobile>
         <Button onClick={add}>
           <Plus data-icon="inline-start" />
           登记应用

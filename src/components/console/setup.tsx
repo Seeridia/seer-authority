@@ -1,17 +1,18 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Loading, Notice, useResource } from "@/components/workspace";
 import { effective } from "@/lib/policy";
+import { AppIconEditor } from "./app-icon-editor";
 import { CopyValue, Panel, type Snapshot, Tabs, Title } from "./blocks";
 import { ClientEditor } from "./client-editor";
 import { Details } from "./common";
 import type { Apps, Group } from "./model";
 import { useAdmin } from "./proof";
+import { type Choices, Preview } from "./sdk-preview";
 
-const steps = ["添加应用", "选择技术栈", "连接开发环境", "安装 SDK", "检查接入"];
+const steps = ["应用信息", "接入方式", "域名与回调", "访问策略", "安装 SDK", "测试登录", "启用"];
 export function Setup({ data }: { data: Snapshot }) {
   const query = useSearchParams();
   const [id, select] = useState(query.get("app") ?? "");
@@ -26,9 +27,15 @@ export function Setup({ data }: { data: Snapshot }) {
   const [mode, choose] = useState(
     app && effective(data.book, app).origins.length ? "同页登录" : "托管登录",
   );
-  const [theme, tone] = useState("品牌色");
+  const [currentSdk, setCurrentSdk] = useState(true);
+  const sdkVersion = currentSdk ? "0.4.0" : "0.3.0";
+  const [inspect, showPreview] = useState(false);
   const [called, check] = useState("");
-  const [view, preview] = useState("标准");
+  const [style, setStyle] = useState<Choices>({
+    layout: "compact",
+    theme: "light",
+    locale: "zh-CN",
+  });
   const item = list.data?.items.find((x) => x.id === id);
   if (!list.data) return <Loading {...list} />;
   const apps = list.data;
@@ -62,226 +69,302 @@ export function Setup({ data }: { data: Snapshot }) {
             : "await app.register(auth.plugin())");
   const pkg = "@seeridia/authority" + (front === "JavaScript" ? "" : "-" + front.toLowerCase());
   const loginMode = embedded ? "embedded" : "redirect";
+  const params = { mode: loginMode, ...(currentSdk ? style : { locale: style.locale }) };
+  const props = Object.entries(params)
+    .map(([k, v]) => k + '="' + v + '"')
+    .join(" ");
+  const object = JSON.stringify(params, null, 2);
   const component =
     front === "React"
-      ? "import { AuthProvider, SignInButton } from '@seeridia/authority-react'\nexport function Login() {\n  return <AuthProvider><SignInButton mode=\"" +
-        loginMode +
-        '" locale="zh-CN" /></AuthProvider>\n}'
+      ? "import { AuthProvider, SignInCard } from '@seeridia/authority-react'\nexport function Login() {\n  return <AuthProvider><SignInCard " +
+        props +
+        " /></AuthProvider>\n}"
       : front === "Vue"
-        ? "import { createApp, h } from 'vue'\nimport { SeerAuth, SignInButton } from '@seeridia/authority-vue'\ncreateApp({render: () => h(SignInButton,{ mode: '" +
-          loginMode +
-          "', locale: 'zh-CN' })}).use(SeerAuth).mount('#login')"
+        ? "import { createApp, h } from 'vue'\nimport { SeerAuth, SignInCard } from '@seeridia/authority-vue'\ncreateApp({render: () => h(SignInCard, " +
+          object +
+          ")}).use(SeerAuth).mount('#login')"
         : front === "Svelte"
-          ? "<script>\n  import { SignInButton } from '@seeridia/authority-svelte'\n</script>\n<SignInButton mode=\"" +
-            loginMode +
-            '" locale="zh-CN" />'
-          : front === "JavaScript"
-            ? "import { mountSignIn } from '@seeridia/authority'\nmountSignIn(document.querySelector('#login'), { mode: '" +
-              (embedded ? "embedded" : "redirect") +
-              "', locale: 'zh-CN' })"
-            : "import { SignInButton } from '" +
-              pkg +
-              "'\n\n<SignInButton mode=\"" +
-              (embedded ? "embedded" : "redirect") +
-              '" locale="zh-CN" />';
+          ? "<script>\n  import { SignInCard } from '@seeridia/authority-svelte'\n</script>\n<SignInCard " +
+            props +
+            " />"
+          : "import { mountSignIn } from '@seeridia/authority'\nmountSignIn(document.querySelector('#login'), " +
+            object +
+            ")";
   const title =
-    step === 4 && called
+    step === 5 && called
       ? ready
         ? "登记信息已检查"
         : "接入配置尚未完成"
-      : (steps[step] ?? "添加应用");
+      : (steps[step] ?? "应用信息");
+  const sdk = embedded || mode === "托管登录";
+  function navigate(i: number) {
+    if (inspect && i === 4) setCurrentSdk(true);
+    showPreview(false);
+    go(i);
+  }
   const available = apps.catalog.filter(
     (a) => !apps.items.some((x) => x.application === a.application),
   );
   return (
     <>
-      <Title title={title} sub={(app?.name ?? "新应用") + "　/　" + (step + 1) + " 步，共 5 步"} />
-      <div className="sa-tabs">
+      <nav className="sa-wizard" aria-label="接入步骤">
         {steps.map((name, i) => (
           <button
             key={name}
             type="button"
             aria-current={step === i}
             disabled={i > 0 && !app}
-            onClick={() => go(i)}
+            onClick={() => navigate(i)}
           >
+            <span aria-hidden="true">{i + 1}</span>
             {name}
           </button>
         ))}
-      </div>
-      <div className="sa-split">
-        <Panel title={["应用信息", "前端和服务端", "登记信息", "安装命令", "接入检查"][step] ?? ""}>
-          {step === 0 && (
-            <>
-              <label>
-                选择应用
-                <select
-                  value={id}
-                  onChange={(e) => {
-                    select(e.target.value);
-                    check("");
-                  }}
-                >
-                  <option value="">选择已登记应用</option>
-                  {data.apps.map((a) => (
-                    <option value={a.id} key={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Button variant="outline" onClick={() => form(true)}>
-                登记新应用
-              </Button>
-              <h2>接入方式</h2>
-              {["同页登录", "托管登录", "标准 OIDC", "访问网关"].map((x) => (
-                <label key={x}>
-                  <input name="flow" type="radio" checked={mode === x} onChange={() => choose(x)} />
-                  {x}
+      </nav>
+      <Title
+        title={inspect ? mode : title}
+        sub={[app?.name, sdk ? front + " + " + back : mode].filter(Boolean).join("　/　")}
+      >
+        {sdk && app && (
+          <Button variant={inspect ? "outline" : "default"} onClick={() => showPreview(!inspect)}>
+            {inspect ? "关闭预览" : "预览登录"}
+          </Button>
+        )}
+      </Title>
+      {inspect && sdk ? (
+        <Preview
+          choices={style}
+          change={setStyle}
+          name={app?.name ?? ""}
+          navigate={navigate}
+          embedded={embedded}
+        />
+      ) : (
+        <div className="sa-split">
+          <Panel
+            title={
+              [
+                "应用信息",
+                "前端和服务端",
+                "登记信息",
+                "谁可以访问",
+                sdk ? "安装命令" : "连接信息",
+                "接入检查",
+                "应用状态",
+              ][step] ?? ""
+            }
+          >
+            {step === 0 && (
+              <>
+                <label>
+                  选择应用
+                  <select
+                    value={id}
+                    onChange={(e) => {
+                      select(e.target.value);
+                      check("");
+                    }}
+                  >
+                    <option value="">选择已登记应用</option>
+                    {data.apps.map((a) => (
+                      <option value={a.id} key={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              ))}
-            </>
-          )}
-          {step === 1 && (
-            <>
-              <h2>前端</h2>
-              <Tabs items={["React", "Vue", "Svelte", "JavaScript"]} value={front} onChange={ui} />
-              <h2>服务端</h2>
-              <Tabs items={["Express", "Fastify", "Hono", "FastAPI"]} value={back} onChange={api} />
-              <p>Next.js 和 Nuxt 项目可以使用全栈适配包。</p>
-              <CopyValue value="npm install @seeridia/authority-next" />
-              <CopyValue value="npm install @seeridia/authority-nuxt" />
-            </>
-          )}
-          {step === 2 && app && (
-            <>
-              <CopyValue
-                value={[
-                  "SEER_ISSUER=" + data.issuer,
-                  "SEER_APP_URL=" + origin,
-                  "SEER_CLIENT_ID=" + app.id,
-                  "SEER_CLIENT_SECRET=",
-                  ...(embedded ? ["SEER_FRAME_ORIGIN=" + (data.frameOrigin ?? "")] : []),
-                ].join("\n")}
-              />
-              <p>只在服务端填写密钥。请勿提交到仓库。</p>
-              <a href="/admin/deliveries">查看密钥交付</a>
-              {app.redirects.map((uri) => (
-                <CopyValue value={uri} key={uri} />
-              ))}
-              {embedded && <a href={"/admin/clients/" + id + "?tab=config"}>登记嵌入来源</a>}
-            </>
-          )}
-          {step === 3 &&
-            (mode === "标准 OIDC" || mode === "访问网关" ? (
-              <>
-                <p>配置发现地址、客户端 ID 和回调地址。回调地址必须与登记值完全一致。</p>
-                <CopyValue value={data.issuer + "/.well-known/openid-configuration"} />
-                <CopyValue value={app?.redirects[0] ?? ""} />
-                {mode === "访问网关" && <p>在网关启用每次请求检查。检查失败时拒绝转发。</p>}
+                <Button variant="outline" onClick={() => form(true)}>
+                  登记新应用
+                </Button>
+                {item && <AppIconEditor key={item.id + ":" + item.version} item={item} />}
+                <h2>接入方式</h2>
+                {["同页登录", "托管登录", "标准 OIDC", "访问网关"].map((x) => (
+                  <label key={x}>
+                    <input
+                      name="flow"
+                      type="radio"
+                      checked={mode === x}
+                      onChange={() => choose(x)}
+                    />
+                    {x}
+                  </label>
+                ))}
               </>
-            ) : (
+            )}
+            {step === 1 && !sdk && (
+              <a href="https://authority-docs.seeridia.top/quickstarts/">查看标准协议接入说明</a>
+            )}
+            {step === 1 && sdk && (
               <>
-                {embedded && (
-                  <Notice message="同页登录需要支持 embedded 的 SDK 版本。当前示例对应开发版。" />
-                )}
-                <CopyValue
-                  value={
-                    "npm install " +
-                    pkg +
-                    (front !== "JavaScript" ? " @seeridia/authority" : "") +
-                    (back === "FastAPI"
-                      ? "\npip install 'seer-authority[fastapi]'"
-                      : " @seeridia/authority-server")
-                  }
+                <h2>前端</h2>
+                <Tabs
+                  items={["React", "Vue", "Svelte", "JavaScript"]}
+                  value={front}
+                  onChange={ui}
                 />
                 <h2>服务端</h2>
-                <CopyValue value={server} />
-                {back !== "FastAPI" && (
-                  <p>示例使用本地内存。生产环境请在 createAuth 中传入持久化的 store。</p>
-                )}
-                <h2>登录组件</h2>
-                <CopyValue value={component} />
-                <CopyValue
-                  value={
-                    "import '@seeridia/authority/style.css'\nimport '@seeridia/authority/brand/button.css'"
-                  }
+                <Tabs
+                  items={["Express", "Fastify", "Hono", "FastAPI"]}
+                  value={back}
+                  onChange={api}
                 />
+                <p>Next.js 和 Nuxt 项目可以使用全栈适配包。</p>
+                <CopyValue value="npm install @seeridia/authority-next@0.4.0" />
+                <CopyValue value="npm install @seeridia/authority-nuxt@0.4.0" />
               </>
-            ))}
-          {step === 4 && app && (
-            <>
+            )}
+            {step === 2 && app && (
+              <>
+                <CopyValue
+                  value={[
+                    "SEER_ISSUER=" + data.issuer,
+                    "SEER_APP_URL=" + origin,
+                    "SEER_CLIENT_ID=" + app.id,
+                    "SEER_CLIENT_SECRET=",
+                    ...(embedded ? ["SEER_FRAME_ORIGIN=" + (data.frameOrigin ?? "")] : []),
+                  ].join("\n")}
+                />
+                <p>只在服务端填写密钥。请勿提交到仓库。</p>
+                <a href="/admin/deliveries">查看密钥交付</a>
+                {app.redirects.map((uri) => (
+                  <CopyValue value={uri} key={uri} />
+                ))}
+                {embedded && <a href={"/admin/clients/" + id + "?tab=config"}>登记嵌入来源</a>}
+              </>
+            )}
+            {step === 3 && app && b && (
+              <>
+                <Details
+                  items={[
+                    ["默认访问", b.fallback ? "允许" : "拒绝"],
+                    ["访问规则", b.order.length + " 条"],
+                    ["私网", b.privateNetwork || app.private ? "必须连接" : "不限制"],
+                    ["双重验证", b.mfa || app.managed ? "需要" : "按账户设置"],
+                  ]}
+                />
+                <a href={"/admin/clients/" + id + "?tab=access"}>管理访问策略</a>
+                <a href={"/admin/tests?app=" + id}>测试访问策略</a>
+              </>
+            )}
+            {step === 6 && app && (
+              <>
+                <Details
+                  items={[
+                    ["应用", app.name],
+                    ["状态", app.enabled ? "已启用" : "未启用"],
+                    ["密钥", item?.delivery === "pending" ? "待交付" : item ? "已配置" : "待确认"],
+                  ]}
+                />
+                <a href={"/admin/clients/" + id + "?tab=config"}>
+                  {app.enabled ? "查看接入配置" : "前往应用设置并启用"}
+                </a>
+              </>
+            )}
+            {step === 4 &&
+              (mode === "标准 OIDC" || mode === "访问网关" ? (
+                <>
+                  <p>配置发现地址、客户端 ID 和回调地址。回调地址必须与登记值完全一致。</p>
+                  <CopyValue value={data.issuer + "/.well-known/openid-configuration"} />
+                  <CopyValue value={app?.redirects[0] ?? ""} />
+                  {mode === "访问网关" && <p>在网关启用每次请求检查。检查失败时拒绝转发。</p>}
+                </>
+              ) : (
+                <>
+                  <label>
+                    示例版本
+                    <select
+                      value={currentSdk ? "current" : "previous"}
+                      onChange={(event) => setCurrentSdk(event.target.value === "current")}
+                    >
+                      <option value="previous">npm · 0.3.0</option>
+                      <option value="current">npm · 0.4.0</option>
+                    </select>
+                  </label>
+                  <CopyValue
+                    value={`npm install ${pkg}@${sdkVersion}${front !== "JavaScript" ? " @seeridia/authority@" + sdkVersion : ""}${back === "FastAPI" ? "\npip install 'seer-authority[fastapi]==" + sdkVersion + "'" : " @seeridia/authority-server@" + sdkVersion}`}
+                  />
+                  <h2>服务端</h2>
+                  <CopyValue value={server} />
+                  {back !== "FastAPI" && (
+                    <p>示例使用本地内存。生产环境请在 createAuth 中传入持久化的 store。</p>
+                  )}
+                  <h2>登录组件</h2>
+                  <CopyValue value={component} />
+                  <CopyValue
+                    value={
+                      "import '@seeridia/authority/style.css'\nimport '@seeridia/authority/brand/button.css'"
+                    }
+                  />
+                </>
+              ))}
+            {step === 5 && app && (
+              <>
+                <Details
+                  items={[
+                    ["回调地址", app.redirects.join("、") || "待登记"],
+                    ["嵌入来源", embedded ? (frame ? "已登记" : "待配置") : "未使用"],
+                    ["密钥", item?.delivery === "pending" ? "待交付" : "已配置"],
+                    [
+                      "访问策略",
+                      b?.fallback
+                        ? "默认访问"
+                        : b?.order.length
+                          ? b.order.length + " 条"
+                          : (app.group ?? "未设置"),
+                    ],
+                    ["当前状态", app.enabled ? "已启用" : "未启用"],
+                  ]}
+                />
+                <p>这里只检查登记信息。请在应用内完成一次登录、刷新和退出，核对会话记录。</p>
+                <Button
+                  onClick={() => {
+                    refresh();
+                    check(new Date().toLocaleTimeString());
+                  }}
+                >
+                  重新检查
+                </Button>
+                {called && <small>检查于 {called}</small>}
+                <a href={"/admin/clients/" + id + "?tab=config"}>管理配置与启用状态</a>
+              </>
+            )}
+            <div className="sa-buttons">
+              {step > 0 && (
+                <Button variant="outline" onClick={() => go(step - 1)}>
+                  上一步
+                </Button>
+              )}
+              {step < steps.length - 1 && (
+                <Button disabled={!app} onClick={() => go(step + 1)}>
+                  继续
+                </Button>
+              )}
+            </div>
+          </Panel>
+          <div className="sa-stack">
+            <Panel title="你的组合">
               <Details
                 items={[
-                  ["回调地址", app.redirects.join("、") || "待登记"],
-                  ["嵌入来源", embedded ? (frame ? "已登记" : "待配置") : "未使用"],
-                  ["密钥", item?.delivery === "pending" ? "待交付" : "已配置"],
-                  [
-                    "访问策略",
-                    b?.fallback
-                      ? "默认访问"
-                      : b?.order.length
-                        ? b.order.length + " 条"
-                        : (app.group ?? "未设置"),
-                  ],
-                  ["当前状态", app.enabled ? "已启用" : "未启用"],
+                  ["应用", app?.name ?? "未选择"],
+                  ["前端", front],
+                  ["服务端", back],
+                  ["登录方式", mode],
                 ]}
               />
-              <p>这里只检查登记信息。请在应用内完成一次登录、刷新和退出，核对会话记录。</p>
-              <Button
-                onClick={() => {
-                  refresh();
-                  check(new Date().toLocaleTimeString());
-                }}
-              >
-                重新检查
-              </Button>
-              {called && <small>检查于 {called}</small>}
-              <a href={"/admin/clients/" + id + "?tab=config"}>管理配置与启用状态</a>
-            </>
-          )}
-          <div className="sa-buttons">
-            {step > 0 && (
-              <Button variant="outline" onClick={() => go(step - 1)}>
-                上一步
+              {app && <a href={"/admin/clients/" + id + "?tab=access"}>管理谁能访问</a>}
+            </Panel>
+            {sdk && app && (
+              <Button variant="outline" onClick={() => showPreview(true)}>
+                预览登录组件
               </Button>
             )}
-            {step < 4 && (
-              <Button disabled={!app} onClick={() => go(step + 1)}>
-                继续
-              </Button>
+            <a href="https://authority-docs.seeridia.top/quickstarts/">接入文档</a>
+            {embedded && !frame && (
+              <Notice message="同页登录需要独立登录域名，并登记与回调地址相同的来源。" />
             )}
           </div>
-        </Panel>
-        <div className="sa-stack">
-          <Panel title="你的组合">
-            <Details
-              items={[
-                ["应用", app?.name ?? "未选择"],
-                ["前端", front],
-                ["服务端", back],
-                ["登录方式", mode],
-              ]}
-            />
-            {app && <a href={"/admin/clients/" + id + "?tab=access"}>管理谁能访问</a>}
-          </Panel>
-          <Panel title="登录组件预览">
-            <Tabs items={["品牌色", "浅色", "深色"]} value={theme} onChange={tone} />
-            <div className="sa-example" data-theme={theme} data-size={view}>
-              <Brand size="mark" />
-              使用 SEER 登录
-            </div>
-            <Tabs items={["标准", "紧凑"]} value={view} onChange={preview} />
-            <a download="seer.svg" href="/visuals/flower.svg">
-              下载官方 SVG
-            </a>
-            <CopyValue value="@seeridia/authority/brand/tokens.json" />
-          </Panel>
-          {embedded && !frame && (
-            <Notice message="同页登录需要独立登录域名，并登记与回调地址相同的来源。" />
-          )}
         </div>
-      </div>
+      )}
       {show && (
         <ClientEditor
           clients={apps.items}

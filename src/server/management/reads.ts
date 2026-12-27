@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { decide, testSchema } from "../../lib/policy";
-import { published } from "../access/rules";
+import { activeMembership, published } from "../access/rules";
 import { directory } from "../admin/access";
 import { fault, result } from "../admin/audit";
 import { auditHistory, contains, pagination, searchText } from "../admin/history";
@@ -25,7 +25,12 @@ import type { Route } from "./routes";
 import { sessionCursor } from "./session-cursor";
 
 const searchable = pagination.extend({ q: searchText });
-const simulation = testSchema.pick({ clientId: true, userId: true, proof: true, network: true });
+const simulation = testSchema.pick({
+  clientId: true,
+  userId: true,
+  proof: true,
+  network: true,
+});
 const segment = (ctx: Access, path: string, params?: unknown) =>
   adminRead({ ...ctx, req: new Request(ctx.app.settings.origin) }, path, params);
 
@@ -208,7 +213,7 @@ export async function read(ctx: Access, route: Route, path: string, body: unknow
         })
         .from(matches)
         .leftJoin(page, sql`true`)
-        .leftJoin(membership, eq(membership.group, page.key))
+        .leftJoin(membership, and(eq(membership.group, page.key), activeMembership))
         .groupBy(matches.total, page.key, page.name, page.version)
         .orderBy(page.key);
       const groups = rows.flatMap(({ group, members }) => (group ? [{ ...group, members }] : []));
@@ -217,7 +222,10 @@ export async function read(ctx: Access, route: Route, path: string, body: unknow
         tx,
         visible.map((row) => row.key),
       );
-      const items = visible.map((row) => ({ ...row, clients: clients(row.key) }));
+      const items = visible.map((row) => ({
+        ...row,
+        clients: clients(row.key),
+      }));
       if (id) return items[0] ? result(200, items[0]) : missing();
       return result(200, {
         items,
@@ -297,7 +305,10 @@ export async function read(ctx: Access, route: Route, path: string, body: unknow
       const person = people.find((p) => p.id === parsed.data.userId);
       if (!app || !person) return missing();
       const { book, version } = await published(tx);
-      return result(200, { version, ...decide(book, app, person, parsed.data) });
+      return result(200, {
+        version,
+        ...decide(book, app, person, parsed.data),
+      });
     }
     case "listAuditEvents":
       return auditHistory(ctx, params);

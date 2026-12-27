@@ -39,12 +39,12 @@
 }
 .ac-top nav {
   display: flex;
-  gap: 22px;
+  gap: 24px;
   margin-right: auto;
 }
 .ac-top nav a {
-  padding-bottom: 9px;
-  border-bottom: 2px solid transparent;
+  position: relative;
+  padding-block: 11px;
   line-height: 22px;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -52,7 +52,13 @@
 .ac-top nav a[aria-current],
 .ac-top nav a:hover {
   color: var(--primary);
-  border-color: currentColor;
+}
+.ac-top nav a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
 }
 .ac-top button[aria-expanded] {
   display: none;
@@ -293,13 +299,13 @@
   flex-wrap: wrap;
   background: var(--muted);
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 12px;
   gap: 4px;
 }
 .ac-tabs button {
   min-height: 34px;
   padding: 6px 14px;
-  border-radius: 7px;
+  border-radius: 8px;
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -666,5 +672,84 @@ button.ac-event:hover {
   }
   .ac-properties dd {
     text-align: left;
+  }
+}
+
+.ac-hero > :first-child {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 20px;
+  row-gap: 4px;
+  align-items: center;
+}
+.ac-hero .ac-initial {
+  grid-row: 1 / 4;
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+  border-radius: 20px;
+}
+.ac-hero .ac-link {
+  margin-top: 8px;
+  justify-self: start;
+}
+.ac-alerts {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.ac-shortcuts .ac-card,
+.ac-home .ac-panel {
+  border: none;
+  box-shadow: none;
+}
+.ac-home .ac-panel {
+  padding: 0;
+}
+.ac-home {
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  column-gap: 48px;
+}
+.ac-shortcuts .ac-app-launch:hover {
+  background: var(--muted);
+}
+.ac-day {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  padding: 16px 0 8px;
+}
+@media (min-width: 941px) {
+  .ac-shortcuts .ac-app-launch {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 14px;
+    padding: 12px;
+  }
+  .ac-shortcuts .ac-tile {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .ac-shortcuts .ac-app-launch strong {
+    grid-area: 1 / 2;
+  }
+  .ac-shortcuts .ac-app-info {
+    grid-area: 2 / 2;
+  }
+  .ac-shortcuts .ac-icon-go {
+    grid-area: 1 / 3 / 3 / 4;
+  }
+}
+@media (max-width: 940px) {
+  .ac-hero .ac-initial {
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    font-size: 20px;
+  }
+  .ac-home:has(.ac-alerts .ac-panel:not(.ac-desktop)) {
+    display: grid;
+  }
+  .ac-home .ac-alerts {
+    grid-column: 1 / -1;
   }
 }

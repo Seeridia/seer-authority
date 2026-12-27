@@ -21,6 +21,7 @@ import { type ReactNode, useState } from "react";
 import { Brand, ThemeToggle } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Notice, when } from "@/components/workspace";
+import { CommandSearch } from "./command-search";
 import { Details, Task } from "./common";
 import { nav, type Section } from "./model";
 import { useAdmin } from "./proof";
@@ -34,12 +35,10 @@ const groups = [
 export function Screen({
   page,
   title,
-  tools,
   children,
 }: {
   page: Section;
   title?: string;
-  tools?: ReactNode;
   children: ReactNode;
 }) {
   const { admin, logout, logoutError, refresh, message } = useAdmin();
@@ -130,7 +129,8 @@ export function Screen({
             </>
           )}
           <span />
-          <button type="button" onClick={() => show(true)}>
+          <CommandSearch />
+          <button className="sa-network" type="button" onClick={() => show(true)}>
             <ShieldCheck />
             已连接私网
           </button>
@@ -138,7 +138,6 @@ export function Screen({
           <a href="/admin/deliveries" aria-label="操作与通知">
             <Bell />
           </a>
-          {tools && <div className="adm-narrow">{tools}</div>}
         </header>
         <main className="adm-page" data-section={page}>
           {logoutError && <Notice message={logoutError} danger />}

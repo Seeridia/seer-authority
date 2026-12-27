@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Clock3, Fingerprint } from "lucide-react";
+import { ArrowLeft, ChevronRight, Clock3, Fingerprint, Mail, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { DisplayStep } from "@/server/provider/presentation";
@@ -17,6 +17,7 @@ import { VerificationForm } from "./verification";
 const expiredMessage = "请回到原应用重新发起登录，并在同一浏览器中完成验证。";
 type Action = DisplayStep["stage"] | "switch" | "cancel";
 type Props = {
+  last?: import("@/server/identity/portal-events").LoginMethod;
   github?: boolean;
   mode?: "password" | "email";
   challenge?: { id: string; expiresAt: number };
@@ -47,8 +48,9 @@ function Remaining({ until }: { until: number }) {
   );
 }
 
-export function AuthForm({ github = false, step, challenge, mail = false, mode }: Props) {
+export function AuthForm({ last, github = false, step, challenge, mail = false, mode }: Props) {
   const [active, setActive] = useState(mode && (mode !== "email" || mail) ? mode : "methods");
+  const [recent, remember] = useState(last);
   const [passkey, setPasskey] = useState(false);
   const [issue, setIssue] = useState(
     step?.method === "github" && !github ? "GitHub 登录暂时不可用，请选择其他方式。" : "",
@@ -253,59 +255,164 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
     onIssue: setIssue,
   };
   const emailOnly = active === "email";
-  const before = emailOnly ? (
-    <AuthHeading title="使用已验证的邮箱登录">输入与账户关联的邮箱。</AuthHeading>
-  ) : (
-    <>
-      <AuthHeading title="登录或注册">
-        {step ? (
+  const known =
+    !step?.method &&
+    active === "methods" &&
+    !mode &&
+    recent &&
+    (recent === "github"
+      ? github
+      : recent === "passkey"
+        ? passkey
+        : recent === "email"
+          ? mail
+          : true)
+      ? recent
+      : undefined;
+  const methodNames = {
+    github: "GitHub",
+    password: "密码",
+    passkey: "通行密钥",
+    email: "邮箱验证码",
+  };
+  const git = github && (
+    <MethodButton
+      method="github"
+      label="使用 GitHub 继续"
+      {...options}
+      alternative={!!known && known !== "github"}
+      outline={known !== "github"}
+      onBusy={(value) => setBusy(value ? "github" : undefined)}
+    />
+  );
+  const key = passkey && (
+    <MethodButton
+      method="passkey"
+      label="使用通行密钥"
+      {...options}
+      alternative={!!known && known !== "passkey"}
+      outline={known !== "passkey"}
+      onBusy={(value) => setBusy(value ? "passkey" : undefined)}
+    />
+  );
+  const previous = known && known !== "email";
+  const password = (
+    <button
+      type="button"
+      className={
+        previous
+          ? known === "password"
+            ? "submit-action primary-method"
+            : "method-row"
+          : "auth-link password-option"
+      }
+      disabled={disabled}
+      onClick={() => {
+        setIssue("");
+        setActive("password");
+      }}
+    >
+      {previous && <UserRound size={18} />}使用用户名和密码
+      {previous && known !== "password" && <ChevronRight size={16} />}
+    </button>
+  );
+  const choice = known === "passkey" ? key : known === "github" ? git : password;
+  const before =
+    active === "new-email" ? (
+      <>
+        <AuthHeading title="使用邮箱登录或注册" />
+        <button type="button" className="auth-link" onClick={back}>
+          返回其他登录方式
+        </button>
+      </>
+    ) : emailOnly ? (
+      <AuthHeading title="使用已验证的邮箱登录">输入与账户关联的邮箱。</AuthHeading>
+    ) : (
+      <>
+        <AuthHeading
+          mark={step?.iconPixels ?? (step?.name === "Blog" ? null : undefined)}
+          title={
+            known
+              ? step
+                ? `继续登录 ${step.name}`
+                : "继续登录"
+              : step
+                ? `登录 ${step.name}`
+                : "登录或注册"
+          }
+        >
+          {step && <bdi>{step.host}</bdi>}
+          {known && <span className="last-method">上次使用 {methodNames[known]} 登录。</span>}
+        </AuthHeading>
+        {previous ? (
           <>
-            <span className="auth-desktop">
-              使用 SEER 账户继续访问 <bdi>{step.name}</bdi>。
-            </span>
-            <span className="auth-mobile">
-              继续访问 <bdi>{step.name}</bdi>
-            </span>
+            {choice}
+            <div className="method-choices">
+              {known !== "github" && git}
+              {known !== "passkey" && key}
+              {mail && (
+                <button
+                  type="button"
+                  className="method-row"
+                  disabled={disabled}
+                  onClick={() => {
+                    setIssue("");
+                    setActive("new-email");
+                  }}
+                >
+                  <Mail size={18} />
+                  <span>
+                    使用邮箱<small>接收 6 位验证码</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              )}
+              {known !== "password" && password}
+            </div>
           </>
         ) : (
-          "使用 SEER 账户进入个人中心。"
+          !known && (
+            <>
+              {git}
+              {key}
+            </>
+          )
         )}
-      </AuthHeading>
-      {github && (
-        <MethodButton
-          method="github"
-          label="使用 GitHub 继续"
-          {...options}
-          outline
-          onBusy={(value) => setBusy(value ? "github" : undefined)}
-        />
-      )}
-      {passkey && (
-        <MethodButton
-          method="passkey"
-          label="使用通行密钥"
-          {...options}
-          outline
-          onBusy={(value) => setBusy(value ? "passkey" : undefined)}
-        />
-      )}
-      <Issue message={issue} />
-      {mail && (github || passkey) && <OtherMethods>或</OtherMethods>}
-    </>
-  );
+        <Issue message={issue} />
+        {!known && mail && (github || passkey) && <OtherMethods>或</OtherMethods>}
+      </>
+    );
   const after = !emailOnly && (
     <>
-      <button
-        type="button"
-        className="auth-link"
-        disabled={disabled}
-        onClick={() => {
-          setIssue("");
-          setActive("password");
-        }}
-      >
-        使用用户名和密码
-      </button>
+      {!known && (mail || github) && <p className="auth-hint">首次登录时将创建账户。</p>}
+      {known === "email" && (
+        <div className="method-choices">
+          {git}
+          {key}
+        </div>
+      )}
+      {!previous && password}
+      {known && (
+        <div className="login-preference">
+          <button
+            type="button"
+            disabled={disabled}
+            className="auth-link"
+            title="此浏览器记住登录方式 30 天。清除后不会退出账户。"
+            onClick={async () => {
+              try {
+                const result = await postIdentity("clear-preference", {});
+                if (result.ok) remember(undefined);
+                else setIssue(problem(result.status));
+              } catch {
+                setIssue(problem(0));
+              }
+            }}
+          >
+            清除登录偏好
+          </button>
+        </div>
+      )}
       {step && cancel}
     </>
   );
@@ -334,7 +441,7 @@ export function AuthForm({ github = false, step, challenge, mail = false, mode }
         </div>
       )}
       <div hidden={busy === "passkey"}>
-        {mail ? (
+        {mail && !previous ? (
           <EmailLogin
             flow={step?.id}
             appName={step?.name}

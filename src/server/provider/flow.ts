@@ -184,7 +184,12 @@ const interaction = z.discriminatedUnion("action", [
     email: z.union([domainEmail, username]),
     password: z.string().min(1).max(128),
   }),
-  z.strictObject({ action: z.literal("consent"), flow: flowId, accept: z.boolean() }),
+  z.strictObject({
+    action: z.literal("consent"),
+    flow: flowId,
+    accept: z.boolean(),
+    shareProfile: z.boolean().optional(),
+  }),
 ]);
 
 export async function interact(app: Identity, req: Request, dispatch: Dispatch) {
@@ -279,6 +284,14 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
     accept: "application/json",
     "content-type": "application/json",
   });
+  // The issuer may narrow a signed request. Never accept scope strings from the browser.
+  const grantedScope =
+    data.action === "consent" && data.accept && data.shareProfile === false
+      ? query.scope
+          .split(" ")
+          .filter((scope) => scope !== "profile")
+          .join(" ")
+      : undefined;
   const body =
     data.action === "login"
       ? { email: data.email, password: data.password }
@@ -286,7 +299,7 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
         ? flow.ticket
           ? { code: data.code }
           : { postLogin: true }
-        : { accept: data.accept };
+        : { accept: data.accept, scope: grantedScope };
   const path =
     data.action === "login"
       ? "/sign-in/email"
@@ -309,6 +322,7 @@ export async function interact(app: Identity, req: Request, dispatch: Dispatch) 
     {
       id: flow.id,
       params,
+      grantedScope,
       nativeChallenge: !!flow.ticket,
       // Never forward a browser-supplied verdict to Better Auth. The session
       // hook or the existing grant transaction verifies this exact assertion.

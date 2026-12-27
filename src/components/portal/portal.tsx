@@ -16,6 +16,7 @@ import { Devices } from "./devices";
 import { Overview } from "./overview";
 import { ProfileSettings } from "./profile";
 import { type Device, type Profile, type Section, sections } from "./sections";
+import { SecurityCheck } from "./security-check";
 import "./account.css";
 
 export function AccountPortal({
@@ -28,7 +29,7 @@ export function AccountPortal({
   section: Section;
   welcome: boolean;
   profile: Profile;
-  security?: { devices: number; keys: PublicKeyInfo[] };
+  security?: { remaining?: number; devices: number; keys: PublicKeyInfo[] };
   edit?: string;
 }) {
   useRestoreGuard();
@@ -157,9 +158,13 @@ export function AccountPortal({
       <main id="account-main" className="ac-content">
         {section === "overview" && <Overview profile={profile} welcome={welcome} />}
         {section === "profile" && <ProfileSettings profile={profile} update={setProfile} />}
-        {section === "security" && security && (
-          <Security profile={profile} {...security} edit={edit} onCodes={setSavingCodes} />
-        )}
+        {section === "security" &&
+          security &&
+          (edit === "check" ? (
+            <SecurityCheck profile={profile} remaining={security.remaining} />
+          ) : (
+            <Security profile={profile} {...security} edit={edit} onCodes={setSavingCodes} />
+          ))}
         {section === "sessions" && <Devices profile={profile} logout={setLogout} />}
         {section === "apps" && <Applications profile={profile} />}
         {section === "consents" && <Consents />}

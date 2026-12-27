@@ -1,3 +1,5 @@
+import {Examples,Frameworks} from "./projects";
+import { EmbeddedGuide } from "./embedded-guide";
 import type { MDXComponents } from "mdx/types";
 import { readPage } from "@/lib/source";
 import { operationMeta } from "@/lib/management";
@@ -12,7 +14,7 @@ import { ManagementReference, OperationDirectory } from "./management-reference"
 import { ComponentDemo, SessionExample, Commands, ReleaseNotes, AccessExample, Embedded } from "./reference";
 
 const icons: Record<string, string> = {
-  quickstarts: "book", sdk: "server", components: "panels", reference: "terminal",
+  embedded: "panels", quickstarts: "book", sdk: "server", components: "panels", reference: "terminal",
   access: "shield", "self-host": "settings", identity: "fingerprint", troubleshooting: "link",
   verification: "shield", management: "terminal", "management/api": "book", "management/mcp": "terminal",
   "management/sdk": "server", "management/permissions": "shield",
@@ -59,6 +61,8 @@ function components(lang: Lang): MDXComponents {
       <Asset name="lock-keyhole"/><div>{children}</div>
     </div>,
     Embedded,
+    Examples:()=> <Examples lang={lang}/>, Frameworks:()=> <Frameworks lang={lang}/>,
+    EmbeddedGuide: () => <EmbeddedGuide lang={lang}/>,
     ComponentDemo: () => <ComponentDemo lang={lang}/>,
     SessionExample: () => <SessionExample lang={lang}/>,
     AccessExample: () => <AccessExample lang={lang}/>,
@@ -73,12 +77,13 @@ function components(lang: Lang): MDXComponents {
 }
 
 const pager: Record<string, [string | null, string | null]> = {
-  quickstarts: ["", "sdk"], sdk: ["quickstarts", "components"], components: ["sdk", "reference"],
+  examples:["embedded","identity"], protect:["access","verification"], frameworks:["quickstarts","sdk"],
+  quickstarts: ["", "frameworks"], sdk: ["frameworks", "embedded"], embedded:["sdk","examples"], components: ["verification", "reference"],
   reference: ["components", "troubleshooting"], oidc: ["reference", "troubleshooting"],
-  identity: ["quickstarts", "access"], access: ["identity", "sdk"], troubleshooting: ["reference", "self-host"],
+  identity: ["examples", "access"], access: ["identity", "protect"], troubleshooting: ["reference", "self-host"],
   "self-host": ["troubleshooting", "releases"], releases: ["self-host", "quickstarts"],
   start: ["", "quickstarts"], manage: ["self-host", "access"],
-  verification: ["identity", "access"],
+  verification: ["protect", "components"],
   management: [null, "management/api"], "management/api": ["management", "management/mcp"],
   "management/mcp": ["management/api", null], "management/sdk": ["management/api", "management/permissions"],
   "management/permissions": ["management/sdk", "management/api"],
@@ -97,7 +102,7 @@ export function Article({ lang, path }: { lang: Lang; path: string }) {
     : path === "components" ? (zh ? "界面组件" : "UI components")
     : path === "reference" ? (zh ? "API 参考" : "API reference")
     : sections.find(s => s.pages.includes(path))?.[lang];
-  return <div className="reading container">
+  return <div className={operation ? "reading container api-reading" : "reading container"}>
     <div className="rail"><Sidebar lang={lang} path={path}/></div>
     <main id="main" className={"article " + (management ? "management" : path)}>
       <div className="article-nav">
@@ -109,7 +114,7 @@ export function Article({ lang, path }: { lang: Lang; path: string }) {
         <MobileCrumb lang={lang} path={path}/>
         {operation && <DocLink href={url(lang, "management/permissions") + "#scopes"}>{zh ? "全部接口" : "All endpoints"}<Asset name="right"/></DocLink>}
       </div>
-      {path !== "quickstarts" && path !== "components" && <><h1>{title}</h1><p className="intro">{description}</p></>}
+      {path !== "quickstarts" && path !== "components" && <><h1>{title}</h1>{operation && <p className="intro">{description}</p>}</>}
       <div className="prose">
         {operation ? <ManagementReference lang={lang} operation={operation}/> : <page.body components={components(lang)}/>}
       </div>

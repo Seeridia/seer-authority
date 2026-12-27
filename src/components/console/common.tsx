@@ -36,15 +36,17 @@ import { useAdmin } from "./proof";
 
 export function Heading({
   title,
+  mobile = false,
   description,
   children,
 }: {
   title: string;
+  mobile?: boolean;
   description?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="adm-heading adm-between adm-wide">
+    <div className={mobile ? "adm-heading adm-between" : "adm-heading adm-between adm-wide"}>
       <div>
         <h1>{title}</h1>
         {description && <p>{description}</p>}

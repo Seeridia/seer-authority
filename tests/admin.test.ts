@@ -4,6 +4,7 @@ import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { groupsOf } from "@/server/access/rules";
 import { record } from "@/server/admin/audit";
 import { catalog } from "@/server/admin/catalog";
 import { deliverCredentials } from "@/server/admin/delivery";
@@ -113,7 +114,9 @@ function code(user: Member, step = 0) {
 }
 const formContexts = new WeakMap<Member, string>();
 async function open(user: Member, step = 0) {
-  const result = await request(user, "session", "POST", { code: code(user, step) });
+  const result = await request(user, "session", "POST", {
+    code: code(user, step),
+  });
   assert.equal(result.status, 200);
   const session = sessionCookie(result.headers);
   assert.ok(session.startsWith("__Host-seer.admin="));
@@ -147,7 +150,9 @@ test("V10 · private ingress, center session, independent role, verified admin c
       ])
     ).rows[0].last_active.getTime();
   const seen = await activity();
-  const found = await request(admin, "users/search", "POST", { q: regular.email });
+  const found = await request(admin, "users/search", "POST", {
+    q: regular.email,
+  });
   assert.equal(found.status, 200);
   assert.equal((await found.json()).items[0].id, regular.id);
   assert.equal((await request(admin, "users/search", "POST", { limit: 101 })).status, 400);
@@ -160,7 +165,11 @@ test("V10 · private ingress, center session, independent role, verified admin c
   assert.equal((await request(admin, "users?limit=101")).status, 400);
   assert.equal((await request(admin, "users", "GET", undefined, { cookie: prior })).status, 403);
   assert.equal(
-    (await request(admin, "session", "DELETE", undefined, { origin: "https://bad.test" })).status,
+    (
+      await request(admin, "session", "DELETE", undefined, {
+        origin: "https://bad.test",
+      })
+    ).status,
     403,
   );
   await database.pool.query(
@@ -201,15 +210,24 @@ test("V13 · challenge binds body, version, key and authenticated device, then e
   assert.equal(detail.status, "disabled");
   assert.equal(detail.version, 2);
   assert.equal(
-    (await request(admin, path, "PATCH", body, { ...headers, "idempotency-key": randomUUID() }))
-      .status,
+    (
+      await request(admin, path, "PATCH", body, {
+        ...headers,
+        "idempotency-key": randomUUID(),
+      })
+    ).status,
     412,
   );
   const log = await (await request(admin, `audit?target=${target.id}&decision=allowed`)).json();
   assert.equal(log.items.length, 1);
   assert.equal(log.items[0].reason, "access_removed");
   const receipt = await (await request(admin, `operations/${log.items[0].operationId}`)).json();
-  assert.deepEqual(receipt.notifications, { total: 0, pending: 0, failed: 0, confirmed: 0 });
+  assert.deepEqual(receipt.notifications, {
+    total: 0,
+    pending: 0,
+    failed: 0,
+    confirmed: 0,
+  });
   assert.equal((await request(target, "/me/sessions")).status, 403);
 });
 
@@ -261,16 +279,26 @@ test("V13 · audit failure rolls back both revoke and consumption, and a swapped
   );
   try {
     assert.equal((await run()).status, 503);
-    assert.ok(await server.auth.api.getSession({ headers: new Headers({ cookie: owner.cookie }) }));
+    assert.ok(
+      await server.auth.api.getSession({
+        headers: new Headers({ cookie: owner.cookie }),
+      }),
+    );
   } finally {
     await database.pool.query("ALTER TABLE audit_event DROP CONSTRAINT fail_audit");
   }
   assert.equal((await run()).status, 202);
   assert.equal(
-    await server.auth.api.getSession({ headers: new Headers({ cookie: owner.cookie }) }),
+    await server.auth.api.getSession({
+      headers: new Headers({ cookie: owner.cookie }),
+    }),
     null,
   );
-  assert.ok(await server.auth.api.getSession({ headers: new Headers({ cookie: other.cookie }) }));
+  assert.ok(
+    await server.auth.api.getSession({
+      headers: new Headers({ cookie: other.cookie }),
+    }),
+  );
   await assert.rejects(database.pool.query("delete from audit_event"));
 });
 test("V13/V22 · only an approved callback is registered, delivery read-back, real login then rotate exactly once", async (t) => {
@@ -302,14 +330,26 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   };
   for (const input of [
     { ...restricted, application: "another-app" },
-    { ...restricted, policy: { purpose: "reader", private: false, group: null, listed: true } },
     {
       ...restricted,
-      policy: { purpose: "admin", private: false, group: "editors", listed: false },
+      policy: { purpose: "reader", private: false, group: null, listed: true },
+    },
+    {
+      ...restricted,
+      policy: {
+        purpose: "admin",
+        private: false,
+        group: "editors",
+        listed: false,
+      },
     },
   ]) {
     assert.equal(
-      (await request(admin, "clients", "POST", input, { "idempotency-key": randomUUID() })).status,
+      (
+        await request(admin, "clients", "POST", input, {
+          "idempotency-key": randomUUID(),
+        })
+      ).status,
       400,
     );
   }
@@ -448,11 +488,16 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
     server.handle(
       new Request(`${serviceOrigin}/internal/v1/access/${op}`, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${key}`,
+        },
         body: JSON.stringify(body),
       }),
     );
-  const admission = await access("exchange", client.service, { idToken: result.tokens.id_token });
+  const admission = await access("exchange", client.service, {
+    idToken: result.tokens.id_token,
+  });
   assert.equal(admission.status, 201);
   const { accessId } = await admission.json();
   const check = () => access("check", client.service, { accessId });
@@ -467,7 +512,9 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   });
   assert.notEqual(loginAgain.pathname, "/consent");
   const second = await rp.redeem(loginAgain, again.checks);
-  const extra = await access("exchange", client.service, { idToken: second.tokens.id_token });
+  const extra = await access("exchange", client.service, {
+    idToken: second.tokens.id_token,
+  });
   assert.equal(extra.status, 201);
   const secondId = (await extra.json()).accessId;
   const closer = await operator("signout");
@@ -498,8 +545,13 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   const [single] = logoutNotices.items;
   assert.equal(single.accessId, secondId);
   assert.equal(
-    (await access("notices", client.service, { action: "ack", id: single.id, lease: single.lease }))
-      .status,
+    (
+      await access("notices", client.service, {
+        action: "ack",
+        id: single.id,
+        lease: single.lease,
+      })
+    ).status,
     204,
   );
   const nextLogin = await rp.begin();
@@ -564,7 +616,12 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
   const next = JSON.parse(await readFile(output, "utf8"));
   const progress = async () =>
     (await (await request(rotateAdmin, `operations/${job.operationId}`)).json()).notifications;
-  assert.deepEqual(await progress(), { total: 1, pending: 1, failed: 0, confirmed: 0 });
+  assert.deepEqual(await progress(), {
+    total: 1,
+    pending: 1,
+    failed: 0,
+    confirmed: 0,
+  });
   const [notice] = (await (await access("notices", next.serviceToken, { action: "claim" })).json())
     .items;
   assert.equal(notice.accessId, accessId);
@@ -578,14 +635,22 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
     ).status,
     204,
   );
-  assert.deepEqual(await progress(), { total: 1, pending: 0, failed: 0, confirmed: 1 });
+  assert.deepEqual(await progress(), {
+    total: 1,
+    pending: 0,
+    failed: 0,
+    confirmed: 1,
+  });
   assert.ok(stored.clientSecret !== next.clientSecret && stored.serviceToken !== next.serviceToken);
   assert.deepEqual(await (await rotate()).json(), job);
   const detail = await (await request(admin, endpoint)).text();
   assert.ok(!detail.includes(next.clientSecret) && !detail.includes(stored.serviceToken));
   const old = await rp.begin();
   const approval = await browser.visit(old.url);
-  const redirect = await browser.submit(approval, { action: "consent", accept: true });
+  const redirect = await browser.submit(approval, {
+    action: "consent",
+    accept: true,
+  });
   await assert.rejects(rp.redeem(redirect, old.checks));
   const replacement = await relyingParty(
     `${origin}/api/auth`,
@@ -636,6 +701,17 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
     ).status,
     400,
   );
+  const designer = await operator("iconeditor");
+  await open(designer);
+  const beforeIcon = await (await request(designer, endpoint)).json();
+  const iconPixels = Buffer.alloc(4096, 128).toString("base64");
+  const editIcon = await authorize(designer, endpoint, "PATCH", { iconPixels }, beforeIcon.version);
+  assert.equal((await editIcon()).status, 200);
+  const afterIcon = await (await request(designer, endpoint)).json();
+  assert.equal(afterIcon.iconPixels, iconPixels);
+  assert.equal(afterIcon.version, beforeIcon.version + 1);
+  assert.equal(afterIcon.enabled, beforeIcon.enabled);
+  assert.deepEqual(afterIcon.scopes, beforeIcon.scopes);
 });
 test("V10 · two concurrent demotions cannot retire the last recoverable administrator", async () => {
   const a = await operator("firstadmin"),
@@ -1032,12 +1108,20 @@ test("A0 · password and TOTP create only a private, device-bound management ses
     404,
   );
   assert.equal(
-    (await request(browser, "session/login", "POST", input, { origin: "https://unknown.test" }))
-      .status,
+    (
+      await request(browser, "session/login", "POST", input, {
+        origin: "https://unknown.test",
+      })
+    ).status,
     403,
   );
   assert.equal(
-    (await request(browser, "session/login", "POST", { ...input, password: "wrong" })).status,
+    (
+      await request(browser, "session/login", "POST", {
+        ...input,
+        password: "wrong",
+      })
+    ).status,
     401,
   );
   assert.equal(
@@ -1059,7 +1143,12 @@ test("A0 · password and TOTP create only a private, device-bound management ses
   browser.cookie = sessionCookie(start.headers);
   assert.equal((await request(browser, "overview")).status, 401);
   assert.equal(
-    (await request(browser, "session/verify", "POST", { ...body, ticket: "a".repeat(24) })).status,
+    (
+      await request(browser, "session/verify", "POST", {
+        ...body,
+        ticket: "a".repeat(24),
+      })
+    ).status,
     403,
   );
   const pair = await Promise.all([verify(), verify()]);
@@ -1092,7 +1181,11 @@ test("A0 · password and TOTP create only a private, device-bound management ses
     admin.id,
   );
   assert.equal(
-    (await request(browser, "users", "GET", undefined, { "x-seer-private-ingress": "" })).status,
+    (
+      await request(browser, "users", "GET", undefined, {
+        "x-seer-private-ingress": "",
+      })
+    ).status,
     404,
   );
   const history = await (
@@ -1188,7 +1281,9 @@ test("A0 · a console challenge cannot survive role changes, replacement or a fa
 test("A1–A3 · MFA, activity and group filters use real factors; placeholder email is not searchable", async () => {
   const admin = await operator("directoryreview");
   const suspended = await operator("suspendedfactor");
-  const subject = await registerUser(server, "githubmember", { group: "report-managers" });
+  const subject = await registerUser(server, "githubmember", {
+    group: "report-managers",
+  });
   await open(admin);
   const address = placeholderEmail(subject.id);
   await database.pool.query(
@@ -1237,8 +1332,12 @@ test("A1–A3 · MFA, activity and group filters use real factors; placeholder e
   assert.equal((await search({ q: address })).total, 0);
   assert.equal((await search({ q: ".invalid" })).total, 0);
   assert.equal(
-    (await search({ q: "github.member", since: new Date(Date.now() + 3600000).toISOString() }))
-      .total,
+    (
+      await search({
+        q: "github.member",
+        since: new Date(Date.now() + 3600000).toISOString(),
+      })
+    ).total,
     0,
   );
   assert.equal((await request(admin, "users?q=ignored")).status, 400);
@@ -1292,7 +1391,9 @@ test("A1–A3 · MFA, activity and group filters use real factors; placeholder e
 test("A4 · replacing groups is atomic, versioned and auditable, including new and empty groups", async () => {
   const admin = await operator("multiowner");
   const remover = await operator("multiremover");
-  const member = await registerUser(server, "multitarget", { group: "report-managers" });
+  const member = await registerUser(server, "multitarget", {
+    group: "report-managers",
+  });
   await open(admin);
   await open(remover);
   const path = `users/${member.id}/groups`;
@@ -1407,8 +1508,20 @@ test("A7/A8 · searchable audit, owner-only operation history and retrying just 
   const common = { clientId, operationId: first.operationId };
   await server.db.insert(outbox).values([
     { ...common, id, accessId: randomUUID(), state: "failed", attempts: 6 },
-    { ...common, id: randomUUID(), accessId: randomUUID(), state: "sent", sentAt: new Date() },
-    { ...common, id: randomUUID(), accessId: randomUUID(), state: "leased", lease: randomUUID() },
+    {
+      ...common,
+      id: randomUUID(),
+      accessId: randomUUID(),
+      state: "sent",
+      sentAt: new Date(),
+    },
+    {
+      ...common,
+      id: randomUUID(),
+      accessId: randomUUID(),
+      state: "leased",
+      lease: randomUUID(),
+    },
     { ...common, id: randomUUID(), accessId: randomUUID(), state: "ready" },
     {
       ...common,
@@ -1459,7 +1572,12 @@ test("A7/A8 · searchable audit, owner-only operation history and retrying just 
     ).rows[0].last_active.getTime();
   const seen = await activity();
   const audit = async (body: object) => (await request(admin, "audit/search", "POST", body)).json();
-  const filter = { q: "Notify notice-", actor: admin.id, action: "group.create", limit: 1 };
+  const filter = {
+    q: "Notify notice-",
+    actor: admin.id,
+    action: "group.create",
+    limit: 1,
+  };
   const events = await audit(filter);
   assert.equal(events.total, 2);
   assert.equal(events.items[0].actorName, admin.name);
@@ -1472,7 +1590,12 @@ test("A7/A8 · searchable audit, owner-only operation history and retrying just 
   assert.equal((await audit({ q: "Notify %" })).total, 0);
   assert.equal((await request(admin, "audit?q=search")).status, 400);
   assert.equal(
-    (await request(admin, "audit/search", "POST", { actor: admin.id, secret: true })).status,
+    (
+      await request(admin, "audit/search", "POST", {
+        actor: admin.id,
+        secret: true,
+      })
+    ).status,
     400,
   );
   assert.equal(await activity(), seen);
@@ -1487,5 +1610,42 @@ test("A7/A8 · searchable audit, owner-only operation history and retrying just 
       id,
     ])
   ).rows[0];
-  assert.deepEqual(row, { state: "ready", attempts: 0, version: item.version + 1 });
+  assert.deepEqual(row, {
+    state: "ready",
+    attempts: 0,
+    version: item.version + 1,
+  });
+});
+
+test("Member expiry requires proof, excludes expired accounts, permits explicit rejoin", async () => {
+  const operatorA = await operator("termadd"),
+    operatorB = await operator("termchange"),
+    operatorC = await operator("termrenew");
+  const subject = await operator("termuser", false);
+  await Promise.all([open(operatorA), open(operatorB), open(operatorC)]);
+  const path = `groups/report-managers/members/${subject.id}`;
+  const join = await authorize(operatorA, path, "PUT", undefined, 1);
+  assert.equal((await join()).status, 204);
+  const until = new Date(Date.now() + 3600_000).toISOString();
+  const update = await authorize(operatorB, path, "PATCH", { until, note: "Temporary access" }, 2);
+  assert.equal((await update()).status, 204);
+  const details = async () => (await request(operatorB, `users/${subject.id}`)).json();
+  assert.equal((await details()).version, 3);
+  const list = async () => (await request(operatorB, "users?group=report-managers")).json();
+  const row = (await list()).items.find((x: { id: string }) => x.id === subject.id);
+  assert.equal(row.expirations["report-managers"].note, "Temporary access");
+  assert.deepEqual(await groupsOf(server.db, subject.id), ["report-managers"]);
+  await database.pool.query(
+    "update membership set expires_at=now()-interval '1s' where user_id=$1",
+    [subject.id],
+  );
+  assert.deepEqual(await groupsOf(server.db, subject.id), []);
+  assert.deepEqual((await details()).groups, []);
+  assert.equal(
+    (await list()).items.some((x: { id: string }) => x.id === subject.id),
+    false,
+  );
+  const renew = await authorize(operatorC, path, "PUT", undefined, 3);
+  assert.equal((await renew()).status, 204);
+  assert.deepEqual((await details()).groups, ["report-managers"]);
 });

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useMemo, useEffect, useState, type ReactNode } from "react";
 import { embeddedRequirement, frontend, frontends, previewInstall, previewNotice, previewPackages, pythonInstall, type Pair } from "@/lib/examples";
 import { authority, authorityVersion, prefix, previewVersion, sdk, url, type Lang } from "@/lib/navigation";
 import { DocLink, useVersion, readPreference, savePreference } from "./preferences";
 import contracts from "@/lib/sdk-contract.json";
 import { Asset } from "./asset";
+import { Playground } from "./embedded-guide";
 import { Code } from "./code";
 import { CopyButton } from "./controls";
 
@@ -39,7 +40,7 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
   useEffect(() => {
     if (vue && location.hash && location.hash !== "#example") document.querySelector(":target")?.scrollIntoView();
   }, [vue]);
-  const preview = <div className="preview" id="preview" data-section={zh ? "预览" : "Preview"}>
+  const buttonPreview = <div className="preview" id={contract.embedded?"button-preview":"preview"} data-section={zh ? "按钮状态" : "Button states"}>
     <button className="sign" onClick={() => setPhase(phase === "idle" ? "waiting" : "idle")}>
       <Asset name="flower-button"/><span role="status">{states[phase as keyof typeof states]}</span>
     </button>
@@ -50,10 +51,10 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
     </label>
     {phase !== "idle" && <small>{zh ? "仅示意，不发起登录或读取账户。" : "Illustration only. No login or account lookup."}</small>}
   </div>;
+  const preview = <>{contract.embedded && <Playground lang={lang}/>}{buttonPreview}</>;
   return <div data-front={front}>
     <h1>{vue ? (zh ? "在 Vue 中使用登录按钮" : "Sign-in button for Vue") : front === "browser" ? "mountSignIn" : "SignInButton"}</h1>
-    <p className="intro">{vue ? (zh ? "在应用入口注册 SeerAuth，然后在组件中使用 SignInButton。" : "Register SeerAuth at startup and render SignInButton.") :
-      zh ? `在 ${frontends[front]} 页面中添加 SEER 登录按钮。` : `Add SEER sign-in to a ${frontends[front]} page.`}</p>
+
     {!vue && preview}
     <div id="example" className="tabs" data-section={vue ? undefined : zh ? "示例" : "Example"}>
       {(["react", "vue", "svelte", "browser"] as const).map(id => <button key={id} aria-pressed={front === id}
@@ -148,47 +149,48 @@ export function SessionExample({ lang }: { lang: Lang }) {
   </>;
 }
 
-function PreviewPackages({ lang }: { lang: Lang }) {
+function PreviewPackages({ lang, version }: { lang: Lang; version: typeof previewVersion | "0.3.0" }) {
+  const packages = useMemo(() => previewPackages(version), [version]);
   const zh = lang === "zh";
-  const [selected, setSelected] = useState<(typeof previewPackages)[number] | undefined>(previewPackages[0]);
+  const [selected, setSelected] = useState<(typeof packages)[number] | undefined>(packages[0]);
   useEffect(() => {
     function sync() {
       const value = new URLSearchParams(location.search).get("package") ?? "";
-      setSelected(value ? previewPackages.find(pkg => [pkg.id, pkg.name, pkg.spec, pkg.name.replace("@seeridia/", "")].includes(value)) : previewPackages[0]);
+      setSelected(value ? packages.find(pkg => [pkg.id, pkg.name, pkg.spec, pkg.name.replace("@seeridia/", "")].includes(value)) : packages[0]);
     }
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [packages]);
   const target = selected?.id === "mcp" ? "management/mcp" : ["management", "python"].includes(selected?.id ?? "")
     ? "management/sdk" : "quickstarts";
   return <div className="sdk-install" data-package={selected?.id}>
     <p className="callout warn">{previewNotice[lang]}{" "}
-      <DocLink href={url(lang, "releases") + "?version=" + previewVersion + "#selected-release"}>
+      <DocLink href={url(lang, "releases") + "?version=" + version + "#selected-release"}>
         {zh ? "下载与校验归档" : "Download and verify archives"}
       </DocLink>
     </p>
     {!selected && <p role="status">{zh ? "此版本不包含链接指定的包。请重新选择。" : "This version does not include the requested package. Choose another package."}</p>}
     <label>{zh ? "选择安装包" : "Choose a package"}
       <select value={selected?.id ?? ""} onChange={event => {
-        const pkg = previewPackages.find(item => item.id === event.target.value)!;
+        const pkg = packages.find(item => item.id === event.target.value)!;
         setSelected(pkg);
         const address = new URL(location.href);
-        address.searchParams.set("version", previewVersion);
+        address.searchParams.set("version", version);
         address.searchParams.set("package", pkg.id);
         history.replaceState(history.state, "", address);
       }}>
         {!selected && <option value="" disabled>{zh ? "请选择" : "Select a package"}</option>}
-        {previewPackages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
+        {packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
       </select>
     </label>
-    {selected && <><Code lang={lang} title={selected.spec}>{previewInstall(selected.id) + "\n" +
+    {selected && <><Code lang={lang} title={selected.spec}>{previewInstall(selected.id, "npm", version) + "\n" +
       (selected.id === "python" ? "python -m pip show seer-authority" : "npm ls " + selected.name + " --depth=0")}</Code>
     <details className="schema-details">
-      <summary>{zh ? "从 GitHub Releases v0.3.0 安装" : "Install from GitHub Releases v0.3.0"}</summary>
-      <Code lang={lang} title="GitHub Releases · v0.3.0">{previewInstall(selected.id, "release")}</Code>
+      <summary>{zh ? "从 GitHub Releases v" + version + " 安装" : "Install from GitHub Releases v" + version}</summary>
+      <Code lang={lang} title={"GitHub Releases · v" + version}>{previewInstall(selected.id, "release", version)}</Code>
     </details>
-    <DocLink href={url(lang, target) + "?version=" + previewVersion + (selected.id === "python" ? "#python" : "")}>
+    <DocLink href={url(lang, target) + "?version=" + version + (selected.id === "python" ? "#python" : "")}>
       {target === "management/mcp" ? (zh ? "接入 MCP" : "Connect MCP") : target === "management/sdk"
         ? (zh ? "使用管理 SDK" : "Use the management SDK") : (zh ? "快速开始" : "Quickstart")} <Asset name="right"/>
     </DocLink></>}
@@ -200,8 +202,8 @@ export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python
   const zh = lang === "zh";
   const { frameworks, frontends, modes } = contracts[release];
   const [framework, setFramework] = useState("express");
-  const preview = release === previewVersion;
-  if (preview && name === "browser") return <PreviewPackages lang={lang}/>;
+  const preview = release === previewVersion || release === "0.3.0";
+  if (preview && name === "browser") return <PreviewPackages key={release} lang={lang} version={release}/>;
   const front = framework === "next" ? "react" : framework === "nuxt" ? "vue" : "html";
   const commands = {
     browser: `npm install --save-exact @seeridia/authority@${release}`,
@@ -234,7 +236,7 @@ npx create-authority doctor --offline --embedded`}</Code>
     {name === "cli" && preview && <>
       <p>{zh ? "0.3.0 新增管理命令和 MCP 占位配置。在受信任的本机运行，配置令牌后再查询应用。" :
         "0.3.0 adds management commands and an MCP template. Run locally on a trusted device. Configure the token before listing apps."}</p>
-      <Code lang={lang} title="@seeridia/create-authority@0.3.0">{"npx create-authority mcp config\nnpx create-authority management list-apps --limit 10"}</Code>
+      <Code lang={lang} title={"@seeridia/create-authority@" + release}>{"npx create-authority mcp config\nnpx create-authority management list-apps --limit 10"}</Code>
     </>}
     {name === "cli" && <a href={sdk + "/releases/download/v" + release + "/seeridia-create-authority-" + release + ".tgz"}>GitHub Release · CLI {release}</a>}
     {name === "python" && <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI · {zh ? "预期版本" : "Expected version"} {release}</a>}
@@ -256,7 +258,7 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   }, []);
   function showAuthority(active: boolean) {
     const address = new URL(location.href);
-    address.hash = active ? "authority" : release === previewVersion ? "management-release" : "embedded-release";
+    address.hash = active ? "authority" : release === previewVersion ? "layout-release" : release === "0.3.0" ? "management-release" : release === "0.2.0" ? "embedded-release" : release === "0.1.4" ? "brand-kit" : "preview-release";
     history.replaceState(history.state, "", address);
     setServer(active);
   }
@@ -272,10 +274,14 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
       <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
       <p><DocLink href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</DocLink></p>
     </> : <>
+      <h2 id="layout-release">0.4.0　·　{zh ? "登录布局与主题" : "Sign-in layout and theme"}</h2>
+      <p>{zh ? "同页登录支持设置布局和主题。用户可以选择分享哪些个人资料。" :
+        "Choose a layout and theme for embedded sign-in. Users can select which profile details to share."}</p>
+      <DocLink href={url(lang, "embedded") + "?version=" + previewVersion}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
       <h2 id="management-release">0.3.0　·　{zh ? "管理 SDK 预发布版" : "Management SDK prerelease"}</h2>
       <p>{zh ? "新增 Node.js 和 Python 管理客户端、本机 MCP 服务与 CLI 管理命令。" :
         "Adds Node.js and Python management clients, a local MCP server and CLI management commands."}</p>
-      <DocLink href={url(lang, "sdk") + "?version=" + previewVersion + "#packages"}>{zh ? "选择安装包" : "Choose a package"} <Asset name="open"/></DocLink>
+      <DocLink href={url(lang, "sdk") + "?version=0.3.0#packages"}>{zh ? "选择安装包" : "Choose a package"} <Asset name="open"/></DocLink>
       <h2 id="embedded-release">0.2.0　·　{zh ? "同页登录" : "Embedded sign-in"}</h2>
       <p>{zh ? "浏览器和框架按钮支持同页登录，Node.js 与 Python 后端负责确认本站会话。CLI 可生成前端示例并检查登录框配置。浏览器包新增八组横竖版 SVG。" :
         "Browser and framework buttons support embedded sign-in with Node.js and Python backends. The CLI generates frontend examples and checks frame settings. The browser package adds eight pairs of portrait and landscape SVGs."}</p>

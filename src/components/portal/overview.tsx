@@ -2,12 +2,17 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useResource } from "@/components/workspace";
 import { RecentActivity } from "./activity";
 import { AppShortcuts } from "./applications";
-import { Icon, More, Panel, Row } from "./common";
-import type { Profile } from "./sections";
+import { Icon, Initial, More, Panel, Row, shortTime } from "./common";
+import type { Device, Profile } from "./sections";
 
 export function Overview({ profile, welcome }: { profile: Profile; welcome: boolean }) {
+  const sessions = useResource<{ items: Device[] }>("me/sessions");
+  const latest = sessions.data?.items
+    .filter((d) => !d.current && Date.parse(d.createdAt) > Date.now() - 86400_000)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   const [joined, setJoined] = useState(welcome);
   const githubOnly =
     profile.github &&
@@ -20,12 +25,12 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
     <>
       <header className="ac-hero">
         <div>
+          <Initial name={profile.name} avatar={profile.avatar} />
           <h1>
-            你好，<bdi>{profile.name}</bdi>
+            <bdi>{profile.name}</bdi>
           </h1>
           <p>
             <bdi>{profile.username ? `@${profile.username}` : profile.email}</bdi>
-            {profile.github && <span className="ac-desktop">　·　已关联 GitHub</span>}
           </p>
           <More href="/account/profile">编辑个人资料</More>
         </div>
@@ -34,50 +39,62 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
       <AppShortcuts />
       <div className="ac-columns ac-home">
         <RecentActivity />
-        {githubOnly ? (
-          <Panel title="添加备用登录方式" className="ac-backup">
-            <p>
-              {email
-                ? "仅绑定了 GitHub。添加邮箱后，也可以用验证码登录。"
-                : "你目前只能用 GitHub 登录。添加通行密钥后，也可以用设备解锁方式登录。"}
-            </p>
-            <a className="ac-link ac-mobile" href={backup}>
-              {email ? "添加邮箱" : "添加通行密钥"}
-              <Icon name="arrow" />
-            </a>
-            <Button className="ac-desktop" nativeButton={false} render={<a href={backup} />}>
-              <Icon name={email ? "mail-action" : "fingerprint"} />
-              {email ? "验证邮箱" : "添加通行密钥"}
-            </Button>
-            {joined ? (
-              <button
-                className="ac-link"
-                type="button"
-                onClick={() => {
-                  history.replaceState(history.state, "", "/account/overview");
-                  setJoined(false);
-                }}
-              >
-                进入概览
-              </button>
-            ) : (
-              <a className="ac-link ac-desktop" href="/account/apps">
-                先查看应用
+        <div className="ac-alerts">
+          {latest && (
+            <Panel title="安全提醒">
+              <Row
+                href="/account/security?edit=check"
+                title="查看新设备"
+                icon={<Icon name="monitor" />}
+                detail={`${shortTime(latest.createdAt)} · ${latest.label}`}
+              />
+            </Panel>
+          )}
+          {githubOnly ? (
+            <Panel title="添加备用登录方式" className="ac-backup">
+              <p>
+                {email
+                  ? "仅绑定了 GitHub。添加邮箱后，也可以用验证码登录。"
+                  : "目前只能用 GitHub 登录。"}
+              </p>
+              <a className="ac-link ac-mobile" href={backup}>
+                {email ? "添加邮箱" : "添加通行密钥"}
+                <Icon name="arrow" />
               </a>
-            )}
-          </Panel>
-        ) : (
-          <Panel title="登录与安全" className="ac-desktop">
-            <p>
-              {profile.mfa
-                ? "已开启双重验证。你可以检查设备和应用的登录状态。"
-                : "添加验证器，登录时再输入一次动态码。"}
-            </p>
-            <More href={profile.mfa ? "/account/sessions" : "/account/security?edit=factor"}>
-              {profile.mfa ? "查看设备" : "开启双重验证"}
-            </More>
-          </Panel>
-        )}
+              <Button className="ac-desktop" nativeButton={false} render={<a href={backup} />}>
+                <Icon name={email ? "mail-action" : "fingerprint"} />
+                {email ? "验证邮箱" : "添加通行密钥"}
+              </Button>
+              {joined ? (
+                <button
+                  className="ac-link"
+                  type="button"
+                  onClick={() => {
+                    history.replaceState(history.state, "", "/account/overview");
+                    setJoined(false);
+                  }}
+                >
+                  进入概览
+                </button>
+              ) : (
+                <a className="ac-link ac-desktop" href="/account/apps">
+                  先查看应用
+                </a>
+              )}
+            </Panel>
+          ) : (
+            <Panel title="登录与安全" className="ac-desktop">
+              <p>
+                {profile.mfa
+                  ? "已开启双重验证。你可以检查设备和应用的登录状态。"
+                  : "添加验证器，登录时再输入一次动态码。"}
+              </p>
+              <More href={profile.mfa ? "/account/sessions" : "/account/security?edit=factor"}>
+                {profile.mfa ? "查看设备" : "开启双重验证"}
+              </More>
+            </Panel>
+          )}
+        </div>
       </div>
       <nav aria-label="账户快捷操作" className="ac-mobile ac-rows">
         <Row icon={<Icon name="fingerprint" />} title="登录与安全" href="/account/security" />

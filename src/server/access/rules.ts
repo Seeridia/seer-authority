@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   type Application,
   type Book,
@@ -16,7 +16,10 @@ export async function published(db: Database) {
     .from(publishedAccess)
     .orderBy(desc(publishedAccess.version))
     .limit(1);
-  return { version: row?.version ?? 1, book: row ? bookSchema.parse(row.document) : emptyBook() };
+  return {
+    version: row?.version ?? 1,
+    book: row ? bookSchema.parse(row.document) : emptyBook(),
+  };
 }
 export async function privateRequired(db: Database, clientId: string) {
   return (await published(db)).book.apps.some((x) => x.clientId === clientId && x.privateNetwork);
@@ -38,9 +41,14 @@ export function application(row: AppRow, name = "", redirects: string[] = []): A
     redirects,
   };
 }
+// A single database clock for directory reads, policy simulation and live access.
+export const activeMembership = sql`(${membership.expiresAt} is null or ${membership.expiresAt} > statement_timestamp())`;
 export async function groupsOf(tx: Database, userId: string) {
   return (
-    await tx.select({ key: membership.group }).from(membership).where(eq(membership.userId, userId))
+    await tx
+      .select({ key: membership.group })
+      .from(membership)
+      .where(and(eq(membership.userId, userId), activeMembership))
   ).map((x) => x.key);
 }
 export function membershipAllows(book: Book, app: Application, id: string, groups: string[]) {

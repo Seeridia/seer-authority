@@ -13,7 +13,8 @@ async function pageAt(page: Page, origin: string, path: string) {
   if (["/sign-in", "/challenge", "/consent"].includes(path)) {
     assert.deepEqual([...url.searchParams.keys()], ["flow"]);
     assert.match(url.searchParams.get("flow") ?? "", /^[\w-]{24}$/);
-    if (path === "/sign-in") await page.locator("#address:enabled").waitFor();
+    if (path === "/sign-in")
+      await page.locator("#address:enabled,.login-preference button:enabled").first().waitFor();
     else if (path === "/challenge") await page.locator("#code:enabled").waitFor();
     else await button(page, "允许并继续").waitFor();
   } else assert.equal(url.search, "");
@@ -157,7 +158,7 @@ export async function exercise(
   await pageAt(page, lab.origin, "/sign-in");
   assert.ok(response?.headers()["cache-control"]?.includes("no-store"));
   assert.equal(response?.headers()["referrer-policy"], "no-referrer");
-  await page.getByRole("heading", { name: "登录或注册" }).waitFor();
+  await page.getByRole("heading", { name: /^登录 .*Blog/ }).waitFor();
   assert.match(await page.locator(".auth-heading").innerText(), /Blog/);
   await layout(page, "login-desktop");
   const brand = page.locator(".auth-toolbar .seer-brand");
@@ -212,6 +213,9 @@ export async function exercise(
   await signIn(page, user);
   await pageAt(page, lab.origin, "/consent");
   await layout(page, "consent-desktop");
+  const shareProfile = page.getByRole("switch", { name: "名称和头像" });
+  assert.equal(await shareProfile.isChecked(), false);
+  await shareProfile.check();
   await button(page, "允许并继续").press("Enter");
   phase("A callback and grant");
   await pageAt(page, lab.reader, "/draft");
@@ -239,7 +243,12 @@ export async function exercise(
   await button(page, "退出").click();
   await button(page, "退出当前设备").click();
   await page.waitForURL(`${lab.origin}/sign-in`);
+  await button(page, "清除登录偏好").waitFor();
+  await button(page, "清除登录偏好").click();
   await page.locator("#address:enabled").waitFor();
+  await page.reload();
+  await page.locator("#address:enabled").waitFor();
+  assert.equal(await button(page, "清除登录偏好").count(), 0);
   assert.ok(reader.results.deliveries >= 1);
   assert.ok(reader.results.accepted >= 1);
   assert.equal(reader.sessions(), 0);
@@ -316,6 +325,9 @@ export async function exercise(
   await button(phone, "验证").click();
   await pageAt(phone, lab.origin, "/consent");
   await layout(phone, "consent-mobile");
+  await button(phone, "允许并继续").waitFor();
+  if (await phone.getByRole("switch", { name: "名称和头像" }).count())
+    await phone.getByRole("switch", { name: "名称和头像" }).check();
   await button(phone, "允许并继续").click();
   await pageAt(phone, lab.reader, "/account");
   assert.ok(reader.results.lastSubject === operator.id);
@@ -372,6 +384,9 @@ export async function exercise(
   await rejected.close();
   console.log("PASS parallel A/B and B/B tabs, swapped context denied and one successful TOTP");
   await pageAt(phone, lab.origin, "/consent");
+  await button(phone, "允许并继续").waitFor();
+  if (await phone.getByRole("switch", { name: "名称和头像" }).count())
+    await phone.getByRole("switch", { name: "名称和头像" }).check();
   await button(phone, "允许并继续").click();
   phase("B online validation and cookie isolation");
   await pageAt(phone, lab.manager, "/account");
@@ -392,7 +407,7 @@ export async function exercise(
   await button(phone, "退出").click();
   await button(phone, "退出当前设备").click();
   await phone.waitForURL(`${lab.origin}/sign-in`);
-  await phone.locator("#address:enabled").waitFor();
+  await phone.locator("#address:enabled,.login-preference button:enabled").first().waitFor();
   assert.equal(admin.results.dropped, 1);
   assert.equal(admin.sessions(), 1);
   await status(phone, `${lab.manager}/account`, 403);

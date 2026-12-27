@@ -13,7 +13,7 @@ import {
   warnings,
 } from "../../lib/policy";
 import { invalidate } from "../access/revocation";
-import { application, membershipAllows, published } from "../access/rules";
+import { activeMembership, application, membershipAllows, published } from "../access/rules";
 import { oauthClient, user } from "../db/auth-schema";
 import {
   accessTests,
@@ -72,13 +72,19 @@ export async function directory({ tx, app }: Acting) {
       emailVerified: user.emailVerified,
       groups: sql<
         string[]
-      >`array(select ${membership.group} from ${membership} where ${membership.userId}=${user.id} order by ${membership.group})`,
+      >`array(select ${membership.group} from ${membership} where ${membership.userId}=${user.id} and ${activeMembership} order by ${membership.group})`,
     })
     .from(user)
     .innerJoin(principal, eq(principal.userId, user.id))
     .orderBy(user.name);
   const [suite] = await tx.select().from(accessTests).where(eq(accessTests.key, "suite"));
-  return { apps, people, groups, tests: suite?.cases ?? [], testVersion: suite?.version ?? 1 };
+  return {
+    apps,
+    people,
+    groups,
+    tests: suite?.cases ?? [],
+    testVersion: suite?.version ?? 1,
+  };
 }
 // Revoke first. The outbox trigger needs to see the original expiry to
 // distinguish a newly terminated session from one that had already expired.
@@ -216,7 +222,10 @@ const suiteInput = z.strictObject({
     .max(200)
     .refine((ls) => new Set(ls.map((t) => t.id)).size === ls.length),
 });
-const input = z.strictObject({ book: bookSchema, testVersion: z.number().int().positive() });
+const input = z.strictObject({
+  book: bookSchema,
+  testVersion: z.number().int().positive(),
+});
 export async function accessChange(
   ctx: Acting,
   body: unknown,
@@ -244,10 +253,10 @@ export async function accessChange(
       version: data.testVersion,
       perform: async () => {
         const version = data.testVersion + 1;
-        await tx
-          .insert(accessTests)
-          .values({ key: "suite", version, cases })
-          .onConflictDoUpdate({ target: accessTests.key, set: { version, cases } });
+        await tx.insert(accessTests).values({ key: "suite", version, cases }).onConflictDoUpdate({
+          target: accessTests.key,
+          set: { version, cases },
+        });
         return { status: 200, data: { version } };
       },
     };

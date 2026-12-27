@@ -1,6 +1,6 @@
 "use client";
 
-import { Fingerprint } from "lucide-react";
+import { ChevronRight, Fingerprint } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { postIdentity, problem } from "./identity-ui";
 import { Button } from "./ui/button";
@@ -52,10 +52,12 @@ export function MethodButton({
   disabled,
   onBusy,
   onIssue,
+  alternative = false,
   outline = false,
   label,
 }: LoginOptionProps & {
   method: "github" | "passkey";
+  alternative?: boolean;
   outline?: boolean;
   label: string;
 }) {
@@ -105,7 +107,7 @@ export function MethodButton({
     <Button
       type="button"
       variant={outline ? "outline" : "default"}
-      className="submit-action"
+      className={alternative ? "method-row" : "submit-action"}
       size="lg"
       disabled={disabled || loading}
       onClick={launch}
@@ -118,6 +120,7 @@ export function MethodButton({
         outline && <Fingerprint aria-hidden="true" />
       )}
       {label}
+      {alternative && <ChevronRight size={16} />}
     </Button>
   );
 }

@@ -45,6 +45,7 @@ export const clientPolicy = pgTable(
   "client_policy",
   {
     clientId: client().primaryKey(),
+    iconPixels: text("icon_pixels"),
     purpose: text("purpose", { enum: ["reader", "admin"] }).notNull(),
     requiredGroup: text("required_group"),
     application: text("application"),
@@ -76,6 +77,8 @@ export const membership = pgTable(
   {
     userId: subject(),
     group: text("group_key").notNull(),
+    expiresAt: instant("expires_at"),
+    expiryNote: text("expiry_note"),
     assignedBy: text("assigned_by"),
     assignedAt: instant("assigned_at").notNull().defaultNow(),
   },
@@ -174,7 +177,9 @@ export const mailJob = pgTable(
     payload: text("payload"),
     ownerHash: text("owner_hash"),
     proofHash: text("proof_hash"),
-    status: text("status", { enum: ["queued", "sending", "sent", "unknown", "expired"] })
+    status: text("status", {
+      enum: ["queued", "sending", "sent", "unknown", "expired"],
+    })
       .default("queued")
       .notNull(),
     createdAt: instant("created_at").defaultNow().notNull(),
@@ -238,7 +243,9 @@ export const operation = pgTable(
     targetVersion: integer("target_version"),
     approvalRole: text("approval_role"),
     approvalSecurity: integer("approval_security"),
-    state: text("state", { enum: ["challenge", "pending", "done", "failed", "unknown"] }).notNull(),
+    state: text("state", {
+      enum: ["challenge", "pending", "done", "failed", "unknown"],
+    }).notNull(),
     challenge: text("challenge").unique(),
     provedAt: instant("proved_at"),
     expiresAt: instant("expires_at").notNull(),
@@ -263,7 +270,9 @@ export const auditEvent = pgTable(
     source: text("source"),
     target: text("target"),
     action: text("action").notNull(),
-    decision: text("decision", { enum: ["allowed", "denied", "pending", "failed"] }).notNull(),
+    decision: text("decision", {
+      enum: ["allowed", "denied", "pending", "failed"],
+    }).notNull(),
     reason: text("reason").notNull(),
     resource: text("resource"),
     operationId: text("operation_id"),
@@ -334,4 +343,8 @@ export const accessTests = pgTable("access_tests", {
 });
 export { managementRequest, personalToken } from "./management-schema";
 export { portalEvent, portalFavorite, portalPreference } from "./portal-schema";
-export { securityKey, verificationPreference, verificationSettings } from "./verification-schema";
+export {
+  securityKey,
+  verificationPreference,
+  verificationSettings,
+} from "./verification-schema";

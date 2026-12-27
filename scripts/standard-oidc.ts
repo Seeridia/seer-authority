@@ -120,6 +120,7 @@ async function exercise(page: Page, lab: Lab, client: Client, person: Person) {
   await page.locator("#password").fill(person.password);
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.waitForURL((url) => url.origin === lab.origin && url.pathname === "/consent");
+  await page.getByRole("switch", { name: "名称和头像" }).check();
   const [callback] = await Promise.all([
     page.waitForRequest((req) => req.url().startsWith(`${client.callback}?`)),
     page.getByRole("button", { name: "允许并继续", exact: true }).click(),

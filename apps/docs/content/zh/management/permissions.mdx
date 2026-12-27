@@ -5,7 +5,7 @@ description: 管理 API、管理 SDK 和 MCP 使用相同的权限检查。每�
 
 ## 选择权限 [#choose]
 
-使用 [管理 SDK](/management/sdk) 或 [MCP](/management/mcp) 0.3.0 预发布版时，若 npm 首次发布尚未同步，请从[官方 GitHub Releases v0.3.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.3.0) 安装同版归档。安装来源不影响令牌权限。
+使用 [管理 SDK](/management/sdk) 或 [MCP](/management/mcp) 0.4.0 预发布版时，若 npm 无法下载指定版本，请从[官方 GitHub Releases v0.4.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.0) 安装同版归档。安装来源不影响令牌权限。
 
 在控制台打开「个人访问令牌 → 创建令牌」，填写可辨认的名称和到期时间，选择应用、权限和执行方式。先核对授权摘要，再[验证身份](/verification#confirm)。完整令牌只展示一次，存入本机密钥存储。
 
@@ -18,7 +18,7 @@ description: 管理 API、管理 SDK 和 MCP 使用相同的权限检查。每�
 | [修改嵌入来源](/management/api/updateAppOrigins) | 选「应用管理」。用 `policies:read` 读取策略和测试版本，再用 `apps:write` 修改来源。 |
 | [申请轮换应用密钥](/management/api/rotateAppSecret) | 用 `apps:read` 读取应用版本，另授 `apps:rotate`。持有人必须亲自确认。 |
 | [结束应用会话](/management/api/revokeAppSession) | 用 `sessions:read` [列出应用会话](/management/api/listAppSessions)，用 `sessions:revoke` 结束目标项。 |
-| 核对用户组成员 | 同时授予 `groups:read`、`users:read`，需要全局资源访问权。 |
+| 核对权限组成员 | 同时授予 `groups:read`、`users:read`，需要全局资源访问权。 |
 | 发布策略 | 读取策略与测试版本，单独授予 `policies:publish`。单有编辑权限不能发布。 |
 
 ## 核对实际范围 [#effective]

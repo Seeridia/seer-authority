@@ -3,9 +3,9 @@ import { type Catalog, registeredPolicy } from "../admin/catalog";
 import { clientFields, protocolFields, validProtocol } from "../admin/client-record";
 import type { Database } from "../db";
 import { oauthClient, session, twoFactor, user } from "../db/auth-schema";
-import { clientPolicy, grantVersion, principal } from "../db/schema";
+import { clientPolicy, grantVersion, membership, principal } from "../db/schema";
 import { usableIdentity } from "../identity/address";
-import { groupsOf, membershipAllows, published } from "./rules";
+import { activeMembership, membershipAllows, published } from "./rules";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Actor = { userId: string; sessionId: string; clientId: string };
@@ -115,25 +115,38 @@ export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), a
   const proofRequired = managed || configured.mfa;
   const privateRequired = app.privateRequired || configured.privateNetwork;
   if ((proofRequired && !current.mfa) || (managed && !current.emailVerified)) return;
-  if (
-    !membershipAllows(
+  const assignments = await tx
+    .select({ key: membership.group, until: membership.expiresAt })
+    .from(membership)
+    .where(and(eq(membership.userId, userId), activeMembership));
+  const application = {
+    id: clientId,
+    group: app.requiredGroup,
+    private: privateRequired,
+    name: "",
+    enabled: true,
+    redirects: [],
+    managed,
+  };
+  const allowedAt = (time: number) =>
+    membershipAllows(
       book,
-      {
-        id: clientId,
-        group: app.requiredGroup,
-        private: privateRequired,
-        name: "",
-        enabled: true,
-        redirects: [],
-        managed,
-      },
+      application,
       userId,
-      await groupsOf(tx, userId),
-    )
-  )
-    return;
+      assignments
+        .filter((item) => !item.until || item.until.getTime() > time)
+        .map((item) => item.key),
+    );
+  if (!allowedAt(clock().getTime())) return;
+  // End the application grant at the first change that actually removes access.
+  // Multiple groups can expire together, and an unrelated group must not shorten a session.
+  const boundaries = Array.from(
+    new Set(assignments.flatMap((row) => (row.until ? [row.until.getTime()] : []))),
+  ).sort((a, b) => a - b);
+  const end = boundaries.find((time) => time < current.expiresAt.getTime() && !allowedAt(time));
+  const sessionExpiresAt = end === undefined ? current.expiresAt : new Date(end);
   // A blocked statement can outlive the session while waiting for a policy lock.
-  if (current.expiresAt <= clock()) return;
+  if (sessionExpiresAt <= clock()) return;
   return {
     ...actor,
     ...app,
@@ -141,7 +154,7 @@ export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), a
     privateRequired,
     minutes: configured.minutes,
     securityVersion: account.securityVersion,
-    sessionExpiresAt: current.expiresAt,
+    sessionExpiresAt,
   };
 }
 

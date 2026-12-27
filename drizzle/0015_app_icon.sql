@@ -1,0 +1,1 @@
+ALTER TABLE "client_policy" ADD COLUMN "icon_pixels" text;

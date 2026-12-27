@@ -105,7 +105,7 @@ export function ClientEditor({
       setReview(true);
       return;
     }
-    if (strict && !group) return setError("请选择允许访问的用户组。");
+    if (strict && !group) return setError("请选择允许访问的权限组。");
     const body = {
       ...(!client && { application, environment }),
       ...(client?.name !== name.trim() && { name: name.trim() }),
@@ -156,7 +156,7 @@ export function ClientEditor({
     <Task
       open
       close={close}
-      title={client ? "编辑配置" : review ? "设置准入策略" : "登记应用"}
+      title={client ? "编辑配置" : review ? "设置访问策略" : "登记应用"}
       description={
         client
           ? `${application} / ${environment} · 修改回调、权限或准入条件需要重新验证。`
@@ -284,9 +284,9 @@ export function ClientEditor({
           ) : (
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="app-policy">准入策略</FieldLabel>
+                <FieldLabel htmlFor="app-policy">访问策略</FieldLabel>
                 <Choice
-                  label="准入策略"
+                  label="访问策略"
                   id="app-policy"
                   value={purpose}
                   disabled={client?.purpose === "admin"}
@@ -309,14 +309,14 @@ export function ClientEditor({
               </Field>
               {strict && (
                 <Field>
-                  <FieldLabel htmlFor="app-group">必需用户组</FieldLabel>
+                  <FieldLabel htmlFor="app-group">指定权限组</FieldLabel>
                   <Choice
                     id="app-group"
-                    label="必需用户组"
+                    label="指定权限组"
                     value={group ?? ""}
                     required
                     items={{
-                      "": "请选择用户组",
+                      "": "请选择权限组",
                       ...Object.fromEntries(
                         (groups ?? []).map((g) => [g.key, `${g.name} (${g.key})`]),
                       ),
@@ -325,7 +325,7 @@ export function ClientEditor({
                   />
                   {!groups?.length && (
                     <a className="adm-link" href="/admin/groups">
-                      先创建用户组
+                      先创建权限组
                     </a>
                   )}
                 </Field>
@@ -367,7 +367,7 @@ export function ClientEditor({
                         }
                       />
                       <FieldLabel htmlFor={`app-scope-${key}`}>
-                        {key === "groups" ? "仅必需用户组" : label} <code>{key}</code>
+                        {key === "groups" ? "仅指定权限组" : label} <code>{key}</code>
                       </FieldLabel>
                     </Field>
                   ))}

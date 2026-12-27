@@ -58,9 +58,9 @@ const code = (label: string, deferred = false) =>
   `<div class="otp"${deferred ? " hidden" : ""}>${'<span aria-hidden="true"></span>'.repeat(6)}<input name="code"${deferred ? " disabled" : ""} aria-label="${label}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>`;
 const grants = new Map<string, [string, string, string]>([
   ["openid", ["key", "账户标识", "用于识别你的账户。"]],
-  ["profile", ["user", "显示名称和用户名", "用于显示你的公开署名。"]],
+  ["profile", ["user", "名称和头像", "可选，用于显示署名和用户名。"]],
   ["email", ["mail", "邮箱和验证状态", "用于确认你的联系邮箱。"]],
-  ["groups", ["key", "应用管理组成员身份", "用于确认此应用的访问权限。"]],
+  ["groups", ["key", "应用权限组", "用于确认此应用的访问权限。"]],
 ]);
 
 function permissions(scopes: string[]) {
@@ -69,7 +69,7 @@ function permissions(scopes: string[]) {
       const grant = grants.get(scope);
       if (!grant) throw new TypeError("Unknown scope");
       const [image, title, note] = grant;
-      return `<div class="permission"><span class="tile">${icon(image)}</span><div class="stack"><strong>${title}</strong><small>${note}</small></div>${scope === "openid" ? '<span class="tag">必需</span>' : ""}</div>`;
+      return `<div class="permission"><span class="tile">${icon(image)}</span><div class="stack"><strong>${title}</strong><small>${note}</small></div>${scope === "profile" ? '<input class="profile-switch" aria-label="名称和头像" type="checkbox" role="switch" name="shareProfile">' : "<small>必需</small>"}</div>`;
     })
     .join("");
 }
@@ -213,6 +213,11 @@ function panels(app: FrameApp, view: FrameView) {
       add(
         "login",
         lead(app.managed || !app.mail ? "登录" : "登录或注册") +
+          form(
+            "passkey",
+            '<button type="button" class="outline" hidden data-get-key>使用通行密钥</button><p role="status" hidden></p>',
+            "passkey-form",
+          ) +
           (app.mail
             ? form("email", mail(app.managed ? "已绑定的邮箱" : "邮箱") + submit("使用邮箱继续"))
             : "") +
@@ -251,14 +256,19 @@ function panels(app: FrameApp, view: FrameView) {
       add(
         "consent",
         lead(
-          `使用 SEER 登录 ${name}`,
-          step.scopes.length ? `${name} 将读取以下账户资料。` : "你已同意共享本次登录所需的资料。",
+          step.scopes.length ? `允许 ${name} 读取这些资料？` : `继续登录 ${name}？`,
+          esc(step.host),
         ) +
           link("switch", person, "person") +
-          permissions(step.scopes) +
           form(
             "consent",
-            hidden("accept", "true") +
+            (step.scopes.length && step.shared.length
+              ? "<p>已允许共享" +
+                step.shared.map((scope) => grants.get(scope)?.[1]).join("、") +
+                "。</p>"
+              : "") +
+              permissions(step.scopes) +
+              hidden("accept", "true") +
               `<div class="row"><button type="submit" form="cancel" class="outline">取消</button>${submit(step.scopes.length ? "允许并继续" : "继续登录")}</div>`,
           ),
       );
@@ -286,6 +296,55 @@ function panels(app: FrameApp, view: FrameView) {
 }
 
 const script = `
+  document.addEventListener('DOMContentLoaded',()=>{
+  const passkey = document.getElementById('passkey-form');
+  const policy = document.permissionsPolicy || document.featurePolicy;
+  if (passkey && window.isSecureContext && navigator.credentials?.get &&
+      window.PublicKeyCredential?.parseRequestOptionsFromJSON && PublicKeyCredential.prototype.toJSON &&
+      policy?.allowsFeature?.('publickey-credentials-get')) {
+    const key = passkey.querySelector('[data-get-key]');
+    const status = passkey.querySelector('[role=status]');
+    key.hidden = false;
+    let pending;
+    const abort=()=>{ pending?.abort(); pending=undefined; key.textContent='使用通行密钥'; };
+    document.addEventListener('click', e=>{if (!key.contains(e.target)) abort()}, true);
+    window.addEventListener('pagehide',abort);
+    document.addEventListener('submit',abort,true);
+    key.onclick = async () => {
+      if (pending) return abort();
+      pending=new AbortController();
+      const {signal}=pending;
+      key.textContent='取消验证';
+      status.hidden=true;
+      try {
+        const res=await fetch('/api/v1/frame',{
+          method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+          body:new URLSearchParams({flow:passkey.elements.flow.value,action:'passkey-options'}),
+          signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])
+        });
+        if(!res.ok) throw Error();
+        const {id,options}=await res.json();
+        const publicKey=PublicKeyCredential.parseRequestOptionsFromJSON(options);
+        const credential=await navigator.credentials.get({publicKey,signal});
+        signal.throwIfAborted();
+        if(!credential || passkey.closest('section').hidden) return;
+        const assertion=credential.toJSON();
+        if(assertion.response.userHandle===null) delete assertion.response.userHandle;
+        passkey.addEventListener('formdata', e=>{
+          e.formData.set('ticket',id);
+          e.formData.set('assertion',JSON.stringify(assertion));
+        },{once:true});
+        key.disabled=true;
+        HTMLFormElement.prototype.submit.call(passkey);
+      }catch{
+        if(signal.aborted)return;
+        abort();
+        status.textContent='未能使用通行密钥。请重试或选择其他登录方式。';
+        status.hidden=false;
+      }
+    };
+  } else passkey?.remove();
+  },{once:true});
   for (const btn of document.querySelectorAll('[data-show]')) {
     btn.addEventListener('click', () => {
       const next = document.getElementById(btn.dataset.show);
@@ -341,8 +400,8 @@ export function embeddedPage(app: FrameApp, view: FrameView, status = 200) {
     ${step ? `<form id="cancel" method="post" action="/api/v1/frame" hidden>${hidden("flow", step.id)}${hidden("action", "cancel")}</form>` : ""}
     <header>${icon(app.managed ? "flask" : "book")}<bdi>${esc(app.name)}</bdi>
     ${step ? `<button form="cancel" type="submit" aria-label="关闭" class="close">${icon("close")}</button>` : ""}</header>
-    <article><div class="brand">${icon("flower")}SEER Authority</div>${panels(app, view)}</article>
-    <footer>${icon("lock")}身份由 SEER Authority 验证</footer>
+    <article>${panels(app, view)}</article>
+    <footer>${icon("flower")}由 SEER Authority 验证</footer>
     </main><script nonce="${nonce}">${script}${challenge ? factorScript : ""}</script></body></html>`,
     {
       status,
@@ -355,7 +414,7 @@ export function embeddedPage(app: FrameApp, view: FrameView, status = 200) {
           "default-src 'none'",
           "base-uri 'none'",
           "img-src 'self'",
-          ...(challenge ? ["connect-src 'self'"] : []),
+          ...(challenge || step?.stage === "login" ? ["connect-src 'self'"] : []),
           step ? `form-action 'self' ${app.callback}` : "form-action 'none'",
           `frame-ancestors ${url.origin}`,
           `style-src 'nonce-${nonce}'`,

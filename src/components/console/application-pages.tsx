@@ -329,6 +329,7 @@ export function DirectoryList({ apps }: { apps: Apps }) {
   const params = useSearchParams();
   const resource = useSnapshot();
   const [q, search] = useState("");
+  const [density, setDensity] = useState("标准");
   const [filter, change] = useState(params.get("status") === "enabled" ? "已启用" : "全部");
   const data = resource.data;
   const list =
@@ -339,7 +340,7 @@ export function DirectoryList({ apps }: { apps: Apps }) {
     ) ?? [];
   return (
     <Screen page="clients">
-      <Title title="应用" sub="管理谁能登录，以及每次登录要满足的条件。">
+      <Title title="应用">
         <a href="/admin/setup" className="sa-primary">
           添加应用
         </a>
@@ -356,38 +357,55 @@ export function DirectoryList({ apps }: { apps: Apps }) {
       {!data ? (
         <Loading {...resource} />
       ) : (
-        <Panel title="应用目录" action={<small>{list.length} 个应用</small>}>
-          <TableList
-            heads={["应用", "接入方式", "访问范围", "会话上限", "状态"]}
-            empty="没有匹配的应用。试试其他名称或客户端 ID。"
-            rows={list.map((a) => {
-              const b = effective(data.book, a);
-              const info = apps.items.find((i) => i.id === a.id);
-              const scope = b.order.length
-                ? b.order.length + " 条策略"
-                : b.fallback
-                  ? "默认开放"
-                  : a.group
-                    ? data.groups.find((g) => g.key === a.group)?.name
-                    : "未设置";
-              return {
-                id: a.id,
-                cells: [
-                  <a key="client" className="adm-app-link" href={"/admin/clients/" + a.id}>
-                    <strong>{a.name}</strong>
-                    <small>{a.id}</small>
-                  </a>,
-                  style(a, data),
-                  [scope, b.privateNetwork ? "私网" : ""].filter(Boolean).join(" · "),
-                  duration(b.minutes),
-                  <Status key="state" tone={a.enabled ? "success" : "muted"}>
-                    {a.enabled ? "已启用" : info?.delivery === "pending" ? "待交付" : "未启用"}
-                  </Status>,
-                ],
-              };
-            })}
-          />
-        </Panel>
+        <div className="sa-directory" data-density={density}>
+          <Panel
+            title="应用目录"
+            action={
+              <div className="sa-density">
+                <small>{list.length} 个应用</small>
+                <select
+                  aria-label="行距"
+                  value={density}
+                  onChange={(e) => setDensity(e.target.value)}
+                >
+                  <option>标准</option>
+                  <option>紧凑</option>
+                </select>
+              </div>
+            }
+          >
+            <TableList
+              heads={["应用", "接入方式", "访问范围", "会话上限", "状态"]}
+              empty="没有匹配的应用。试试其他名称或客户端 ID。"
+              rows={list.map((a) => {
+                const b = effective(data.book, a);
+                const info = apps.items.find((i) => i.id === a.id);
+                const scope = b.order.length
+                  ? b.order.length + " 条策略"
+                  : b.fallback
+                    ? "默认开放"
+                    : a.group
+                      ? data.groups.find((g) => g.key === a.group)?.name
+                      : "未设置";
+                return {
+                  id: a.id,
+                  cells: [
+                    <a key="client" className="adm-app-link" href={"/admin/clients/" + a.id}>
+                      <strong>{a.name}</strong>
+                      <small>{a.id}</small>
+                    </a>,
+                    style(a, data),
+                    [scope, b.privateNetwork ? "私网" : ""].filter(Boolean).join(" · "),
+                    duration(b.minutes),
+                    <Status key="state" tone={a.enabled ? "success" : "muted"}>
+                      {a.enabled ? "已启用" : info?.delivery === "pending" ? "待交付" : "未启用"}
+                    </Status>,
+                  ],
+                };
+              })}
+            />
+          </Panel>
+        </div>
       )}
       <a className="adm-link" href="/admin/clients?catalog=1">
         查看登记与交付记录

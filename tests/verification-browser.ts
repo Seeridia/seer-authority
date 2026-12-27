@@ -55,14 +55,14 @@ async function run() {
       // Use each allowed TOTP time step at most once, including when the UI
       // finishes several flows inside one 30-second period.
       let usedStep = 0;
-      const nextCode = async () => {
+      const nextCode = async (device = totp) => {
         while (true) {
           const now = Date.now();
           const step = Math.floor(now / 30_000);
           const next = Math.max(usedStep + 1, step - (now % 30_000 < 20_000 ? 1 : 0));
           if (next <= step + 1) {
             usedStep = next;
-            return totp.generate({ timestamp: next * 30_000 });
+            return device.generate({ timestamp: next * 30_000 });
           }
           await delay((step + 1) * 30_000 - now + 10);
         }
@@ -221,12 +221,12 @@ async function run() {
           ]);
           assert.equal(result.status(), status);
         };
-        const password = async (url = `${origin}/sign-in`) => {
+        const password = async (url = `${origin}/sign-in`, who = member) => {
           await context.clearCookies();
           await page.goto(url);
           await click("使用用户名和密码");
-          await page.locator("#email").fill(member.email);
-          await page.locator("#password").fill(member.password);
+          await page.locator("#email").fill(who.email);
+          await page.locator("#password").fill(who.password);
           await click("登录");
         };
         const stored = async () =>
@@ -531,10 +531,7 @@ async function run() {
         mark("OAuth callback and code exchange");
         assert.equal((await rp.redeem(new URL(page.url()), start.checks)).claims.sub, member.id);
         console.log("PASS OAuth key login, consent and code exchange");
-        for (const allowKey of [false, true]) {
-          mark(allowKey ? "iframe key login" : "iframe OTP fallback without delegation");
-          await context.clearCookies({ domain: new URL(manager).hostname });
-          const embedded = await rp.begin();
+        async function mount(embedded: Awaited<ReturnType<typeof rp.begin>>, allowKey: boolean) {
           await page.goto(reader);
           await page.evaluate(
             ({ src, allowKey }) => {
@@ -550,6 +547,14 @@ async function run() {
           );
           const frame = page.frameLocator("iframe");
           const control = (name: string) => frame.getByRole("button", { name, exact: true });
+          return { frame, control };
+        }
+        for (const allowKey of [false, true]) {
+          mark(allowKey ? "iframe key login" : "iframe OTP fallback without delegation");
+          await context.clearCookies({ domain: new URL(manager).hostname });
+          const embedded = await rp.begin();
+          const { frame, control } = await mount(embedded, allowKey);
+          if (!allowKey) await expect(control("使用通行密钥")).toHaveCount(0);
           await control("使用密码").press("Enter");
           await frame.getByLabel("邮箱或用户名").fill(member.email);
           await frame.locator("input[name=password]").fill(member.password);
@@ -605,6 +610,53 @@ async function run() {
         await page.waitForURL(`${origin}/account/overview`);
         assert.deepEqual(errors, []);
         console.log("PASS verified removal and OTP-only fallback on next login");
+        mark("register resident credential");
+        await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+        await cdp.send("WebAuthn.addVirtualAuthenticator", {
+          options: {
+            protocol: "ctap2",
+            transport: "internal",
+            hasResidentKey: true,
+            hasUserVerification: true,
+            isUserVerified: true,
+            automaticPresenceSimulation: true,
+          },
+        });
+        const second = await registerUser(server, "residentreader", { totp: true });
+        assert.ok(second.totp);
+        usedStep = Math.floor(Date.now() / 30000) - 1;
+        await password(undefined, second);
+        await page.locator("#code").fill(await nextCode(second.totp));
+        await submit("验证", "identity/complete-login");
+        await page.waitForURL(origin + "/account/overview");
+        await page.goto(origin + "/account/security");
+        await openPanel(page.getByRole("button", { name: /^通行密钥/ }));
+        await page.locator("#key-name").fill("Test laptop");
+        await click("继续");
+        await page.locator("#proof-pw").fill(second.password);
+        await page.locator("#proof-code").fill(await nextCode(second.totp));
+        await submit("验证并继续", "identity/passkey/register", 201);
+        mark("iframe passkey authentication");
+        await context.clearCookies();
+        const attempt = await rp.begin();
+        const { frame, control } = await mount(attempt, true);
+        await control("使用通行密钥").click();
+        await frame.locator("input[name=code]").fill(await nextCode(second.totp));
+        await control("验证").press("Enter");
+        mark("iframe passkey callback");
+        const [response] = await Promise.all([
+          page.waitForRequest((r) => r.url().startsWith(reader + "/callback?")),
+          frame.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).press("Enter"),
+        ]);
+        assert.equal(
+          (await rp.redeem(new URL(response.url()), attempt.checks)).claims.sub,
+          second.id,
+        );
+        assert.equal(page.url(), reader + "/");
+        assert.deepEqual(errors, []);
+        console.log(
+          "PASS resident passkey and OTP inside the delegated frame, without top-level navigation",
+        );
       } finally {
         await browser.close();
       }

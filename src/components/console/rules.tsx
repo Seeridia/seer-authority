@@ -1,5 +1,6 @@
 "use client";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { Ellipsis, GripVertical } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/workspace";
@@ -14,10 +15,14 @@ import {
 } from "@/lib/policy";
 import { options, Panel, Picker, type Snapshot, TableList, Tabs, Title } from "./blocks";
 import { Review, Tests } from "./checks";
-import { Task } from "./common";
+import { Status, Task } from "./common";
+import { PolicyChanges } from "./policy-changes";
 
 export function bind(book: Book, item: Binding): Book {
-  return { ...book, apps: [...book.apps.filter((x) => x.clientId !== item.clientId), item] };
+  return {
+    ...book,
+    apps: [...book.apps.filter((x) => x.clientId !== item.clientId), item],
+  };
 }
 const fresh = (): Rule => ({
   id: crypto.randomUUID(),
@@ -35,11 +40,18 @@ function copy(book: Book, b: Binding, row: Rule, original: string, shared: boole
     ? b.order.map((k) => (k === original ? id : k))
     : [...b.order, id];
   return bind(
-    { ...book, rules: [...book.rules.filter((x) => x.id !== id), { ...row, id }] },
+    {
+      ...book,
+      rules: [...book.rules.filter((x) => x.id !== id), { ...row, id }],
+    },
     { ...b, registeredGroup: false, order },
   );
 }
-const headings = { include: "满足任意一项", require: "必须全部满足", exclude: "命中时跳过本条" };
+const headings = {
+  include: "满足任意一项",
+  require: "必须全部满足",
+  exclude: "命中时跳过本条",
+};
 function Editor({
   data,
   rule,
@@ -115,7 +127,8 @@ function Editor({
             {b.mfa ? "本次登录需要双重验证" : "按账户设置验证"}
           </p>
           <p>
-            先检查登录条件。匹配这条策略后{row.effect === "allow" ? "允许" : "阻止"}
+            先检查登录条件。匹配这条策略后
+            {row.effect === "allow" ? "允许" : "阻止"}
             访问，不再检查后续策略。
           </p>
           <Notice message="排除只跳过当前策略。要禁止访问，请在允许之前添加阻止。" />
@@ -141,23 +154,65 @@ function Editor({
     </>
   );
 }
-function DefaultAccess({ data, update }: { data: Snapshot; update: (b: Book) => void }) {
+function DefaultAccess({
+  data,
+  update,
+  edit,
+}: {
+  edit: boolean;
+  data: Snapshot;
+  update: (b: Book) => void;
+}) {
   return (
     <div className="sa-split">
-      <Panel title="向所有已注册用户开放">
-        <p>只有选中的应用会使用默认访问。新应用起初不选中。</p>
+      <Panel title="应用">
+        {edit && <p>选中应用后，未被其他策略匹配的已启用账户可以访问。登录条件仍然生效。</p>}
         {data.apps.map((a) => {
           const item = effective(data.book, a);
+          const restricted = item.privateNetwork || item.mfa || item.order.length > 0 || !!a.group;
+          const state =
+            !a.enabled || a.unavailable
+              ? "未启用"
+              : !item.fallback
+                ? "受限"
+                : restricted
+                  ? "有条件访问"
+                  : "可访问";
+          const label = (
+            <div>
+              {a.name}
+              <small>
+                {a.managed
+                  ? "由应用管理"
+                  : !a.enabled || a.unavailable
+                    ? "应用不可用"
+                    : item.fallback
+                      ? "已启用默认访问"
+                      : "未启用默认访问"}
+              </small>
+            </div>
+          );
+          if (!edit || a.managed)
+            return (
+              <div className="sa-line" key={a.id}>
+                {label}
+                <Status
+                  tone={
+                    state === "可访问" ? "success" : state === "有条件访问" ? "warning" : "muted"
+                  }
+                >
+                  {state}
+                </Status>
+              </div>
+            );
           return (
             <label key={a.id}>
               <input
                 type="checkbox"
-                disabled={a.managed}
                 checked={item.fallback}
                 onChange={(e) => update(bind(data.book, { ...item, fallback: e.target.checked }))}
               />
-              {a.name}
-              {a.managed && <small>请在应用中管理</small>}
+              {label}
             </label>
           );
         })}
@@ -179,12 +234,12 @@ function RuleSets({ data, update }: { data: Snapshot; update: (b: Book) => void 
   const pool = options(data).filter((x) => !x.id.startsWith("set:"));
   return (
     <>
-      <Title title="规则组" sub="把常用条件放在一起。任一条件匹配时，规则组就匹配。">
+      <Title title="条件组" sub="把常用条件放在一起。任一条件匹配时，条件组就匹配。">
         <Button onClick={() => set({ id: crypto.randomUUID(), members: [], name: "" })}>
-          新建规则组
+          新建条件组
         </Button>
       </Title>
-      <Panel title="规则组目录">
+      <Panel title="条件组目录">
         <TableList
           heads={["名称", "条件", "引用策略", "操作"]}
           rows={book.sets.map((s) => ({
@@ -205,7 +260,7 @@ function RuleSets({ data, update }: { data: Snapshot; update: (b: Book) => void 
       {row && (
         <Panel title="编辑条件">
           <label>
-            规则组名称
+            条件组名称
             <input
               value={row.name}
               maxLength={90}
@@ -220,7 +275,10 @@ function RuleSets({ data, update }: { data: Snapshot; update: (b: Book) => void 
             <Button
               disabled={!row.name.trim() || !row.members.length}
               onClick={() => {
-                update({ ...book, sets: [...book.sets.filter((s) => s.id !== row.id), row] });
+                update({
+                  ...book,
+                  sets: [...book.sets.filter((s) => s.id !== row.id), row],
+                });
                 set(undefined);
               }}
             >
@@ -230,7 +288,10 @@ function RuleSets({ data, update }: { data: Snapshot; update: (b: Book) => void 
               variant="outline"
               disabled={!!refs(row.id).length}
               onClick={() => {
-                update({ ...book, sets: book.sets.filter((s) => s.id !== row.id) });
+                update({
+                  ...book,
+                  sets: book.sets.filter((s) => s.id !== row.id),
+                });
                 set(undefined);
               }}
             >
@@ -283,7 +344,8 @@ export function Security({
           />
         </label>
         <small>
-          最短 5 分钟，最长 {app.managed ? "30 分钟" : "7 天"}。会话还受账户登录有效期限制。
+          最短 5 分钟，最长 {app.managed ? "30 分钟" : "7 天"}
+          。会话还受账户登录有效期限制。
         </small>
       </Panel>
       <Panel title="撤销访问">
@@ -306,12 +368,25 @@ export function Policies({
   initial?: string;
   finish?: () => void;
 }) {
+  const [editDefault, setEditDefault] = useState(false);
+  const [restored, restore] = useState<number>();
+  const [drag, dragging] = useState<number>();
+  const [menu, setMenu] = useState<number>();
+  const [announcement, announce] = useState("");
   const [book, update] = useState(data.book);
   const [view, open] = useState(initial);
-  const [row, edit] = useState<Rule>();
+  const query = useSearchParams();
+  const found =
+    page === "policies" ? data.book.rules.find((r) => r.id === query.get("rule")) : undefined;
+  const [row, edit] = useState<Rule | undefined>(found);
   const [review, preview] = useState(false);
   const [test, testing] = useState(false);
-  const [selected, select] = useState(app?.id ?? data.apps[0]?.id ?? "");
+  const [selected, select] = useState(
+    app?.id ??
+      (found && data.apps.find((a) => effective(data.book, a).order.includes(found.id))?.id) ??
+      data.apps[0]?.id ??
+      "",
+  );
   const [mode, simple] = useState("");
   const [people, pick] = useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -435,21 +510,31 @@ export function Policies({
   if (view === "default")
     return (
       <>
-        <Title title="默认访问" sub="所有已启用账户自动适用，按应用判断。">
-          <Button variant="outline" onClick={() => open("catalog")}>
+        <Title title="新账户可以访问哪些应用？" sub="账户已启用，未加入权限组。">
+          <Button variant="outline" onClick={() => setEditDefault(!editDefault)}>
+            {editDefault ? "完成编辑" : "修改默认访问"}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setEditDefault(false);
+              open("catalog");
+            }}
+          >
             返回目录
           </Button>
         </Title>
-        <DefaultAccess data={snapshot} update={update} />
+        <DefaultAccess edit={editDefault} data={snapshot} update={update} />
         {changes}
       </>
     );
   if (!app && view === "catalog") {
+    const defaults = data.apps.filter((a) => effective(book, a).fallback);
     const refs = (id: string) => data.apps.filter((x) => effective(book, x).order.includes(id));
     const pool = options(snapshot);
     return (
       <>
-        <Title title="访问策略" sub="按应用选择策略。没有匹配的允许规则时拒绝访问。">
+        <Title title="访问策略">
           <Button disabled={!current} onClick={() => open("advanced")}>
             创建策略
           </Button>
@@ -463,17 +548,23 @@ export function Policies({
           }
         >
           <div className="sa-graph">
-            {[
-              "注册成功",
-              "默认访问",
-              data.apps.filter((a) => effective(book, a).fallback).length + " 个应用已绑定",
-              "检查访问条件",
-            ].map((x) => (
-              <span key={x}>{x}</span>
-            ))}
+            <span>
+              注册成功<small>所有注册方式</small>
+            </span>
+            <span>
+              默认访问<small>自动适用</small>
+            </span>
+            <span>
+              {defaults.length === 1 ? defaults[0]?.name : `${defaults.length} 个应用`}
+              <small>已启用默认访问</small>
+            </span>
+            <span>
+              检查访问条件<small>通过后进入</small>
+            </span>
           </div>
         </Panel>
-        <Panel title="策略目录">
+        <section className="sa-catalog">
+          <h2>策略目录</h2>
           <TableList
             heads={["策略", "范围", "匹配条件", "引用", "结果"]}
             rows={[
@@ -486,7 +577,9 @@ export function Policies({
                   "系统默认",
                   "已注册且已启用",
                   data.apps.filter((a) => effective(book, a).fallback).length + " 个应用",
-                  "允许",
+                  <Status key="allow" tone="success">
+                    允许
+                  </Status>,
                 ],
               },
               ...book.rules.map((r) => ({
@@ -507,20 +600,49 @@ export function Policies({
                   refs(r.id)
                     .map((x) => x.name)
                     .join("、") || "未引用",
-                  verdictLabel(r),
+                  <Status key="result" tone={r.effect === "allow" ? "success" : "destructive"}>
+                    {verdictLabel(r)}
+                  </Status>,
                 ],
               })),
             ]}
           />
-        </Panel>
-        <Panel title="已发布版本">
+        </section>
+        <Notice message="应用按顺序检查策略，匹配后停止。未匹配时检查默认访问。" />
+        {restored !== undefined && (
+          <Task
+            open
+            title={"已创建 v" + (version + 1) + " 草稿"}
+            description={`基于 v${restored} 恢复，当前生效版本为 v${data.version}。`}
+            close={() => restore(undefined)}
+            wide
+          >
+            <PolicyChanges data={data} book={book} apps={data.apps} />
+            {!valid && <Notice danger message="请检查应用和策略配置后再继续。" />}
+            <Button
+              disabled={!valid}
+              onClick={() => {
+                restore(undefined);
+                preview(true);
+              }}
+            >
+              查看访问影响
+            </Button>
+            <Button variant="outline" onClick={() => restore(undefined)}>
+              返回版本历史
+            </Button>
+          </Task>
+        )}
+        <details className="sa-history">
+          <summary>已发布版本 · v{data.version}</summary>
           {data.history.map((h) => (
             <div className="sa-line" key={h.version}>
               v{h.version}　{new Date(h.at).toLocaleString("zh-CN")}
               <button
                 type="button"
-                disabled={h.version === data.version}
-                onClick={() =>
+                disabled={dirty || h.version === data.version}
+                onClick={() => {
+                  restore(h.version);
                   update({
                     ...h.book,
                     apps: [
@@ -529,14 +651,14 @@ export function Policies({
                         (a) => !h.book.apps.some((x) => x.clientId === a.clientId),
                       ),
                     ],
-                  })
-                }
+                  });
+                }}
               >
                 恢复为草稿
               </button>
             </div>
           ))}
-        </Panel>
+        </details>
         {changes}
       </>
     );
@@ -573,6 +695,8 @@ export function Policies({
       : (original?.include ?? []);
   const isMixed = original && new Set(original.include.map((c) => c.split(":")[0])).size > 1;
   const move = (i: number, step: number) => {
+    if (!rules[i] || i + step < 0 || i + step >= b.order.length || !step) return;
+    announce(`${rules[i].name} 已移到第 ${i + step + 1} 位`);
     const order = [...b.order];
     const [key] = order.splice(i, 1);
     if (key) {
@@ -679,47 +803,118 @@ export function Policies({
                 )
               ) : (
                 <>
-                  <p>从上往下检查，命中后停止。</p>
-                  {b.registeredGroup && <p>当前沿用已登记的管理权限组。添加策略后仍需属于该组。</p>}
+                  <p>
+                    首次匹配即停止。
+                    {b.fallback ? "未匹配时检查默认访问。" : "未匹配时拒绝。"}
+                  </p>
+                  {b.registeredGroup && <p>访问此应用需要属于已登记的管理权限组。</p>}
+                  <span className="sr-only" aria-live="polite">
+                    {announcement}
+                  </span>
                   {rules.map((r, i) => (
-                    <div key={r.id} className="sa-line">
-                      <button type="button" onClick={() => edit(r)}>
-                        {i + 1}　{r.name}
+                    <fieldset
+                      key={r.id}
+                      className="sa-rule"
+                      aria-label={r.name}
+                      data-drag={drag === i}
+                      onDragOver={(e) => {
+                        if (drag !== undefined) e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (drag !== undefined) move(drag, i - drag);
+                        dragging(undefined);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="sa-grip"
+                        aria-label={`调整 ${r.name} 顺序`}
+                        title="拖动或按上下方向键调整顺序"
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("text/plain", r.id);
+                          dragging(i);
+                        }}
+                        onDragEnd={() => dragging(undefined)}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                            e.preventDefault();
+                            move(i, e.key === "ArrowUp" ? -1 : 1);
+                          }
+                        }}
+                        onClick={() => setMenu(i)}
+                      >
+                        <GripVertical size={18} />
                       </button>
                       <strong data-state={r.effect === "allow" ? "ok" : "bad"}>
                         {verdictLabel(r)}
                       </strong>
-                      <div className="sa-buttons">
-                        <button
-                          type="button"
-                          aria-label="上移"
-                          disabled={!i}
-                          onClick={() => move(i, -1)}
-                        >
-                          <ArrowUp />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="下移"
-                          disabled={i === rules.length - 1}
-                          onClick={() => move(i, 1)}
-                        >
-                          <ArrowDown />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => change({ ...b, order: b.order.filter((x) => x !== r.id) })}
-                        >
-                          移除
-                        </button>
-                      </div>
-                    </div>
+                      <button type="button" className="sa-rule-name" onClick={() => edit(r)}>
+                        {r.name}
+                        <small>
+                          {r.include
+                            .map(
+                              (key) =>
+                                options(snapshot).find((item) => item.id === key)?.name ?? key,
+                            )
+                            .join("、")}
+                        </small>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`更多操作 · ${r.name}`}
+                        onClick={() => setMenu(i)}
+                      >
+                        <Ellipsis size={18} />
+                      </button>
+                    </fieldset>
                   ))}
+                  {menu !== undefined && rules[menu] && (
+                    <Task open close={() => setMenu(undefined)} title={rules[menu].name}>
+                      <Button
+                        variant="outline"
+                        disabled={!menu}
+                        onClick={() => {
+                          move(menu, -1);
+                          setMenu(undefined);
+                        }}
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={menu === rules.length - 1}
+                        onClick={() => {
+                          move(menu, 1);
+                          setMenu(undefined);
+                        }}
+                      >
+                        下移
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          change({
+                            ...b,
+                            order: b.order.filter((_, i) => i !== menu),
+                          });
+                          setMenu(undefined);
+                        }}
+                      >
+                        从此应用移除
+                      </Button>
+                    </Task>
+                  )}
                   <select
                     aria-label="引用已有策略"
                     value=""
                     onChange={(e) =>
-                      change({ ...b, registeredGroup: false, order: [...b.order, e.target.value] })
+                      change({
+                        ...b,
+                        registeredGroup: false,
+                        order: [...b.order, e.target.value],
+                      })
                     }
                   >
                     <option value="" disabled>

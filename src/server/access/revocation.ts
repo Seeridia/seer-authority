@@ -147,6 +147,27 @@ export async function prepareMemberships(
   if (conflict) return conflict;
 
   return async () => {
+    // Rejoining an expired group must not reactivate a grant from a prior term.
+    for (const group of added) {
+      const expired = await tx
+        .delete(membership)
+        .where(
+          and(
+            eq(membership.userId, userId),
+            eq(membership.group, group),
+            sql`${membership.expiresAt} <= statement_timestamp()`,
+          ),
+        )
+        .returning({ id: membership.userId });
+      if (expired.length) {
+        for (const app of apps)
+          if (
+            !membershipAllows(book, app, userId, before) &&
+            membershipAllows(book, app, userId, after)
+          )
+            await invalidate(tx, userId, app.id);
+      }
+    }
     for (const group of removed) {
       await tx
         .delete(membership)
@@ -192,7 +213,11 @@ export function disableAccount(db: Database, key: string, userId: string, disabl
     await expireAccountProofs(tx, key, userId);
     await tx
       .update(principal)
-      .set({ disabled, version: account.version + 1, securityVersion: account.securityVersion + 1 })
+      .set({
+        disabled,
+        version: account.version + 1,
+        securityVersion: account.securityVersion + 1,
+      })
       .where(eq(principal.userId, userId));
     await retire(tx, { userId });
     if (disabled) await tx.delete(session).where(eq(session.userId, userId));

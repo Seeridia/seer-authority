@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { referencedGroups } from "../../lib/policy";
-import { published } from "../access/rules";
+import { activeMembership, published } from "../access/rules";
 import { oauthClient, passkey, session, user } from "../db/auth-schema";
 import {
   auditEvent,
@@ -74,7 +74,7 @@ const person = {
   lastLoginAt: lastLogin.mapWith(auditEvent.at),
   groups: sql<
     string[]
-  >`array(select ${membership.group} from ${membership} where ${membership.userId}=${user.id} order by ${membership.group})`,
+  >`array(select ${membership.group} from ${membership} where ${membership.userId}=${user.id} and ${activeMembership} order by ${membership.group})`,
 };
 const view = <T extends { disabled: boolean; email: string; emailVerified: boolean }>(row: T) => {
   const { disabled, email, emailVerified, ...fields } = row;
@@ -130,7 +130,15 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     where ${session.userId}=${user.id} and ${gt(session.expiresAt, new Date())})`;
   const people = () =>
     tx
-      .select({ ...person, activeSessions })
+      .select({
+        ...person,
+        activeSessions,
+        ...(!("token" in ctx) && ctx.device
+          ? {
+              expirations: sql`(select jsonb_object_agg(${membership.group},jsonb_build_object('until', ${membership.expiresAt}, 'note', ${membership.expiryNote})) from ${membership} where ${membership.userId}=${user.id} and ${membership.expiresAt} is not null and ${activeMembership})`,
+            }
+          : {}),
+      })
       .from(user)
       .innerJoin(principal, eq(principal.userId, user.id))
       .leftJoin(authorityAdmin, eq(authorityAdmin.userId, user.id));
@@ -161,7 +169,7 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
           : eq(activeSessions, 0)
         : undefined,
       group
-        ? sql`exists(select 1 from ${membership} where ${membership.userId}=${user.id} and ${membership.group}=${group})`
+        ? sql`exists(select 1 from ${membership} where ${membership.userId}=${user.id} and ${membership.group}=${group} and ${activeMembership})`
         : undefined,
     );
     const total = await tx.$count(people().where(filters).as("matching_users"));
@@ -187,7 +195,11 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       .innerJoin(user, eq(user.id, authorityAdmin.userId))
       .where(not(factorReady));
     const failedClients = await tx
-      .select({ clientId: outbox.clientId, name: oauthClient.name, count: count() })
+      .select({
+        clientId: outbox.clientId,
+        name: oauthClient.name,
+        count: count(),
+      })
       .from(outbox)
       .leftJoin(oauthClient, eq(oauthClient.clientId, outbox.clientId))
       .where(eq(outbox.state, "failed"))
@@ -203,7 +215,10 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       .from(session)
       .where(gt(session.expiresAt, updatedAt));
     const [denials] = await tx
-      .select({ apps: sql<number>`count(distinct ${auditEvent.target})::int`, attempts: count() })
+      .select({
+        apps: sql<number>`count(distinct ${auditEvent.target})::int`,
+        attempts: count(),
+      })
       .from(auditEvent)
       .where(
         and(
@@ -219,7 +234,11 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     const users = await tx.$count(principal);
     const enabled = await tx.$count(clientPolicy, eq(clientPolicy.enabled, true));
     const recent = await recentEvents(tx);
-    const daily = await tx.execute<{ day: string; allowed: number; denied: number }>(sql`
+    const daily = await tx.execute<{
+      day: string;
+      allowed: number;
+      denied: number;
+    }>(sql`
       WITH dates AS (
         SELECT (${updatedAt.toISOString()}::timestamptz AT TIME ZONE 'Asia/Shanghai')::date - i AS d
         FROM generate_series(0, 6) AS i
@@ -262,11 +281,13 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
         members: count(membership.userId),
       })
       .from(directoryGroup)
-      .leftJoin(membership, eq(membership.group, directoryGroup.key))
+      .leftJoin(membership, and(eq(membership.group, directoryGroup.key), activeMembership))
       .groupBy(directoryGroup.key)
       .orderBy(directoryGroup.key);
     const clients = await groupClients(tx);
-    return result(200, { items: items.map((row) => ({ ...row, clients: clients(row.key) })) });
+    return result(200, {
+      items: items.map((row) => ({ ...row, clients: clients(row.key) })),
+    });
   }
   const member = path.match(/^users\/([\w-]{1,128})(\/sessions)?$/);
   if (member?.[1]) {
@@ -293,6 +314,7 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     const rows = await tx
       .select({
         ...clientFields,
+        ...(!("token" in ctx) && ctx.device ? { iconPixels: clientPolicy.iconPixels } : {}),
         protocol: protocolFields,
         operationId: sql<
           string | null

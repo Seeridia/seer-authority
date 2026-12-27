@@ -21,6 +21,7 @@ type Context = Incoming & {
   denied?: boolean;
   reference?: string;
   accepting?: boolean;
+  grantedScope?: string;
   issued?: Actor;
   nativeChallenge?: boolean;
   switchFrom?: string;
@@ -211,7 +212,9 @@ export async function beforeVerification(db: Database, value: string, createdAt:
   if (!ctx || !parsed.success) return false;
   const { userId, sessionId, referenceId, query: stored } = parsed.data;
   const query = signedFields(ctx.params);
-  if (fingerprint(query) !== fingerprint(parseStored(stored))) return false;
+  const expected = { ...query, scope: ctx.grantedScope ?? query.scope };
+  const requestHash = fingerprint(expected);
+  if (requestHash !== fingerprint(parseStored(stored))) return false;
   const issued = await db.transaction(async (tx) => {
     const current = await currentTransaction(
       tx,
@@ -239,7 +242,10 @@ export async function beforeVerification(db: Database, value: string, createdAt:
         decision: "allowed",
         reason: "applied",
       });
-    await tx.update(pending).set({ state: "code_issued" }).where(eq(pending.id, ctx.id));
+    await tx
+      .update(pending)
+      .set({ state: "code_issued", requestHash })
+      .where(eq(pending.id, ctx.id));
     return true;
   });
   if (!issued) return false;
@@ -255,6 +261,8 @@ export async function canDeliver(db: Database, ctx: Context) {
   const actor = ctx.issued;
   if (!actor) return false;
   const query = signedFields(ctx.params);
+  // Issuance atomically rebinds the original transaction to the exact approved scope.
+  if (ctx.grantedScope) query.scope = ctx.grantedScope;
   const current = await db.transaction((tx) =>
     currentTransaction(tx, actor, {
       id: ctx.id,

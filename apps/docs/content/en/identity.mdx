@@ -25,6 +25,8 @@ Build the issuer from the [current SEER Authority `main` source](/self-host#embe
 
 Keep the page and draft open while the identity center handles passwords, verification codes and passkeys.
 
+For passkeys, check that `/.well-known/webauthn` on the issuer lists the frame origin. If the site sets a `Permissions-Policy`, allow `publickey-credentials-get` for that origin. In unsupported browsers, choose another enrolled method.
+
 1. Use a dedicated HTTPS host such as `https://login.example.com`, separate from the issuer and website hosts. Set the same `SEER_FRAME_ORIGIN` in the center, gateway and application backend. Omit paths, wildcards and trailing slashes. Backend options are `frameOrigin` in Node.js and `frame_origin` in Python.
 2. In the app’s sign-in settings, register the parent origin, for example `https://blog.example.com`, including any non-default port. Separately register the complete callback `https://blog.example.com/auth/callback`. Mount `/auth` on the same origin as your website.
 3. Serve the host page with `Referrer-Policy: same-origin`. Include `'self'` and the exact frame origin in CSP `frame-src`. On `invalid_origin`, inspect the form’s Origin. A page-wide `no-referrer` policy can send a null Origin. Keep rejecting missing or opaque origins.

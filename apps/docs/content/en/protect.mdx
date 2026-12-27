@@ -1,0 +1,25 @@
+---
+title: Protect an admin page
+description: Decide who may see admin data.
+---
+
+<Flow steps={[["Browser","Request data"],["Server","Check session and access"],["App","Check the action"]]} />
+
+## Frontend
+
+[Read the session](/reference) when the page opens. Clear private data on account changes and session expiry. Save the return path.
+
+## Backend
+
+Check app access on each read and write. Check the user's permission for the requested operation in your app. See [access policies](/access).
+
+## Handle the result
+
+| Status | Response |
+| --- | --- |
+| 200 | Show the permitted data. |
+| 401 | Ask the user to sign in again. |
+| 403 | Hide private data and offer to switch accounts. |
+| 503 | Stop the request and offer to retry. |
+
+[Troubleshoot sign-in](/troubleshooting)

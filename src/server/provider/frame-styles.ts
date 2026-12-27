@@ -1,18 +1,18 @@
 export const styles = `
   :root { color-scheme:light; --fg:#121317; --blue:#1e53b0; --muted:#505b6d;
-    --line:#dfe6e3; --border:#8998b9; --accent:#dbe3f2 }
+    --line:#dfe6e3; --border:#d1d8df; --accent:#dbe3f2 }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
   body { display:grid; grid-template-columns:minmax(0,1fr); min-height:100dvh; margin:0; color:var(--fg);
     font:14px/22px "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif }
   main,section,article,form,.stack { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:16px }
-  main { width:100%; max-width:438px; background:#fff; border-radius:18px; gap:22px; padding:26px; margin:auto; overflow-wrap:anywhere }
-  article,.otp,.person { padding:22px; border:1px solid var(--line); border-radius:14px }
+  main { width:100%; max-width:438px; background:#fff; border-radius:18px; gap:24px; padding:24px; margin:auto; overflow-wrap:anywhere }
+  .person { padding:22px; border:1px solid var(--line); border-radius:14px }
   header,footer,.brand,.row,.person,.permission,button { display:flex; align-items:center; gap:12px }
   header { font-size:16px; line-height:24px; font-weight:500 }
   header bdi,.person .stack { flex:1; min-width:0 }
   footer { justify-content:center; color:var(--muted); gap:6px; font-size:12px; line-height:18px }
-  .brand { font:500 19px/24px "Google Sans Flex",system-ui,sans-serif; letter-spacing:-.65px; gap:8px }
+  footer img { width:18px; height:18px }
   h1,p { margin:0 }
   h1 { font-size:26px; line-height:38px; letter-spacing:-.02em }
   p { color:var(--muted) }
@@ -25,10 +25,10 @@ export const styles = `
   .email { position:relative }
   .email img { position:absolute; left:14px; bottom:14px }
   .email input { padding-left:42px }
-  button { border:0; border-radius:999px; background:var(--blue); color:white; min-height:44px;
+  button { border:0; border-radius:10px; background:var(--blue); color:white; min-height:44px;
     padding:9px 16px; gap:8px; font-size:15px; font-weight:500; cursor:pointer; justify-content:center }
   .outline,.person { background:white; color:var(--fg); border:1px solid var(--border) }
-  .person { border-color:var(--line); border-radius:14px; text-align:left; gap:12px; min-height:93px }
+  .person { padding:16px; border-color:var(--line); border-radius:14px; text-align:left; gap:12px; min-height:76px }
   .person .stack,.permission .stack { gap:4px }
   .person strong,.permission strong { font-weight:500 }
   small { color:var(--muted); font-size:13px; line-height:20px; font-weight:400 }
@@ -50,7 +50,7 @@ export const styles = `
   .avatar { width:42px; height:42px; font-size:16px }
   .permission { gap:14px; padding:10px 0; min-height:64px }
   .permission .stack { flex:1 }
-  .permission + .permission { border-top:1px solid var(--line); padding-top:26px }
+  .permission + .permission { border-top:1px solid var(--line); padding-top:16px }
   .note { display:flex; gap:10px; align-items:center; background:#fff6dd; color:#924500; padding:12px 15px; border-radius:10px; font-size:13px }
   .step { display:flex; align-items:baseline; gap:14px }
   .step code { color:var(--blue) }
@@ -59,15 +59,20 @@ export const styles = `
     place-items:center; font:500 24px/32px ui-monospace,monospace }
   .otp input { position:absolute; inset:0; height:100%; opacity:0; cursor:text }
   .otp:focus-within { outline:2px solid var(--blue) }
+
+.profile-switch { appearance:none; flex:none; position:relative; width:44px; height:26px; padding:0; border:0; border-radius:99px; background:var(--muted); cursor:pointer }
+.profile-switch::before { content:""; position:absolute; left:4px; top:4px; width:18px; height:18px; border-radius:50%; background:#fff }
+.profile-switch:checked { background:var(--blue) }
+.profile-switch:checked::before { transform:translateX(18px) }
+.profile-switch:focus-visible { outline:2px solid var(--blue); outline-offset:3px }
   @media(max-width:390px) {
     main { padding:14px; gap:14px }
-    article,.person,.otp { padding:14px }
+    .person { padding:14px }
     .otp { gap:4px }
     h1 { font-size:22px; line-height:32px }
   }
   @media(max-width:300px) {
-    main,article,.person,.otp { padding:8px }
-    .brand { font-size:16px }
+    main,.person { padding:8px }
     .row { flex-wrap:wrap }
     .row > button { flex-basis:100% }
   }

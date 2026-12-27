@@ -45,7 +45,7 @@ export default async function Page({
     !info.passkeys &&
     !info.mfa &&
     Date.now() - Date.parse(info.createdAt) < 300_000;
-  const security = active === "security" ? await loadSecurity(h) : undefined;
+  const security = active === "security" ? await loadSecurity(h, edit === "check") : undefined;
   if (security === null) return <Unavailable />;
   return (
     <AccountPortal

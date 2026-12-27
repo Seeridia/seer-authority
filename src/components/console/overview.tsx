@@ -2,21 +2,18 @@
 
 import {
   BellRing,
-  CalendarDays,
   ChartNoAxesCombined,
   ChevronRight,
   CircleHelp,
-  LayoutGrid,
   MonitorSmartphone,
   ScrollText,
   ShieldAlert,
-  UsersRound,
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Loading, Nothing, useResource } from "@/components/workspace";
 import { EventTable } from "./audit";
-import { Chart } from "./blocks";
+
 import { Heading, Status, Task, Tile } from "./common";
 import { clock, type Metrics, short } from "./model";
 import { useAdmin } from "./proof";
@@ -27,23 +24,48 @@ function Trends({ daily }: { daily: Metrics["daily"] }) {
   const magnitude = 10 ** Math.floor(Math.log10(max / 4));
   const step = Math.ceil(max / (4 * magnitude)) * magnitude;
   const scale = 4 * step;
-  const last = daily.at(-1);
+  const [values, setValues] = useState(false);
+  const [focus, highlight] = useState<number>();
+  const last = daily.at(focus ?? -1);
   const y = (count: number) => 100 - (count / scale) * 100;
   const x = (index: number) => (100 * index) / Math.max(1, daily.length - 1);
-  const points = (key: "allowed" | "denied") =>
-    daily.map((row, i) => `${x(i)},${y(row[key])}`).join(" ");
+  const total = daily.reduce((sum, day) => sum + day.allowed + day.denied, 0);
+  const curve = (key: "allowed" | "denied") =>
+    daily
+      .map((day, i) => {
+        const current = y(day[key]);
+        const prior = daily[i - 1];
+        if (!prior) return `M0,${current}`;
+        const previous = y(prior[key]);
+        const dx = (x(i) - x(i - 1)) * 0.4;
+        return `C${x(i - 1) + dx},${previous} ${x(i) - dx},${current} ${x(i)},${current}`;
+      })
+      .join(" ");
   return (
     <div className="adm-trend">
       <div className="adm-between">
-        <h2>登录趋势</h2>
-        <small className="adm-note">
-          <CalendarDays />
-          最近 7 天
-        </small>
+        <h2>登录次数</h2>
+        <a className="adm-link" href="/admin/audit?action=login">
+          访问记录
+        </a>
+      </div>
+      <div className="adm-between">
+        <div className="adm-count">
+          <strong>{total.toLocaleString("zh-CN")}</strong> <small>次</small>
+        </div>
+        <button
+          type="button"
+          className="adm-link"
+          aria-expanded={values}
+          onClick={() => setValues(!values)}
+        >
+          {values ? "隐藏数值" : "显示数值"}
+        </button>
       </div>
       <div className="adm-legend">
-        <span>成功</span>
-        <span>失败</span>
+        <span>成功 {last?.allowed}</span>
+        <span>失败 {last?.denied}</span>
+        <time>{last?.day}</time>
       </div>
       <div className="adm-plot">
         {[4, 3, 2, 1, 0].map((tick) => (
@@ -53,24 +75,33 @@ function Trends({ daily }: { daily: Metrics["daily"] }) {
         ))}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
           <title>最近七天登录趋势</title>
-          <polygon
-            points={`0,100 ${points("allowed")} 100,100`}
-            fill="var(--brand-wash)"
-            opacity=".6"
-          />
-          <polyline
-            points={points("allowed")}
+          <defs>
+            <linearGradient
+              id="login-area"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+              gradientUnits="objectBoundingBox"
+            >
+              <stop stopColor="var(--primary)" stopOpacity=".2" />
+              <stop offset="1" stopColor="var(--primary)" stopOpacity=".015" />
+            </linearGradient>
+          </defs>
+          <path d={`${curve("allowed")} L100,100 L0,100 Z`} fill="url(#login-area)" />
+          <path
+            d={curve("allowed")}
             vectorEffect="non-scaling-stroke"
             fill="none"
             stroke="var(--primary)"
-            strokeWidth="2.5"
+            strokeWidth="2"
           />
-          <polyline
-            points={points("denied")}
+          <path
+            d={curve("denied")}
             vectorEffect="non-scaling-stroke"
             fill="none"
             stroke="var(--warning)"
-            strokeWidth="1.8"
+            strokeWidth="1.5"
           />
         </svg>
         {daily.map((item, i) => {
@@ -87,11 +118,15 @@ function Trends({ daily }: { daily: Metrics["daily"] }) {
               key={item.day}
               className="adm-day"
               style={{ left: `${x(i)}%` }}
+              onFocus={() => highlight(i)}
+              onBlur={() => highlight(undefined)}
+              onPointerEnter={() => highlight(i)}
+              onPointerLeave={() => highlight(undefined)}
               title={label}
               aria-label={label}
             >
               <span style={{ top: `${y(item.allowed)}%` }}>
-                {last === item && <strong>{item.allowed}</strong>}
+                {focus === i && <strong>{item.allowed}</strong>}
               </span>
               <span style={{ top: `${y(item.denied)}%` }} />
               <time dateTime={item.day}>{item.day.slice(5).replace("-", "/")}</time>
@@ -99,6 +134,26 @@ function Trends({ daily }: { daily: Metrics["daily"] }) {
           );
         })}
       </div>
+      {values && (
+        <table className="adm-values">
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>成功</th>
+              <th>失败</th>
+            </tr>
+          </thead>
+          <tbody>
+            {daily.map((item) => (
+              <tr key={item.day}>
+                <th scope="row">{item.day}</th>
+                <td>{item.allowed}</td>
+                <td>{item.denied}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -168,9 +223,21 @@ function Tasks({ data }: { data: Metrics }) {
               <ChevronRight />
             </a>
           )}
-          {!data.unknown && !data.failed && !data.failures && !data.missingMfa && (
-            <Nothing title="暂无待处理事项" hint="没有待核实操作、失败通知或验证器提醒。" />
+          {data.unconfirmed > 0 && (
+            <a href="/admin/audit" className="adm-row">
+              <Tile icon={MonitorSmartphone} />
+              <div className="adm-label">
+                <strong>应用尚未确认退出</strong>
+                <small>{data.unconfirmed} 条待确认</small>
+              </div>
+              <ChevronRight />
+            </a>
           )}
+          {!data.unconfirmed &&
+            !data.unknown &&
+            !data.failed &&
+            !data.failures &&
+            !data.missingMfa && <Nothing title="暂无待处理事项" />}
         </div>
       </section>
     </>
@@ -192,21 +259,18 @@ export function Overview() {
       label: "已启用应用",
       count: data.enabled,
       detail: data.inactive + " 个未启用",
-      icon: LayoutGrid,
       href: "/admin/clients?status=enabled",
     },
     {
       label: "活跃用户",
       count: data.activeUsers,
       detail: data.active + " 个活跃会话",
-      icon: UsersRound,
       href: "/admin/users?sessions=active",
     },
     {
       label: "拒绝访问",
       count: data.denials,
       detail: "涉及 " + data.deniedApps + " 个应用",
-      icon: ShieldAlert,
       href:
         "/admin/audit?action=app.access&decision=denied&since=" +
         encodeURIComponent(data.weekStart),
@@ -215,8 +279,7 @@ export function Overview() {
       label: "待确认退出",
       count: data.unconfirmed,
       detail: data.failed + " 条通知发送失败",
-      icon: MonitorSmartphone,
-      href: "/admin/deliveries",
+      href: "/admin/audit",
     },
   ];
   return (
@@ -237,11 +300,10 @@ export function Overview() {
         </a>
       </Heading>
       <div className="adm-metrics">
-        {cards.map(({ label, detail, icon: Icon, count, href }) => (
+        {cards.map(({ label, detail, count, href }) => (
           <a key={label} href={href} className="adm-card">
             <div className="adm-between">
               <span>{label}</span>
-              <Icon />
             </div>
             <strong>{count.toLocaleString("zh-CN")}</strong>
             <small>{detail}</small>
@@ -250,8 +312,7 @@ export function Overview() {
       </div>
       <div className="adm-split adm-overview">
         <section className="adm-card adm-wide">
-          <h2>每日登录次数</h2>
-          <Chart values={data.daily.map((v) => ({ day: v.day, count: v.allowed }))} />
+          <Trends daily={data.daily} />
         </section>
         <Tasks data={data} />
       </div>

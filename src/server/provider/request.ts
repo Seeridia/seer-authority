@@ -62,7 +62,12 @@ export async function validateRequest(
   if (!scopes.includes("openid") || new Set(scopes).size !== scopes.length) return;
   const redirect = new URL(query.redirect_uri);
   const [app] = await db
-    .select({ ...clientFields, ...protocolFields, disabled: oauthClient.disabled })
+    .select({
+      ...clientFields,
+      ...protocolFields,
+      iconPixels: clientPolicy.iconPixels,
+      disabled: oauthClient.disabled,
+    })
     .from(oauthClient)
     .innerJoin(clientPolicy, eq(clientPolicy.clientId, oauthClient.clientId))
     .where(eq(oauthClient.clientId, query.client_id));
@@ -78,5 +83,11 @@ export async function validateRequest(
   )
     return;
   if (!privateNetwork && (await privateRequired(db, query.client_id))) return;
-  return { query, name: app.name, purpose: app.purpose, host: redirect.host };
+  return {
+    query,
+    name: app.name,
+    iconPixels: app.iconPixels,
+    purpose: app.purpose,
+    host: redirect.host,
+  };
 }

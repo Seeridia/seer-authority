@@ -27,6 +27,8 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
         id: flow,
         name: bound.client.name,
         host: bound.client.host,
+        iconPixels: bound.client.iconPixels,
+        shared: [],
         scopes: [],
         identity: undefined,
         choose: false,

@@ -9,7 +9,6 @@ import {
   KeyRound,
   RefreshCw,
   Shield,
-  SlidersHorizontal,
   UsersRound,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -222,15 +221,8 @@ export function Deliveries() {
   const result = list.result;
   const unknown = result.data?.items.find((item) => item.state === "unknown");
   return (
-    <Screen
-      page="deliveries"
-      tools={
-        <Button variant="ghost" size="icon" aria-label="筛选操作" onClick={() => filter(true)}>
-          <SlidersHorizontal />
-        </Button>
-      }
-    >
-      <Heading title="操作与通知" description="追踪每次变更是否生效，以及外部应用是否已收到通知。">
+    <Screen page="deliveries">
+      <Heading title="操作与通知">
         <AuditLink />
       </Heading>
       <div className="adm-split adm-operations">

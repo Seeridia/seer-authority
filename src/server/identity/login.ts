@@ -315,7 +315,7 @@ export async function issue(
       reason: verified ? "factor_verified" : "signed_in",
       resource: ticket.method,
     },
-    await portalLogin(tx, app, actor, req.headers, session.headers),
+    await portalLogin(tx, app, actor, req.headers, session.headers, ticket.method),
   );
   if (!bound || !flow || !policy)
     return reply(

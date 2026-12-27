@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { AuthForm } from "@/components/auth-form";
 import { Expired, Unavailable } from "@/components/status";
+import { loginPreference } from "@/server/identity/portal-events";
 import { type DisplayStep, describeStep } from "@/server/provider/presentation";
 import { getRuntime } from "@/server/runtime";
 
@@ -24,18 +25,19 @@ export async function AuthorizationPage({
   let mail = false;
   let github = false;
   const request = await headers();
+  const last = loginPreference(request);
   let step: DisplayStep | undefined;
   try {
     const { server, settings } = getRuntime();
     if (request.get("host") !== new URL(settings.origin).host) return <Expired />;
     mail = !!settings.mailer;
     github = !!settings.github;
-    if (direct) return <AuthForm github={github} mail={mail} mode={mode} />;
+    if (direct) return <AuthForm github={github} mail={mail} last={last} mode={mode} />;
     if (typeof flow !== "string") return <Expired />;
     step = await describeStep(server, settings.secret, request, flow);
   } catch {
     return <Unavailable />;
   }
   if (!step || step.stage !== stage) return <Expired />;
-  return <AuthForm key={step.id} github={github} mail={mail} step={step} mode={mode} />;
+  return <AuthForm key={step.id} github={github} mail={mail} last={last} step={step} mode={mode} />;
 }

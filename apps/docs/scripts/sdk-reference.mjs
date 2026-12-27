@@ -18,7 +18,7 @@ function declaration(source, name) {
 }
 
 function reference(version) {
-  const preview = version === previewVersion;
+  const preview = version === previewVersion || version === "0.3.0";
   const source = file => read(version, file);
   const manifests = {};
   const packages = ["browser", "react", "vue", "svelte", "server", "admission", "next", "nuxt", "cli"];

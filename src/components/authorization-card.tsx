@@ -28,7 +28,7 @@ const grants = [
     scope: "profile",
     icon: UserRound,
     name: "名称和头像",
-    detail: "用于显示你的名称、用户名和头像。",
+    detail: "可选，用于显示署名和用户名。",
   },
   { scope: "email", icon: Mail, name: "邮箱地址", detail: "读取邮箱地址及其验证状态。" },
   {
@@ -47,6 +47,7 @@ type Props = {
 };
 
 export function AuthorizationCard({ step, disabled, pending, send }: Props) {
+  const [shareProfile, setShareProfile] = useState(false);
   const [choose, setChoose] = useState(step.choose);
   const { identity, name, host, scopes } = step;
   if (!identity) return null;
@@ -84,11 +85,20 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
   const requested = grants.filter((grant) => scopes.includes(grant.scope));
   return (
     <div className="auth-form grant-card">
-      <AuthHeading title={`使用 SEER 登录 ${name}`}>
-        <bdi>{name}</bdi>（<bdi>{host}</bdi>）
-        {requested.length ? "将读取以下账户资料。" : "已获得所需的资料授权。"}
+      <AuthHeading title={requested.length ? `允许 ${name} 读取这些资料？` : `继续登录 ${name}？`}>
+        <bdi>{host}</bdi>
       </AuthHeading>
       {row}
+      {requested.length > 0 && !!step.shared.length && (
+        <p className="auth-hint">
+          已允许共享
+          {grants
+            .filter((g) => step.shared.includes(g.scope))
+            .map((g) => g.name)
+            .join("、")}
+          。
+        </p>
+      )}
       {!!requested.length && (
         <ul className="grant-list">
           {requested.map(({ scope, name, detail, icon: Icon }) => (
@@ -104,7 +114,20 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
                     : detail}
                 </small>
               </span>
-              {scope === "openid" && <span className="grant-badge">必需</span>}
+              {scope === "profile" ? (
+                <input
+                  aria-label={name}
+                  type="checkbox"
+                  role="switch"
+                  className="profile-switch"
+                  disabled={disabled}
+                  aria-checked={shareProfile}
+                  checked={shareProfile}
+                  onChange={(e) => setShareProfile(e.currentTarget.checked)}
+                />
+              ) : (
+                <small>必需</small>
+              )}
             </li>
           ))}
         </ul>
@@ -117,7 +140,15 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
         >
           {pending === "decline" && <Spinner />}取消
         </Button>
-        <Button disabled={disabled} onClick={() => send("consent", { accept: true })}>
+        <Button
+          disabled={disabled}
+          onClick={() =>
+            send("consent", {
+              accept: true,
+              shareProfile: scopes.includes("profile") ? shareProfile : undefined,
+            })
+          }
+        >
           {pending === "consent" && <Spinner />}允许并继续
         </Button>
       </div>

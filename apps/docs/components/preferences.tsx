@@ -46,7 +46,7 @@ export function VersionProvider({ children }: { children: ReactNode }) {
   }, []);
   function select(value: SdkVersion) {
     const address = new URL(location.href);
-    if (value !== previewVersion) address.searchParams.delete("package");
+    if (value !== previewVersion && value !== "0.3.0") address.searchParams.delete("package");
     address.searchParams.set("version", value);
     history.replaceState(history.state, "", address);
     savePreference(key, value);

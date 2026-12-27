@@ -2,7 +2,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Notice, when } from "@/components/workspace";
+import { Notice, useResource, when } from "@/components/workspace";
 import {
   type Application,
   type Book,
@@ -17,6 +17,8 @@ import {
   warnings,
 } from "@/lib/policy";
 import { Metrics, Panel, type Snapshot, TableList, Title, verdict } from "./blocks";
+import { decisions, type Event, type Page, reasons } from "./model";
+import { PolicyChanges } from "./policy-changes";
 import { useAdmin } from "./proof";
 
 export function Regression({
@@ -107,6 +109,17 @@ export function Tests({
   const [name, title] = useState(saved?.name ?? "");
   const app = data.apps.find((a) => a.id === clientId);
   const person = data.people.find((u) => u.id === userId);
+  const query =
+    app && person
+      ? new URLSearchParams({
+          actor: person.id,
+          target: app.id,
+          action: "app.access",
+          limit: "1",
+        }).toString()
+      : "";
+  const history = useResource<Page<Event>>(query ? "admin/audit?" + query : null, data.version);
+  const last = history.data?.items[0];
   const decision = app && person && decide(book, app, person, { proof, network });
   const fallback = person?.name + " · " + app?.name + " · " + verdict[expected];
   function save() {
@@ -131,7 +144,10 @@ export function Tests({
   }
   return (
     <>
-      <Title title="策略测试" sub="选择应用和账户，查看每一步的判断依据。测试不会创建会话。" />
+      <Title
+        title={app && person ? person.name + " 访问 " + app.name : "策略测试"}
+        sub={(book === data.book ? "当前策略 v" : "草稿 · 基于 v") + data.version}
+      />
       {params.has("event") && (
         <Notice message="已从访问记录填入账户和应用。请补充当时的网络及验证状态。" />
       )}
@@ -199,7 +215,7 @@ export function Tests({
           </div>
         </Panel>
         <Panel
-          title="测试结果"
+          title="模拟结果"
           action={
             decision && (
               <strong data-state={decision.verdict === "allow" ? "ok" : "bad"}>
@@ -255,6 +271,31 @@ export function Tests({
           )}
         </Panel>
       </div>
+      {query && (
+        <Panel title="上次访问" action={<a href={"/admin/audit?" + query}>查看访问记录</a>}>
+          {last ? (
+            <>
+              <div className="sa-line">
+                <span>
+                  {when(last.at)}　{last.requestId}
+                </span>
+                <strong data-state={last.decision === "allowed" ? "ok" : "bad"}>
+                  {decisions[last.decision]}
+                </strong>
+              </div>
+              <p>{reasons[last.reason] ?? "查看访问记录了解详情"}</p>
+            </>
+          ) : (
+            <p>
+              {history.error
+                ? "暂时无法获取访问记录。"
+                : history.data
+                  ? "没有访问记录。"
+                  : "正在查询…"}
+            </p>
+          )}
+        </Panel>
+      )}
       <Regression data={data} book={book} manage />
     </>
   );
@@ -354,6 +395,7 @@ export function Review({
       {errors.map((msg) => (
         <Notice key={msg} danger message={msg} />
       ))}
+      <PolicyChanges data={data} book={book} apps={apps} />
       <div id="changes">
         <Panel title="受影响的访问" action={<small>截至 {when(data.at)}</small>}>
           <TableList

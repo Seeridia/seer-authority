@@ -25,7 +25,7 @@ description: 先看请求失败在哪一步。不要复制密钥、验证码、�
 
 ## 包无法安装
 
-出现 `E404` 或 `ETARGET` 时，检查包源能否解析指定版本。若管理 SDK 或 MCP 首次发布仍在等待 npm 二次验证，请用[官方 GitHub Releases v0.3.0 归档](/sdk?version=0.3.0&package=mcp#packages)。其他包也可在[选择器](/quickstarts)切换到 GitHub Release。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
+出现 `E404` 或 `ETARGET` 时，检查包源能否解析指定版本。若 npm 无法下载指定版本，请用[官方 GitHub Releases v0.4.0 归档](/sdk?version=0.4.0&package=mcp#packages)。其他包也可在[选择器](/quickstarts)切换到 GitHub Release。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
 
 FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [Python 安装步骤](/sdk)。
 
@@ -49,7 +49,7 @@ FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fasta
 
 ## 拒绝或待审核
 
-`403 access_denied` 时检查浏览器 Origin、账号绑定、组、准入策略和资源所有者。`403 review` 表示待审核，保留参考号并联系管理员。核对后用有权和无权两个账号分别重试。
+`403 access_denied` 时检查浏览器 Origin、账户绑定、权限组、访问策略和资源所有者。`403 review` 表示待审核，保留参考号并联系管理员。核对后用有权和无权两个账号分别重试。
 
 ## 验证或部署不可用
 

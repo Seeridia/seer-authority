@@ -112,6 +112,9 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   await popup.locator("#email").fill(person.email);
   await popup.locator("#password").fill(person.password);
   await button(popup, "登录").click();
+  await popup.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+  if (await popup.getByRole("switch", { name: "名称和头像" }).count())
+    await popup.getByRole("switch", { name: "名称和头像" }).check();
   await button(popup, "允许并继续").click();
   phase = "session issued";
   await button(page, "退出此应用").waitFor();
@@ -142,6 +145,9 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   await expectStatus(notes, "/api/drafts", 401);
   await button(notes, "在当前页面登录").click();
   await notes.waitForURL((url) => url.pathname === "/consent");
+  await notes.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+  if (await notes.getByRole("switch", { name: "名称和头像" }).count())
+    await notes.getByRole("switch", { name: "名称和头像" }).check();
   await button(notes, "允许并继续").click();
   await notes.waitForURL(`${lab.manager}/`);
   await button(notes, "退出此应用").waitFor();
@@ -162,6 +168,9 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   assert.equal(await gh.locator("input").count(), 1);
   await button(gh, "创建账户").click();
   await button(gh, "继续访问 Blog").click();
+  await gh.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+  if (await gh.getByRole("switch", { name: "名称和头像" }).count())
+    await gh.getByRole("switch", { name: "名称和头像" }).check();
   await button(gh, "允许并继续").click();
   await button(page, "退出此应用").waitFor();
   await expectStatus(page, `/api/drafts/${id}`, 404);

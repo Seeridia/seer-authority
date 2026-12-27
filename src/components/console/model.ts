@@ -4,13 +4,13 @@ export const nav = {
   overview: "概览",
   users: "用户与群组",
   policies: "访问策略",
-  sets: "规则组",
+  sets: "条件组",
   tests: "策略测试",
   tokens: "个人访问令牌",
   mcp: "MCP 接入",
   settings: "设置",
   setup: "添加应用",
-  groups: "用户组",
+  groups: "权限组",
   clients: "应用",
   audit: "活动记录",
   deliveries: "操作与通知",
@@ -22,6 +22,7 @@ export type User = {
   username: string | null;
   email: string | null;
   groups: string[];
+  expirations?: Record<string, { until: string; note: string | null }> | null;
   lastLoginAt: string | null;
   activeSessions: number;
   emailVerified: boolean;
@@ -31,7 +32,11 @@ export type User = {
   version: number;
   createdAt: string;
 };
-export type Detail = User & { hasPassword: boolean; github: boolean; passkeys: number };
+export type Detail = User & {
+  hasPassword: boolean;
+  github: boolean;
+  passkeys: number;
+};
 export type Device = {
   id: string;
   label: string;
@@ -103,6 +108,7 @@ export type AppConfig = {
   listed: boolean;
 };
 export type Client = {
+  iconPixels?: string | null;
   id: string;
   application: string | null;
   environment: string;
@@ -206,18 +212,20 @@ export const eventNames: Record<string, string> = {
   "user.enable": "启用账户",
   "role.grant": "授予管理员角色",
   "role.revoke": "移除管理员角色",
-  "member.update": "调整用户组成员",
-  "member.add": "加入用户组",
-  "member.remove": "移出用户组",
+  "member.expiry": "设置成员有效期",
+  "member.update": "调整权限组成员",
+  "member.add": "加入权限组",
+  "member.remove": "移出权限组",
   "session.revoke": "撤销设备会话",
   "profile.update": "修改个人资料",
   "consent.withdraw": "撤销应用授权",
   "client.create": "登记应用",
   "client.delivery": "交付应用凭据",
+  "client.icon": "更换应用图标",
   "client.update": "更新应用配置",
   "client.rotate": "轮换应用密钥",
-  "group.create": "创建用户组",
-  "group.rename": "重命名用户组",
+  "group.create": "创建权限组",
+  "group.rename": "重命名权限组",
   "notice.delivery": "投递撤权通知",
   "notice.retry": "重新投递",
   "account.recovery": "账户恢复",
@@ -288,13 +296,18 @@ export const scopeNames: Record<string, string> = {
   openid: "身份标识",
   profile: "个人资料",
   email: "邮箱",
-  groups: "用户组",
+  groups: "权限组",
 };
 export function short(value?: string | null) {
   return value && value.length > 16 ? `${value.slice(0, 7)}…${value.slice(-5)}` : value;
 }
 
-export type Notifications = { total: number; confirmed: number; failed: number; pending: number };
+export type Notifications = {
+  total: number;
+  confirmed: number;
+  failed: number;
+  pending: number;
+};
 export type Operation = {
   id: string;
   state: "done" | "pending" | "failed" | "unknown";

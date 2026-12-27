@@ -45,6 +45,7 @@ export type Device = {
 
 export type DeviceApp = { id: string; name: string; application: string | null; createdAt: string };
 export type Client = {
+  iconPixels?: string | null;
   environment: string;
   id: string;
   name: string;

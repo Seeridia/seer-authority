@@ -46,6 +46,7 @@ function credentials(source: Headers, flow?: string, ticket?: string, session = 
   if (ticket && flowId.safeParse(ticket).success) {
     add(`__Host-seer.email.${ticket}`);
     add(`__Host-seer.factor.${ticket}`);
+    add(`__Host-seer.key.${ticket}`);
   }
   return rows.join("; ");
 }
@@ -53,7 +54,9 @@ function credentials(source: Headers, flow?: string, ticket?: string, session = 
 function forwardCookies(target: Response, response: Response) {
   for (const line of response.headers.getSetCookie()) {
     if (
-      !/^(__Host-seer\.(flow|email|factor)\.[\w-]{24}|__Secure-seer\.session_token)=/.test(line) ||
+      !/^(__Host-seer\.(flow|email|factor|key)\.[\w-]{24}|__Secure-seer\.session_token)=/.test(
+        line,
+      ) ||
       /;\s*domain=/i.test(line) ||
       !/;\s*secure(?:;|$)/i.test(line) ||
       !/;\s*httponly(?:;|$)/i.test(line)
@@ -147,19 +150,32 @@ async function interaction(
     action === "consent" &&
     ["true", "false"].includes(form.get("accept") ?? "")
   ) {
-    result = await dispatch({ accept: form.get("accept") === "true" });
+    result = await dispatch({
+      accept: form.get("accept") === "true",
+      shareProfile: step.scopes.includes("profile") ? form.get("shareProfile") === "on" : undefined,
+    });
   } else if (step.stage === "totp" && action === "totp") result = await dispatch(factor);
   else if (step.stage !== "login") return;
   else if (action === "login") {
     view.panel = "password";
     result = await dispatch({ email: form.get("email"), password: form.get("password") });
-  } else if (!app.mail) return;
+  } else if (action === "passkey") {
+    if (!flowId.safeParse(ticket).success) return;
+    let response: unknown;
+    try {
+      response = JSON.parse(form.get("assertion") ?? "");
+    } catch {
+      return;
+    }
+    result = await identity("passkey/login", { id: ticket, response });
+  } else if (!app.mail && action !== "complete") return;
   else if (action === "forgot") {
     result = await identity("forgot-password", { flow, email: form.get("email") });
     if (result.ok) return { view: { step, panel: "sent" } as FrameView, result };
   } else if (action === "complete") {
     const proof = await pendingFactor({ db: server.db, settings }, headers, ticket);
-    if (!proof || proof.data.flow !== flow || proof.data.method !== "email") return;
+    if (!proof || proof.data.flow !== flow || !["email", "passkey"].includes(proof.data.method))
+      return;
     result = await identity("complete-login", { ticket, ...factor });
   } else {
     let email = form.get("email") ?? "";
@@ -283,7 +299,10 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
   if (!post && req.method !== "GET") return reject(405);
   const form = new URLSearchParams(post ? await readBody(req, 16384) : undefined);
   const method = form.get("action");
-  if (factorRead !== (method === "factor-methods" || method === "factor-options"))
+  if (
+    factorRead !==
+    (method === "factor-methods" || method === "factor-options" || method === "passkey-options")
+  )
     return reject(403);
   if (factorRead && [...form.keys()].some((key) => !["flow", "ticket", "action"].includes(key)))
     return reject(400);
@@ -418,15 +437,36 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
         "cookie",
         credentials(req.headers, id, form.get("ticket") ?? "", !!step.identity),
       );
-      const context = { origin: frameOrigin, parent };
+      const context = { origin: frameOrigin, parent, flow: id };
+      if (factorRead && method === "passkey-options") {
+        if (step.stage !== "login" || form.has("ticket")) return reject(403);
+        const result = await frameVerification.run(context, () =>
+          server.handle(
+            new Request(origin + "/api/v1/identity/passkey/login-options", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ flow: id }),
+            }),
+          ),
+        );
+        if (!result.ok) return reject(result.status);
+        return forwardCookies(
+          Response.json(await result.json(), { headers: { "cache-control": "private, no-store" } }),
+          result,
+        );
+      }
       if (factorRead) {
         // Only the already validated partition and registered parent may
         // inspect the current primary proof. A fetch never advances a step.
         const ticket = form.get("ticket");
         if (ticket !== null) {
-          if (step.stage !== "login" || !app.mail) return reject(403);
+          if (step.stage !== "login") return reject(403);
           const pending = await pendingFactor({ db: server.db, settings }, headers, ticket);
-          if (!pending || pending.data.flow !== id || pending.data.method !== "email")
+          if (
+            !pending ||
+            pending.data.flow !== id ||
+            !["email", "passkey"].includes(pending.data.method)
+          )
             return reject(403);
         } else if (step.stage !== "totp") return reject(403);
         const action = method === "factor-methods" ? "methods" : "options";

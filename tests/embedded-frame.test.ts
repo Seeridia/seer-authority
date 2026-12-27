@@ -127,6 +127,16 @@ test("registered frame binds origins, handles email and password, and retires sw
   assert.ok(page.headers.get("content-security-policy")?.includes(`frame-ancestors ${site};`));
   const html = await page.text();
   assert.match(html, /使用邮箱继续/);
+  assert.match(html, /使用通行密钥/);
+  const options = { action: "passkey-options", flow };
+  assert.equal((await request(base, options)).status, 403);
+  assert.equal(
+    (await request(base, options, { "sec-fetch-dest": "empty", origin: site })).status,
+    403,
+  );
+  const response = await request(base, options, { "sec-fetch-dest": "empty" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).options.rpId, new URL(settings.origin).hostname);
   assert.doesNotMatch(html, /postMessage|window\.open|target=|window\.top/);
   assert.ok(!html.includes(start.checks.expectedState));
   const password = { flow, action: "login", email: member.email, password: member.password };

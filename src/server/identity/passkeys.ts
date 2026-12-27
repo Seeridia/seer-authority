@@ -36,6 +36,7 @@ import {
   sensitiveFields,
   setupFields,
 } from "./security";
+import { frameVerification, validClientContext } from "./verification";
 
 const credentialRef = (key: string, id: string) => `key_${keyed(key, `passkey.${id}`)}`;
 const keyCookie = (id: string) => `__Host-seer.key.${id}`;
@@ -56,6 +57,8 @@ const ceremony = z.strictObject({
       device: z.string().nullable(),
       flow: flowId.optional(),
       githubTicket: flowId.optional(),
+      frameOrigin: z.string().optional(),
+      parent: z.string().optional(),
     }),
   ]),
 });
@@ -269,6 +272,8 @@ export async function passkeyRequest(
           device: previous?.session.id ?? null,
           flow,
           githubTicket,
+          frameOrigin: frameVerification.getStore()?.origin,
+          parent: frameVerification.getStore()?.parent,
         });
       });
     }
@@ -328,6 +333,16 @@ export async function passkeyRequest(
       if (!actor || locked?.id !== key.id) return denied();
       const parsed = assertion.safeParse(response);
       if (!parsed.success || parsed.data.rawId !== response.id) return rejected();
+      const frame = frameVerification.getStore();
+      if (
+        intent.frameOrigin !== frame?.origin ||
+        intent.parent !== frame?.parent ||
+        (frame &&
+          (!intent.flow ||
+            intent.flow !== frame.flow ||
+            !validClientContext(parsed.data.response.clientDataJSON)))
+      )
+        return denied();
       const verified = await auth.api.verifyPasskeyAuthentication({
         headers,
         body: { response: parsed.data },

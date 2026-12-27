@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Loading, Nothing, useResource } from "@/components/workspace";
@@ -253,13 +253,22 @@ export function AccountActivity() {
               <span>时间</span>
               <span>结果</span>
             </div>
-            {items.map((item) => (
-              <button key={item.id} type="button" className="ac-event" onClick={() => select(item)}>
-                <strong>{item.title}</strong>
-                <span>{item.device ?? "未记录"}</span>
-                <time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>
-                <Result item={item} />
-              </button>
+            {items.map((item, index) => (
+              <Fragment key={item.id}>
+                {(!index ||
+                  shortTime(items[index - 1]?.createdAt ?? item.createdAt).split(" ")[0] !==
+                    shortTime(item.createdAt).split(" ")[0]) && (
+                  <h3 className="ac-day">{shortTime(item.createdAt).split(" ")[0]}</h3>
+                )}
+                <button type="button" className="ac-event" onClick={() => select(item)}>
+                  <strong>{item.title}</strong>
+                  <span>{item.device ?? "未记录"}</span>
+                  <time dateTime={item.createdAt}>
+                    {shortTime(item.createdAt).split(" ").at(-1)}
+                  </time>
+                  <Result item={item} />
+                </button>
+              </Fragment>
             ))}
           </div>
         )}

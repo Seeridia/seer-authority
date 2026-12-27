@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizz
 import { z } from "zod";
 import type { Tx } from "../access/eligibility";
 import { disableAccount, prepareMemberships, retireIdentity } from "../access/revocation";
+import { activeMembership } from "../access/rules";
 import { account, session, twoFactor, user } from "../db/auth-schema";
 import {
   adminSession,
@@ -35,7 +36,10 @@ const status = z.strictObject({
   status: z.enum(["active", "disabled"]),
   reasonCode: z.enum(["access_removed", "security_review", "restored"]),
 });
-const role = z.strictObject({ role: z.literal("authority_admin"), granted: z.boolean() });
+const role = z.strictObject({
+  role: z.literal("authority_admin"),
+  granted: z.boolean(),
+});
 
 // The address rule also applies to search predicates and recovery counts.
 export const contactAddress = sql`btrim(${user.email}) !~* '(@|[.])invalid[.]?$'`;
@@ -158,6 +162,66 @@ export async function directoryChange(
       .set({ version: version + 1 })
       .where(where);
   const groupId = membershipRoute?.[1];
+  if (groupId && method === "PATCH") {
+    if ("token" in ctx || !ctx.device) return hidden();
+    const input = z
+      .strictObject({
+        until: z.iso.datetime().nullable(),
+        note: z
+          .string()
+          .trim()
+          .max(128)
+          .regex(/^[^\p{C}]*$/u)
+          .optional(),
+      })
+      .safeParse(body);
+    if (!input.success) return invalid();
+    const expiresAt = input.data.until ? new Date(input.data.until) : null;
+    if (expiresAt && !(expiresAt.getTime() > Date.now())) return invalid();
+    const current = and(
+      eq(membership.group, groupId),
+      eq(membership.userId, target),
+      activeMembership,
+    );
+    const [member] = await tx.select().from(membership).where(current).for("update");
+    if (!member) return fault(409, "membership_changed", requestId);
+    if (expiresAt) {
+      const check = await prepareMemberships(
+        tx,
+        owner,
+        [{ group: groupId, present: false }],
+        userId,
+      );
+      if (typeof check === "string") return fault(409, check, requestId);
+      if (!check) return fault(409, "membership_changed", requestId);
+    }
+    return {
+      action: "member.expiry",
+      resource: groupId,
+      target,
+      version,
+      perform: async () => {
+        const rows = await tx
+          .update(membership)
+          .set({
+            expiresAt,
+            expiryNote: expiresAt ? input.data.note || null : null,
+          })
+          .where(
+            and(
+              current,
+              expiresAt
+                ? sql`statement_timestamp() < ${expiresAt.toISOString()}::timestamptz`
+                : undefined,
+            ),
+          )
+          .returning({ id: membership.userId });
+        if (!rows.length) return { status: 409, data: { code: "membership_changed" } };
+        await changed();
+        return { status: 204 };
+      },
+    };
+  }
   if (groupId && (method === "PUT" || method === "DELETE")) {
     if (body !== undefined) return invalid();
     if (!(await tx.select().from(directoryGroup).where(eq(directoryGroup.key, groupId))).length)
@@ -186,7 +250,7 @@ export async function directoryChange(
     const current = await tx
       .select({ key: membership.group })
       .from(membership)
-      .where(eq(membership.userId, target));
+      .where(and(eq(membership.userId, target), activeMembership));
     const before = new Set(current.map((row) => row.key));
     const keys = [...new Set([...before, ...desired])].sort();
     const changes = keys.filter((key) => before.has(key) !== desired.has(key));
@@ -232,7 +296,10 @@ export async function directoryChange(
           );
         }
         await changed();
-        return { status: 200, data: { version: version + 1, groups: [...desired].sort() } };
+        return {
+          status: 200,
+          data: { version: version + 1, groups: [...desired].sort() },
+        };
       },
     };
   }
@@ -256,7 +323,10 @@ export async function directoryChange(
       perform: async () => {
         await retireIdentity(tx, app.settings.secret, target, undefined, owner.emailChangeUntil);
         await confirmRemoved(tx, target);
-        return { status: 202, data: { applicationLogout: "unconfirmed", version: version + 1 } };
+        return {
+          status: 202,
+          data: { applicationLogout: "unconfirmed", version: version + 1 },
+        };
       },
     };
   }
@@ -282,7 +352,10 @@ export async function directoryChange(
           .where(and(eq(session.id, selected.id), eq(session.userId, target)));
         await confirmRemoved(tx, target, selected.id);
         await changed();
-        return { status: 202, data: { applicationLogout: "unconfirmed", version: version + 1 } };
+        return {
+          status: 202,
+          data: { applicationLogout: "unconfirmed", version: version + 1 },
+        };
       },
     };
   }

@@ -201,7 +201,7 @@ export function options(data: Snapshot) {
       id: "user:" + x.id,
       name: "用户 · " + x.name + (x.username ? " @" + x.username : ""),
     })),
-    ...data.book.sets.map((x) => ({ id: "set:" + x.id, name: "规则组 · " + x.name })),
+    ...data.book.sets.map((x) => ({ id: "set:" + x.id, name: "条件组 · " + x.name })),
   ];
 }
 export function Picker({

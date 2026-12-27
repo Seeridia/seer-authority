@@ -182,7 +182,12 @@ export function accessEndpoint(
         return deny();
       return allowed(
         200,
-        row.record,
+        {
+          ...row.record,
+          expiresAt: new Date(
+            Math.min(row.record.expiresAt.getTime(), access.sessionExpiresAt.getTime()),
+          ),
+        },
         access.purpose === "reader" && !access.proofRequired && !access.privateRequired,
       );
     });

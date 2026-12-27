@@ -2,6 +2,7 @@
 
 import { Star } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { AppMark } from "@/components/app-mark";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -215,7 +216,11 @@ function Launch({ app, open }: { app: Client; open: () => void }) {
   const body = (
     <>
       <Tile>
-        <AppIcon application={app.application} large />
+        {app.iconPixels ? (
+          <AppMark pixels={app.iconPixels} />
+        ) : (
+          <AppIcon application={app.application} large />
+        )}
       </Tile>
       <Icon name="go" />
       <strong>
@@ -372,7 +377,7 @@ function Launcher({ profile }: { profile?: Profile }) {
                   disabled={busy}
                   onClick={() => save(app)}
                 >
-                  <Star size={17} fill={app.favorite ? "currentColor" : "none"} />
+                  <Star size={17} strokeWidth={app.favorite ? 2.6 : 1.65} />
                 </button>
               )}
             </div>
@@ -386,7 +391,13 @@ function Launcher({ profile }: { profile?: Profile }) {
               {recent.map((app) => (
                 <Row
                   key={app.id}
-                  icon={<AppIcon application={app.application} restricted={app.proofRequired} />}
+                  icon={
+                    app.iconPixels ? (
+                      <AppMark pixels={app.iconPixels} />
+                    ) : (
+                      <AppIcon application={app.application} restricted={app.proofRequired} />
+                    )
+                  }
                   title={app.name}
                   detail={app.lastUsedAt && shortTime(app.lastUsedAt)}
                   trailing={

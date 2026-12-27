@@ -193,6 +193,38 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
       <code>{apiBase + op.path}</code>
       <DocLink href={directory + "#scopes"}>{scopeText(lang, op)}</DocLink>
     </div>
+    <div className="api-panes">
+    <div className="api-fields">
+    {parameters.map(([kind, title]) => {
+      const fields = op.parameters.filter(p => p.in === kind);
+      return fields.length > 0 && <Fragment key={kind}>
+        <Section id={kind}>{title}</Section>
+        <FieldTable fields={fields} lang={lang} operation={op}/>
+      </Fragment>;
+    })}
+    {body?.properties && <>
+      <Section id="body">{zh ? "请求体" : "Request body"}</Section>
+      {op.id === "createApp" && <p>{zh ?
+        "下表为自托管契约。托管版只接受预先批准的 application、回调地址（1 至 8 个）和 scopes。创建时必须提供 scopes，提交 environment 或 policy 会被拒绝。自托管可配置这两个字段。" :
+        "The table shows the self-hosted schema. Hosted deployments accept only pre-approved application identifiers, callback URLs (1 to 8) and scopes. Creation requires scopes and rejects environment and policy. Self-hosted deployments support both fields."}</p>}
+      {op.id === "updateApp" && <p>{zh ?
+        "下表为自托管契约。托管版仅允许已批准的回调地址（1 至 8 个）与 scopes，不支持更新 policy。自托管可更新 policy。" :
+        "The table shows the self-hosted schema. Hosted deployments accept only approved callback URLs (1 to 8) and scopes. Only self-hosted deployments support policy updates."}</p>}
+      {body.minProperties && <p>{zh ? "至少提交一个需要修改的字段。" : "Supply at least one changed field."}</p>}
+      <FieldTable lang={lang} operation={op} fields={fieldsOf(body).filter(field => !field.name.includes("."))}/>
+      <SchemaDetails lang={lang} label={zh ? "JSON 字段与约束" : "JSON fields and constraints"} schema={body}/>
+    </>}
+    <Section id="errors">{zh ? "错误处理" : "Error handling"}</Section>
+    <Table variant="reference-table error-table" headings={zh ? ["状态码", "原因", "下一步"] : ["Status", "Reason", "Next step"]}>
+      {Object.keys(op.responses).filter(status => errors[status]).map(status => {
+        const [reason, next, reasonEn, nextEn] = errors[status];
+        return <tr key={status}><td><code>{status}</code></td><td>{zh ? reason : reasonEn}</td>
+          <td>{status === "403" && list ? zh ? "检查 apps:read 和来源限制。" : "Check apps:read and source restrictions." : zh ? next : nextEn}</td></tr>;
+      })}
+    </Table>
+    {op.responses["400"] && <SchemaDetails lang={lang} label={zh ? "错误响应字段" : "Error response fields"} schema={op.responses["400"]}/>}
+    </div>
+    <div className="api-examples">
     <Section id="request">{zh ? "请求" : "Request"}</Section>
     {op.write && <p>{zh ? "示例只预览变更，使用 Node.js 生成幂等键。请先核对目标、版本和输入。" :
       "The example previews the change and uses Node.js to generate an idempotency key. Review the target, version and input first."}{" "}
@@ -224,25 +256,6 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
       <Code compact lang={lang} title={zh ? "request.json（示例）" : "request.json (example)"}>{JSON.stringify(inputs[op.id], null, 2)}</Code>
     </>}
     <Code compact title="Bash" lang={lang}>{request(op, version)}</Code>
-    {parameters.map(([kind, title]) => {
-      const fields = op.parameters.filter(p => p.in === kind);
-      return fields.length > 0 && <Fragment key={kind}>
-        <Section id={kind}>{title}</Section>
-        <FieldTable fields={fields} lang={lang} operation={op}/>
-      </Fragment>;
-    })}
-    {body?.properties && <>
-      <Section id="body">{zh ? "请求体" : "Request body"}</Section>
-      {op.id === "createApp" && <p>{zh ?
-        "下表为自托管契约。托管版只接受预先批准的 application、回调地址（1 至 8 个）和 scopes。创建时必须提供 scopes，提交 environment 或 policy 会被拒绝。自托管可配置这两个字段。" :
-        "The table shows the self-hosted schema. Hosted deployments accept only pre-approved application identifiers, callback URLs (1 to 8) and scopes. Creation requires scopes and rejects environment and policy. Self-hosted deployments support both fields."}</p>}
-      {op.id === "updateApp" && <p>{zh ?
-        "下表为自托管契约。托管版仅允许已批准的回调地址（1 至 8 个）与 scopes，不支持更新 policy。自托管可更新 policy。" :
-        "The table shows the self-hosted schema. Hosted deployments accept only approved callback URLs (1 to 8) and scopes. Only self-hosted deployments support policy updates."}</p>}
-      {body.minProperties && <p>{zh ? "至少提交一个需要修改的字段。" : "Supply at least one changed field."}</p>}
-      <FieldTable lang={lang} operation={op} fields={fieldsOf(body).filter(field => !field.name.includes("."))}/>
-      <SchemaDetails lang={lang} label={zh ? "JSON 字段与约束" : "JSON fields and constraints"} schema={body}/>
-    </>}
     <Section id="response">{zh ? "返回结果" : "Response"}</Section>
     {response && <Code compact title={"200   ·   application/json" + (op.write ? zh ? "（预览）" : " (preview)" : "")} lang={lang}>
       {list ? `{
@@ -287,19 +300,12 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
           <div><dt>operationId</dt><dd><code>{op.id}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/sdk")}>Node.js</DocLink></dt><dd><code>client.{op.id}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/sdk") + "#python"}>Python</DocLink></dt><dd><code>client.{clients.python}</code></dd></div>
-          <div><dt><DocLink href={url(lang, "sdk") + "?version=0.3.0&package=cli#packages"}>CLI</DocLink></dt><dd><code>create-authority management {clients.cli}</code></dd></div>
+          <div><dt><DocLink href={url(lang, "sdk") + "?version=0.4.0&package=cli#packages"}>CLI</DocLink></dt><dd><code>create-authority management {clients.cli}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/mcp")}>MCP</DocLink></dt><dd><code>{clients.mcp}</code></dd></div>
         </dl>
       </details>
     </div>
-    <Section id="errors">{zh ? "错误处理" : "Error handling"}</Section>
-    <Table variant="reference-table error-table" headings={zh ? ["状态码", "原因", "下一步"] : ["Status", "Reason", "Next step"]}>
-      {Object.keys(op.responses).filter(status => errors[status]).map(status => {
-        const [reason, next, reasonEn, nextEn] = errors[status];
-        return <tr key={status}><td><code>{status}</code></td><td>{zh ? reason : reasonEn}</td>
-          <td>{status === "403" && list ? zh ? "检查 apps:read 和来源限制。" : "Check apps:read and source restrictions." : zh ? next : nextEn}</td></tr>;
-      })}
-    </Table>
-    {op.responses["400"] && <SchemaDetails lang={lang} label={zh ? "错误响应字段" : "Error response fields"} schema={op.responses["400"]}/>}
+    </div>
+    </div>
   </>;
 }

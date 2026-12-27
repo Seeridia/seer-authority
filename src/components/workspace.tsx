@@ -81,7 +81,7 @@ export function explain(error: unknown) {
     recovery_required: "对方需要先验证邮箱、绑定验证器并保留密码登录。",
     delivery_pending: "请先完成待处理的凭据交付和核验。",
     idempotency_conflict: "这次操作的内容已变化，请重新确认。",
-    invalid_client_policy: "请核对回调地址、授权范围和准入策略，确认所选用户组存在。",
+    invalid_client_policy: "请核对回调地址、授权范围和访问策略，确认所选权限组存在。",
     unavailable: "暂时无法确认结果。请重试或刷新核对。",
   };
   return (

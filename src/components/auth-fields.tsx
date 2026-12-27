@@ -1,8 +1,9 @@
 "use client";
 
-import { Eye, EyeOff, LockKeyhole, type LucideIcon, Mail, UserRound } from "lucide-react";
+import { BookOpen, Eye, EyeOff, LockKeyhole, type LucideIcon, Mail, UserRound } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
+import { AppMark } from "./app-mark";
 import { Field, FieldDescription, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
 
@@ -82,10 +83,26 @@ export function UsernameField(props: Partial<Props>) {
   );
 }
 
-export function AuthHeading({ title, children }: { title: string; children?: ReactNode }) {
+export function AuthHeading({
+  title,
+  children,
+  mark,
+}: {
+  title: string;
+  mark?: string | null;
+  children?: ReactNode;
+}) {
   return (
     <header className="auth-heading">
-      <h1>{title}</h1>
+      <h1>
+        {mark !== undefined &&
+          (mark ? (
+            <AppMark pixels={mark} size={28} />
+          ) : (
+            <BookOpen size={28} strokeWidth={1.6} aria-hidden="true" />
+          ))}
+        <span>{title}</span>
+      </h1>
       {children && <p>{children}</p>}
     </header>
   );

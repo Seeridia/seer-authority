@@ -45,6 +45,7 @@ const auditFilter = pagination.extend({
   actor: ref.optional(),
   target: ref.optional(),
   operationId: ref.optional(),
+  requestId: ref.optional(),
   action: z
     .string()
     .regex(/^[a-z.-]{1,64}$/)
@@ -89,7 +90,7 @@ function events(tx: Tx) {
       resourceGroup,
       and(
         eq(resourceGroup.key, auditEvent.resource),
-        inArray(auditEvent.action, ["member.add", "member.remove"]),
+        inArray(auditEvent.action, ["member.add", "member.remove", "member.expiry"]),
       ),
     );
 }
@@ -112,6 +113,7 @@ export async function auditHistory({ tx, requestId }: Acting, input: unknown) {
   if (cursor && !(await tx.$count(auditEvent, eq(auditEvent.id, cursor)))) return invalid();
   const term = q ? contains(q) : undefined;
   const filter = and(
+    parsed.data.requestId ? eq(auditEvent.requestId, parsed.data.requestId) : undefined,
     actor ? eq(auditEvent.actor, actor) : undefined,
     target ? or(eq(auditEvent.target, target), eq(registeredId, target)) : undefined,
     operationId ? eq(auditEvent.operationId, operationId) : undefined,
@@ -121,6 +123,7 @@ export async function auditHistory({ tx, requestId }: Acting, input: unknown) {
     until ? lt(auditEvent.at, new Date(until)) : undefined,
     term
       ? or(
+          ilike(auditEvent.requestId, term),
           ilike(auditEvent.actor, term),
           ilike(auditEvent.target, term),
           ilike(actorUser.name, term),
@@ -207,7 +210,12 @@ export async function operations({ tx, requestId, userId }: Acting, input: unkno
   const counts = new Map(notices.map(({ id, ...rest }) => [id, rest]));
   const items = rows.map((row) => ({
     ...row,
-    notifications: counts.get(row.id) ?? { total: 0, confirmed: 0, failed: 0, pending: 0 },
+    notifications: counts.get(row.id) ?? {
+      total: 0,
+      confirmed: 0,
+      failed: 0,
+      pending: 0,
+    },
   }));
   if (id) return items[0] ? result(200, items[0]) : fault(404, "not_found", requestId);
   return page(items, limit, await tx.$count(operation, filter));

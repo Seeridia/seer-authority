@@ -25,7 +25,7 @@ Record the step, time, package versions, HTTP status and a redacted reference. E
 
 ## Install fails
 
-For `E404` or `ETARGET`, check that your registry resolves every exact version. If npm verification delays the first management SDK or MCP release, use the [official GitHub Releases v0.3.0 archives](/sdk?version=0.3.0&package=mcp#packages). For other packages, select GitHub Release in the [stack picker](/quickstarts). Install the browser core, framework and required server packages **in one invocation**. Check resolution with `npm ls @seeridia/authority`.
+For `E404` or `ETARGET`, check that your registry resolves every exact version. If npm cannot resolve the package, use the [official GitHub Releases v0.4.0 archives](/sdk?version=0.4.0&package=mcp#packages). For other packages, select GitHub Release in the [stack picker](/quickstarts). Install the browser core, framework and required server packages **in one invocation**. Check resolution with `npm ls @seeridia/authority`.
 
 For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [Python installation](/sdk).
 
@@ -49,7 +49,7 @@ Trigger sign-in directly from a click. Use a redirect on `blocked`. For `202 pen
 
 ## Access denied or under review
 
-For `403 access_denied` check browser Origin, account mapping, group membership, admission and resource ownership. For `403 review` keep the enrollment reference and contact an administrator. Retest with both authorized and unauthorized accounts.
+For `403 access_denied` check browser Origin, account mapping, group membership, access policies and resource ownership. For `403 review` keep the enrollment reference and contact an administrator. Retest with both authorized and unauthorized accounts.
 
 ## Verification unavailable
 

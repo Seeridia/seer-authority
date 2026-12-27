@@ -10,10 +10,17 @@ import {
   type Subject,
   type TestCase,
 } from "@/lib/policy";
+import { eligible } from "@/server/access/eligibility";
 import { updateMemberships } from "@/server/access/revocation";
 import { groupsOf, published } from "@/server/access/rules";
 import { createAuthority } from "@/server/authority";
-import { accessTests, authorityAdmin, directoryGroup, publishedAccess } from "@/server/db/schema";
+import {
+  accessTests,
+  authorityAdmin,
+  directoryGroup,
+  membership,
+  publishedAccess,
+} from "@/server/db/schema";
 import { privateHeaders } from "@/server/identity/private-session";
 import { database, internal, origin } from "./support/authority";
 import { registerClient, registerUser, sessionCookie } from "./support/fixtures";
@@ -226,4 +233,54 @@ test("membership checks precede approval for single changes and atomic replaceme
   ]);
   assert.deepEqual((await groupsOf(db, other.id)).sort(), ["hold", "members"]);
   await assert.rejects(server.setMembership(other.id, "hold", false), /regression_failed/);
+});
+
+test("Only membership expiry that changes the decision bounds application access", async () => {
+  const server = createAuthority(database.pool, {
+    origin,
+    serviceOrigin: internal,
+    secret: randomBytes(32).toString("hex"),
+  });
+  const owner = await registerUser(server, "expiryreader");
+  const login = await server.auth.api.getSession({
+    headers: new Headers({ cookie: owner.cookie }),
+  });
+  assert.ok(login);
+  const client = await registerClient(server, owner, "reader", "https://expiry.test");
+  const { book, version } = await published(server.db);
+  const rule = book.apps.find((a) => a.clientId === client.id);
+  assert.ok(rule);
+  rule.order = ["limited-time"];
+  rule.fallback = false;
+  book.rules.push({
+    id: "limited-time",
+    name: "临时访问",
+    effect: "allow",
+    include: ["group:first", "group:second"],
+    require: [],
+    exclude: [],
+  });
+  await server.db
+    .insert(publishedAccess)
+    .values({ version: version + 1, actor: owner.id, document: book });
+  const now = Date.now();
+  const until = new Date(now + 180_000);
+  await server.db.insert(membership).values(
+    ["unrelated", "first", "second"].map((group, i) => ({
+      userId: owner.id,
+      group,
+      expiresAt: new Date(now + (i + 1) * 60_000),
+    })),
+  );
+  const read = (at: Date) =>
+    server.db.transaction((tx) =>
+      eligible(
+        tx,
+        { userId: owner.id, sessionId: login.session.id, clientId: client.id },
+        () => at,
+      ),
+    );
+  assert.deepEqual((await read(new Date()))?.sessionExpiresAt, until);
+  assert.deepEqual((await read(new Date(now + 121_000)))?.sessionExpiresAt, until);
+  assert.equal(await read(until), undefined);
 });

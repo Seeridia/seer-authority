@@ -27,6 +27,7 @@ export async function describeStep(
   );
   if (!client) return;
   let scopes = fields.scope.split(" ");
+  const requested = scopes;
   let identity: { name: string; username: string | null; email: string | null } | undefined;
   if (flow.stage === "consent" || (flow.stage === "totp" && !flow.ticket)) {
     const session = await server.auth.api.getSession({ headers });
@@ -70,10 +71,12 @@ export async function describeStep(
     stage: flow.stage,
     name: client.name,
     host: client.host,
+    iconPixels: client.iconPixels,
     identity,
     choose: !!flow.choose,
     method: flow.method,
     scopes,
+    shared: requested.filter((s) => !scopes.includes(s)),
     expiresAt: step.expiresAt.getTime(),
   };
 }

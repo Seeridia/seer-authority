@@ -29,13 +29,25 @@ export async function eventDevice(
 
 // Use the same request id for the audit row so that deleting a session
 // does not change the device shown for that historical login.
+export type LoginMethod = "github" | "email" | "passkey" | "password";
+export const preferenceCookie = (method: LoginMethod | "") =>
+  `__Host-seer.preference=${method}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${method ? 2592000 : 0}`;
+export function loginPreference(headers: Headers) {
+  const method = cookieValue(headers, "__Host-seer.preference");
+  return method === "github" || method === "email" || method === "passkey" || method === "password"
+    ? method
+    : undefined;
+}
 export async function portalLogin(
   tx: Tx,
   app: Identity,
   actor: Member,
   headers: Headers,
   response: Headers,
+  method: LoginMethod = "password",
 ) {
+  // Convenience only. No account identifier, login hint or authentication proof.
+  response.append("set-cookie", preferenceCookie(method));
   const { member, p } = actor;
   const agent = headers.get("user-agent");
   const requestId = await eventDevice(tx, member.id, agent);

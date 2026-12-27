@@ -80,7 +80,7 @@ export function classify(edge, method, url) {
   if (protocol.has(`${method} ${path}`)) return "protocol";
   if (
     method === "POST" &&
-    /^\/api\/v1\/identity\/(sign-in|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes|status|methods|options|register-options|register|register-cancel|remove|preference)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
+    /^\/api\/v1\/identity\/(sign-in|clear-preference|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes|status|methods|options|register-options|register|register-cancel|remove|preference)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
       path,
     )
   )

@@ -81,6 +81,9 @@ async function decide(
     await page.locator("#password").fill(who.password);
     await button(page, "登录").click();
   }
+  await button(page, "允许并继续").waitFor();
+  const profile = page.getByRole("switch", { name: "名称和头像" });
+  if (action !== "deny" && (await profile.count())) await profile.check();
   await button(page, action === "deny" ? "取消" : "允许并继续").click();
 }
 
@@ -293,6 +296,9 @@ async function exercise(
     await button(github, "创建账户").click();
     await button(github, "继续访问 Blog").click();
     phase = "GitHub consent";
+    await github.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
+    if (await github.getByRole("switch", { name: "名称和头像" }).count())
+      await github.getByRole("switch", { name: "名称和头像" }).check();
     await button(github, "允许并继续").click();
     phase = "GitHub return to article";
     await button(page, "切换账户，当前为orbitreader").waitFor();
@@ -520,6 +526,8 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
     const allow = frame.getByRole("button", { name: /^(允许并继续|继续登录)$/ });
     await allow.waitFor();
     await checkFrame();
+    const profile = frame.getByRole("switch", { name: "名称和头像" });
+    if (await profile.count()) await profile.check();
     await clickFrameButton(allow);
   }
   async function switchAccount() {

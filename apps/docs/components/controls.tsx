@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Link, X } from "lucide-react";
+import { Check, Link, X, Settings2 } from "lucide-react";
 import { label, prefix, sdk, url, type Lang, type SearchItem } from "@/lib/navigation";
 import { Asset, Brand } from "./asset";
 import { DocLink, savePreference, useVersion, VersionPicker } from "./preferences";
@@ -46,7 +46,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const target = zh ? "en" : "zh";
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [panel, setPanel] = useState<"search" | "menu">("search");
+  const [panel, setPanel] = useState<"search" | "menu" | "settings">("search");
   const [index, setIndex] = useState<SearchItem[]>();
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -74,7 +74,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
     if (!dialog.current?.open) dialog.current?.showModal();
     requestAnimationFrame(() => {
       dialog.current?.scrollTo(0, 0);
-      if (next === "menu") dialog.current?.querySelector<HTMLButtonElement>(".close")?.focus();
+      if (next !== "search") dialog.current?.querySelector<HTMLButtonElement>(".close")?.focus();
       else { input.current?.focus(); input.current?.select(); }
     });
     if (next !== "search" || index) return;
@@ -86,7 +86,9 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      const slash = event.key === "/" && !event.altKey && !event.ctrlKey && !event.metaKey &&
+        !dialog.current?.open && !(event.target instanceof HTMLElement && event.target.closest("input, select, textarea, [contenteditable]"));
+      if (slash || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) {
         event.preventDefault();
         if (dialog.current?.open && panel === "search") close();
         else open("search");
@@ -109,6 +111,8 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
     setActive(0);
     document.getElementById("results")?.scrollTo(0, 0);
   }
+  const settings=zh?"文档设置":"Reading settings";
+  const settingsButton=<button className="symbol" type="button" aria-label={settings} onClick={()=>open("settings")}><Settings2 size={18}/></button>;
   const buttons = <>
     <button type="button" className="symbol" aria-label={search} aria-keyshortcuts={shortcuts} disabled={!shortcuts} onClick={() => open("search")}><Asset name="search"/></button>
     <button type="button" className="symbol menu-open" aria-label={zh ? "打开导航" : "Open navigation"} onClick={() => open("menu")}><Asset name="menu"/></button>
@@ -118,28 +122,34 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
       <DocLink href={url(lang)}><Brand/></DocLink>
       <span className="slash">/</span><DocLink className="docs-link" href={url(lang)}>{zh ? "文档" : "Docs"}</DocLink>
       <button type="button" className="search-button" aria-label={search} aria-keyshortcuts={shortcuts} disabled={!shortcuts} onClick={() => open("search")}>
-        <Asset name="search"/>{search}<kbd>Ctrl K</kbd>
+        <Asset name="search"/>{search}<kbd>/</kbd>
       </button>
       <div className="tools">
         <DocLink href={url(lang, "sdk")}>SDK</DocLink>{consoleLink}
-        <ThemeToggle lang={lang}/>
+        {settingsButton}<ThemeToggle lang={lang}/>
         <a className="symbol" aria-label="GitHub" href={sdk}><Asset name="github"/></a>
         {language}
       </div>
       <div className="mobile-tools">{buttons}</div>
     </nav>
-    <dialog ref={dialog} className={panel + "-dialog"} aria-label={panel === "menu" ? menu : search}
+    <dialog onClose={()=>{if(panel==="settings")setPanel("search")}} ref={dialog} className={panel + "-dialog"} aria-label={panel === "settings"?settings:panel === "menu" ? menu : search}
       onClick={e => {
         if (e.target === dialog.current || (e.target as Element).closest("a")) close();
       }}>
       <div className="dialog-body">
         <div className="mobile-bar"><DocLink href={url(lang)}><Brand/></DocLink>{buttons}</div>
-        {panel === "menu" ? <>
+        {panel === "settings" ? <div className="reading-options">
+          <div><h2>{settings}</h2><button className="symbol close" onClick={close} aria-label={zh?"关闭":"Close"}><X size={18}/></button></div>
+          <div>{zh?"外观":"Appearance"}<ThemeToggle lang={lang} text/></div>
+          <div>{zh?"语言":"Language"}{language}</div>
+          <div><VersionPicker lang={lang}/></div>
+          <DocLink href={url(lang,"releases")}>{zh?"查看更新日志":"View changelog"}</DocLink>
+        </div> : panel === "menu" ? <>
           <div className="menu-title"><h2>{zh ? "目录" : "Contents"}</h2>
             <button className="symbol close" onClick={close} aria-label={zh ? "关闭" : "Close"}><X size={19}/></button>
           </div>
           {children}
-          <div className="menu-tools"><VersionPicker lang={lang}/><ThemeToggle lang={lang} text/>{language}{consoleLink}<a href={sdk}>GitHub</a></div>
+          <div className="menu-tools">{settingsButton}<VersionPicker lang={lang}/><ThemeToggle lang={lang} text/>{language}{consoleLink}<a href={sdk}>GitHub</a></div>
         </> : <>
           <div className="search-input">
             <Asset name="search"/>
@@ -198,7 +208,7 @@ export function CopyButton({ lang, query, page, value, action, icon = "code-copy
     : page ? (zh ? "复制页面链接" : "Copy page link") : link ? (zh ? "复制路径链接" : "Copy guide link") : action ?? (zh ? "复制代码" : "Copy code");
   useEffect(() => {
     if (state === "idle") return;
-    const timer = setTimeout(() => setState("idle"), 2200);
+    const timer = setTimeout(() => setState("idle"), 1600);
     return () => clearTimeout(timer);
   }, [state]);
   return <button type="button" className={link || page ? "link-copy" : "code-copy"} aria-label={text} aria-live="polite" title={text}

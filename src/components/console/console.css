@@ -682,7 +682,7 @@
 }
 .adm-day:first-of-type,
 .adm-day:last-of-type {
-  max-width: 72px;
+  max-width: 52px;
 }
 .adm-day > span {
   position: absolute;
@@ -1423,5 +1423,104 @@
   }
   .adm-dialog .adm-between {
     flex-wrap: wrap;
+  }
+}
+
+.adm-metrics .adm-card {
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  gap: 4px;
+}
+.adm-metrics .adm-card + .adm-card {
+  border-inline-start: 1px solid var(--border);
+}
+.adm-metrics .adm-card:hover {
+  background: var(--muted);
+}
+.adm-metrics .adm-card svg {
+  display: none;
+}
+.adm-overview .adm-card,
+.adm-recent-card.adm-card {
+  box-shadow: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 24px 0;
+}
+.adm-overview .adm-attention {
+  align-self: start;
+  background: var(--muted);
+  border: 0;
+  border-radius: 16px;
+  padding: 20px 24px;
+}
+.adm-overview .adm-attention .adm-tile {
+  background: transparent;
+  width: 24px;
+}
+.adm-overview .adm-attention .adm-row {
+  min-height: 60px;
+}
+.adm-overview .adm-attention .adm-row:has(h2) {
+  min-height: 28px;
+}
+.adm-overview .adm-attention .adm-rows {
+  gap: 0;
+}
+.adm-overview .adm-day:not(:hover, :focus-visible, :last-of-type) > span {
+  opacity: 0;
+}
+.adm-overview .adm-day:last-of-type > span {
+  background: var(--primary);
+  border-color: var(--card);
+}
+.adm-overview .adm-day:last-of-type > span:nth-child(2) {
+  background: var(--warning);
+}
+.adm-trend .adm-legend {
+  font-variant-numeric: tabular-nums;
+}
+.adm-trend .adm-between + .adm-between {
+  margin-top: -8px;
+}
+.adm-overview .adm-card.adm-wide {
+  border: 0;
+  padding-block: 0;
+}
+.adm-overview.adm-split {
+  border-top: 1px solid var(--border);
+  padding-top: 28px;
+  gap: 52px;
+}
+.adm-legend span:nth-child(2)::before {
+  background: var(--warning);
+}
+.adm-legend time {
+  margin-left: auto;
+}
+.adm-values {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adm-values :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+}
+.adm-values th:first-child {
+  text-align: left;
+}
+.adm-day:focus-visible {
+  outline: 2px solid var(--ring);
+}
+@media (max-width: 1050px) {
+  .adm-metrics .adm-card:nth-child(odd) {
+    border-inline-start: none;
+  }
+  .adm-overview.adm-split {
+    gap: 16px;
   }
 }

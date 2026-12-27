@@ -4,6 +4,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { jwt, twoFactor, username } from "better-auth/plugins";
 import { generateOpaqueAccessToken } from "../provider/token-binding";
 import { centerSession } from "./center";
+import { frameVerification } from "./verification";
 
 type PolicyHooks = Pick<
   OAuthOptions<string[]>,
@@ -21,7 +22,7 @@ export function identityPlugins(issuer: string, policy: PolicyHooks) {
     centerSession,
     username({ minUsernameLength: 3, maxUsernameLength: 30 }),
     passkey({
-      origin,
+      origin: frameVerification.getStore()?.origin ?? origin,
       rpID: hostname,
       rpName: "SEER Authority",
       authenticatorSelection: { residentKey: "required", userVerification: "required" },

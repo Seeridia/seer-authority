@@ -25,6 +25,8 @@ description: 用户先验证身份。首次通过 GitHub 注册时，按身份�
 
 同页登录保留当前页面和草稿。密码、验证码和通行密钥由身份中心处理。
 
+使用通行密钥时，请确认身份中心的 `/.well-known/webauthn` 包含登录框来源。如果网站设置了 `Permissions-Policy`，允许该来源使用 `publickey-credentials-get`。浏览器不支持时，选择其他已绑定的验证方式。
+
 1. 为登录框使用独立 HTTPS 主机，例如 `https://login.example.com`。它必须与身份中心和业务网站使用不同的主机名。中心、网关和业务后端使用相同的 `SEER_FRAME_ORIGIN`，不带路径、通配符或末尾斜杠。后端也可通过 Node.js 的 `frameOrigin` 或 Python 的 `frame_origin` 配置。
 2. 在应用的登录与安全设置中登记网站来源，例如 `https://blog.example.com`，含协议及非默认端口。另行登记完整回调 `https://blog.example.com/auth/callback`。将 `/auth` 路由挂在业务网站同源后端。
 3. 业务页面使用 `Referrer-Policy: same-origin`。CSP 的 `frame-src` 允许 `'self'` 和登录框的确切来源。遇到 `invalid_origin` 时检查表单的 Origin。页面使用 `no-referrer` 时可能发送 `null`，服务端仍应拒绝空来源。

@@ -48,7 +48,7 @@
   outline-offset: 3px;
 }
 .verification-form .auth-code {
-  padding: clamp(10px, 4.5vw, 22px);
+  padding: 0;
   min-width: 0;
 }
 .verification-form .auth-code [data-slot="input-otp-group"] {

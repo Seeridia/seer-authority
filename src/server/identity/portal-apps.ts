@@ -40,6 +40,7 @@ export async function portalAccess(
   const rows = await tx
     .select({
       ...clientFields,
+      iconPixels: clientPolicy.iconPixels,
       favorite: portalFavorite.clientId,
       used: recent.used,
     })
@@ -82,6 +83,7 @@ export async function portalAccess(
       application: row.application,
       environment: row.environment,
       name: row.name,
+      ...(row.iconPixels ? { iconPixels: row.iconPixels } : {}),
       favorite: !!row.favorite,
       lastUsedAt: row.used,
       privateRequired: access.privateRequired,

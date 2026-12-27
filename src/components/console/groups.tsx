@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ChevronsUpDown,
   ContactRound,
-  Info,
   PenLine,
   Plus,
   Search as SearchIcon,
@@ -74,7 +73,8 @@ function MembershipImpact({
             {test.name}
           </a>
           <p className="text-destructive">
-            {test.failedNow ? "调整后失败" : "调整前也未通过"} · 预期{verdict[test.expected]}，实际
+            {test.failedNow ? "调整后失败" : "调整前也未通过"} · 预期
+            {verdict[test.expected]}，实际
             {verdict[test.verdict]} · {test.reason}
           </p>
         </div>
@@ -111,7 +111,9 @@ function useMembershipReview() {
     pending.current = controller;
     setBusy(true);
     try {
-      const data = await api<Snapshot>("admin/policies", { signal: controller.signal });
+      const data = await api<Snapshot>("admin/policies", {
+        signal: controller.signal,
+      });
       if (controller.signal.aborted) return;
       const person = data.people.find((p) => p.id === user.id);
       if (
@@ -335,6 +337,56 @@ function MemberList({
   const { check, busy, problem } = useMembershipReview();
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
+  const [editing, setEditing] = useState<User>();
+  const [limited, limit] = useState(true);
+  const [date, setDate] = useState("");
+  const [note, setNote] = useState("");
+  const [error, warn] = useState("");
+  function editTerm(user: User) {
+    const current = user.expirations?.[group.key];
+    const d = current ? new Date(current.until) : new Date(Date.now() + 7 * 86400000);
+    setDate(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+    setNote(current?.note ?? "");
+    limit(true);
+    warn("");
+    setEditing(user);
+  }
+  function reviewTerm(e: FormEvent) {
+    e.preventDefault();
+    if (!editing || busy) return;
+    const d = new Date(date);
+    if (limited && !(d.getTime() > Date.now())) return warn("请选择将来的时间。");
+    const when = limited ? d.toLocaleString("zh-CN", { timeZoneName: "short" }) : "长期有效";
+    void check(
+      editing,
+      limited ? editing.groups.filter((key) => key !== group.key) : editing.groups,
+      {
+        title: limited ? "确认设置到期时间？" : "改为长期有效？",
+        summary: limited
+          ? `${when}，${editing.name} 将移出${group.name}。应用将重新检查访问权限。`
+          : `${editing.name} 在${group.name}的成员资格将不再自动到期。`,
+        review: (
+          <Details
+            items={[
+              ["成员", editing.name],
+              ["权限组", group.name],
+              ["有效期", when],
+              ...(limited && note.trim() ? [["备注", note.trim()] as [string, string]] : []),
+            ]}
+          />
+        ),
+        method: "PATCH",
+        path: `groups/${group.key}/members/${editing.id}`,
+        version: editing.version,
+        body: {
+          until: limited ? d.toISOString() : null,
+          ...(limited ? { note: note.trim() } : {}),
+        },
+        success: limited ? "已设置成员有效期。" : "已改为长期有效。",
+        after: () => setEditing(undefined),
+      },
+    );
+  }
   const add = mode === "add";
   const preview = mode === "preview";
   const result = useResource<Page<User>>(
@@ -379,6 +431,63 @@ function MemberList({
   return (
     <>
       {problem}
+      {editing && (
+        <Task
+          open
+          close={() => setEditing(undefined)}
+          title="设置有效期"
+          description={editing.name + " / " + group.name}
+        >
+          <form className="grid gap-5" onSubmit={reviewTerm}>
+            <label className="grid gap-2">
+              有效期
+              <select
+                className="h-10 rounded-lg border px-3"
+                value={limited ? "date" : "never"}
+                onChange={(e) => limit(e.target.value === "date")}
+              >
+                <option value="date">指定日期和时间</option>
+                <option value="never">长期有效</option>
+              </select>
+            </label>
+            {limited && (
+              <>
+                <label htmlFor="member-until" className="grid gap-2">
+                  到期时间（{Intl.DateTimeFormat().resolvedOptions().timeZone}）
+                  <Input
+                    id="member-until"
+                    type="datetime-local"
+                    required
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      warn("");
+                    }}
+                  />
+                </label>
+                <label htmlFor="member-note" className="grid gap-2">
+                  备注（可选）
+                  <Input
+                    id="member-note"
+                    maxLength={128}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {error && limited && <Notice message={error} danger />}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>
+                取消
+              </Button>
+              <Button disabled={busy} type="submit">
+                查看影响
+              </Button>
+            </DialogFooter>
+          </form>
+        </Task>
+      )}
       <form
         method="post"
         className={preview ? "adm-wide" : undefined}
@@ -408,11 +517,25 @@ function MemberList({
         <div className="adm-rows adm-member-rows">
           {data.items.map((user) => {
             const included = add && user.groups.includes(group.key);
+            const expiry = user.expirations?.[group.key];
             return (
               <div className="adm-row" key={user.id}>
                 <a href={`/admin/users/${user.id}`} className="adm-grow">
                   <AvatarName name={user.name} subtitle={user.username ?? short(user.id)} />
                 </a>
+                {!add && (
+                  <button
+                    type="button"
+                    className="adm-link"
+                    disabled={busy}
+                    aria-label={user.name + " · 设置有效期"}
+                    onClick={() => editTerm(user)}
+                  >
+                    {expiry
+                      ? new Date(expiry.until).toLocaleDateString("zh-CN") + " 到期"
+                      : "有效期"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="adm-link"
@@ -552,26 +675,8 @@ export function Groups() {
   const link =
     clientId && current?.clients.length === 1 ? `/admin/clients/${clientId}` : "/admin/clients";
   return (
-    <Screen
-      page="groups"
-      tools={
-        <>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setMode("switch")}
-            disabled={!current}
-            aria-label="查找权限组"
-          >
-            <SearchIcon />
-          </Button>
-          <Button variant="ghost" size="icon" onClick={create} aria-label="新建权限组">
-            <Plus />
-          </Button>
-        </>
-      }
-    >
-      <Heading title="权限组" description="权限组用于选择成员。每个应用分别判断谁能访问。">
+    <Screen page="groups">
+      <Heading title="权限组" mobile>
         <Button onClick={create}>
           <Plus data-icon="inline-start" />
           新建权限组
@@ -646,10 +751,6 @@ export function Groups() {
               </div>
               <MemberList key={current.key} group={current} mode="preview" choose={setMode} />
             </section>
-            <p className="adm-note adm-narrow">
-              <Info />
-              权限组只控制业务应用的访问资格。
-            </p>
           </div>
         </div>
       )}

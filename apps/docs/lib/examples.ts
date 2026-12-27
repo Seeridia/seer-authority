@@ -41,23 +41,27 @@ export type PackageSource = typeof sources[number];
 export const defaultPackageSource: PackageSource = "npm";
 export const packageSources = [defaultPackageSource, ...sources.filter((source) => source !== defaultPackageSource)];
 export const previewNotice = {
-  zh: "SDK 0.3.0 为预发布版。npm 使用 @next，安装时固定版本号。首次发布的管理 SDK 和 MCP 可能因 npm 二次验证延迟同步，届时请用官方 GitHub Releases v0.3.0 归档。",
-  en: "SDK 0.3.0 is a prerelease on npm’s @next channel. Pin exact versions. If npm verification delays the first management SDK or MCP release, use the official GitHub Releases v0.3.0 archives.",
+  zh: "npm 使用 @next 标签。请固定版本号，确保各包版本一致。",
+  en: "npm uses the @next tag. Pin all packages to the same version.",
 };
-const preview = contracts[previewVersion];
+type PackageVersion = typeof previewVersion | "0.3.0";
 export const pythonInstall = (version: SdkVersion = current) =>
   `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
 
-export const previewPackages = [
-  ...Object.entries(preview.packages).map(([id, pkg]) => ({ id, name: pkg.name, spec: pkg.name + "@" + previewVersion })),
-  { id: "python", name: preview.python, spec: preview.python + "==" + previewVersion },
-];
+export function previewPackages(version: PackageVersion) {
+  const preview = contracts[version];
+  return [
+    ...Object.entries(preview.packages).map(([id, pkg]) => ({ id, name: pkg.name, spec: pkg.name + "@" + version })),
+    { id: "python", name: preview.python, spec: preview.python + "==" + version },
+  ];
+}
 
 // Install the same-version dependency chain together, including when registries are still syncing.
-export function previewInstall(id: string, source: "npm" | "release" = "npm") {
-  const base = sdk + "/releases/download/v" + previewVersion;
-  if (id === "python") return "python -m pip install " + (source === "npm" ? preview.python + "==" + previewVersion
-    : base + "/" + preview.python.replaceAll("-", "_") + "-" + previewVersion + "-py3-none-any.whl");
+export function previewInstall(id: string, source: "npm" | "release" = "npm", version: PackageVersion = previewVersion) {
+  const preview = contracts[version];
+  const base = sdk + "/releases/download/v" + version;
+  if (id === "python") return "python -m pip install " + (source === "npm" ? preview.python + "==" + version
+    : base + "/" + preview.python.replaceAll("-", "_") + "-" + version + "-py3-none-any.whl");
   const pkg = preview.packages[id as keyof typeof preview.packages];
   const names = new Set<string>();
   function include(name: string) {
@@ -68,8 +72,8 @@ export function previewInstall(id: string, source: "npm" | "release" = "npm") {
     for (const dep of dependency.dependencies) include(dep);
   }
   include(pkg.name);
-  const args = Array.from(names, name => source === "npm" ? name + "@" + previewVersion
-    : `${base}/${name.slice(1).replace("/", "-")}-${previewVersion}.tgz`);
+  const args = Array.from(names, name => source === "npm" ? name + "@" + version
+    : `${base}/${name.slice(1).replace("/", "-")}-${version}.tgz`);
   return (id === "cli" ? "npm install -D" : "npm install") + " --save-exact " + args.join(" \\\n  ");
 }
 
