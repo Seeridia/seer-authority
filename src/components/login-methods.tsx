@@ -27,7 +27,7 @@ export async function credentialPrompt(
         : await browser.startAuthentication({ optionsJSON: options });
     const result = await postIdentity(`passkey/${kind}`, { id, response });
     if (!result.ok)
-      return result.status === 403 ? "无法验证通行密钥，请重新发起。" : problem(result.status);
+      return result.status === 403 ? "通行密钥验证未通过，请重试。" : problem(result.status);
     if (kind === "login") window.location.replace(result.data.location);
     return "";
   } catch {

@@ -253,7 +253,7 @@ async function main() {
           ];
           assert.equal(config.env.SEER_URL, origin);
           assert.ok(config.env.SEER_TOKEN === token);
-          assert.deepEqual(config.args, ["-y", "@seeridia/authority-mcp@0.4.0"]);
+          assert.deepEqual(config.args, ["-y", "@seeridia/authority-mcp@0.4.1"]);
         };
         await readConfig();
         await checkLayout(page, "manual");
@@ -290,11 +290,11 @@ async function main() {
         await checkLayout(page, "list");
         assert.ok(!(await page.locator("body").innerText()).includes(token));
         await entry.click();
-        await button("确认更改").waitFor();
+        await button("批准请求").waitFor();
         await checkLayout(page, "review");
-        await button("确认更改").click();
+        await button("批准请求").click();
         await verify("批准");
-        await button("确认更改").waitFor({ state: "hidden" });
+        await button("批准请求").waitFor({ state: "hidden" });
         assert.equal((await (await api(token, "operations/" + operationId)).json()).state, "done");
         assert.equal((await api(token, "groups/automation")).status, 200);
         await checkLayout(page, "detail");
@@ -318,7 +318,7 @@ async function main() {
           202,
         );
         await page.reload();
-        await button("确认更改").waitFor();
+        await button("批准请求").waitFor();
         await page.setViewportSize({ width: 390, height: 844 });
         await button("编辑权限").click();
         await expect(button("保存更改")).toBeDisabled();
@@ -327,7 +327,7 @@ async function main() {
         await page.getByText(/权限和待确认的请求保持不变/).waitFor();
         await verify("保存");
         await expect(button("编辑权限")).toBeEnabled();
-        await button("确认更改").waitFor();
+        await button("批准请求").waitFor();
         await button("编辑权限").click();
         await expect(page.locator("#pat-name")).toHaveValue("桌面助手 2");
         await page.locator("#pat-permission").selectOption("read");
@@ -368,7 +368,7 @@ async function main() {
           releaseRead.resolve();
         }
         await expect(button("编辑权限")).toBeEnabled();
-        await expect(button("确认更改")).toHaveCount(0);
+        await expect(button("批准请求")).toHaveCount(0);
         await button("编辑权限").click();
         await expect(page.locator("#pat-permission")).toHaveValue("custom");
         await expect(button("保存更改")).toBeDisabled();
@@ -399,7 +399,7 @@ async function main() {
         await page.setViewportSize({ width: 390, height: 844 });
         mark("24-hour overlap, pause and revoke both generations");
         await button("轮换令牌").click();
-        await page.getByRole("radio", { name: /24 小时后失效/ }).check();
+        await page.getByRole("radio", { name: /最多保留 24 小时/ }).check();
         await button("确认轮换").click();
         await verify("轮换");
         await title("令牌已轮换");
@@ -408,7 +408,7 @@ async function main() {
         for (const value of [next, newest]) assert.equal((await api(value, "me")).status, 200);
         await page.goto(tokens);
         await entry.click();
-        await page.getByText(/旧令牌有效至/).waitFor();
+        await page.getByText(/旧令牌过渡期截至/).waitFor();
         await change("暂停");
         await button("恢复").waitFor();
         assert.equal((await api(next, "me")).status, 401);

@@ -167,7 +167,7 @@ export async function exercise(
     /visuals\/flower\.svg/,
   );
   assert.equal((await page.locator('[data-slot="input-group"]').boundingBox())?.height, 46);
-  assert.equal((await button(page, "使用邮箱继续").boundingBox())?.height, 44);
+  assert.equal((await button(page, "发送验证码").boundingBox())?.height, 44);
   await button(page, "使用通行密钥").waitFor();
   await button(page, "帮助").focus();
   // Every method is reachable by keyboard, without opening a system prompt.
@@ -178,7 +178,7 @@ export async function exercise(
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "address");
   await page.keyboard.press("Tab");
-  assert.ok(await button(page, "使用邮箱继续").evaluate((el) => el === document.activeElement));
+  assert.ok(await button(page, "发送验证码").evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Tab");
   assert.ok(await button(page, "使用用户名和密码").evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Enter");
@@ -204,7 +204,7 @@ export async function exercise(
   await button(page, "登录").click();
   await page
     .getByRole("alert")
-    .getByText(/请检查邮箱、用户名和密码/)
+    .getByText(/登录失败，请核对账户和密码。/)
     .waitFor();
   assert.equal(await page.locator("#password").inputValue(), "");
   assert.ok((await page.locator("#email").inputValue()) === user.email);
@@ -347,7 +347,7 @@ export async function exercise(
   await otherAdmin.goto(swapped.href);
   await otherAdmin.getByRole("heading", { name: "登录请求已失效" }).waitFor();
   assert.equal(await otherAdmin.locator("#code").count(), 0);
-  await button(otherReader, "取消").click();
+  await button(otherReader, "拒绝本次授权").click();
   await pageAt(otherReader, lab.reader, "/denied");
   await status(otherReader, `${lab.reader}/live`, 200);
   await otherReader.close();

@@ -45,7 +45,7 @@ export function Regression({
     >
       <TableList
         heads={["测试用例", "预期", "当前结果", "原因", "操作"]}
-        empty="尚未保存测试用例。"
+        empty="暂无测试用例。保存模拟条件和预期结果后，每次发布策略前都会自动检查。"
         rows={results.map((t) => ({
           id: t.id,
           cells: [
@@ -66,7 +66,8 @@ export function Regression({
                       version: data.testVersion,
                       title: "删除测试用例？",
                       method: "PUT",
-                      summary: t.name,
+                      summary: "删除「" + t.name + "」后，发布策略时将不再检查此用例。",
+                      accept: "删除用例",
                       body: { tests: data.tests.filter((x) => x.id !== t.id) },
                       danger: true,
                       success: "已删除测试用例。",
@@ -134,12 +135,12 @@ export function Tests({
     });
     confirm({
       title: saved ? "更新测试用例？" : "保存测试用例？",
-      summary: row.name + "。此后的策略发布会重新检查这个结果。",
+      summary: "「" + row.name + "」的结果必须符合预期，策略才能发布。",
       method: "PUT",
       version: data.testVersion,
       body: { tests: [...data.tests.filter((t) => t.id !== row.id), row] },
       path: "policies/tests",
-      success: "测试已保存。",
+      success: "测试用例已保存。",
     });
   }
   return (
@@ -196,9 +197,9 @@ export function Tests({
           <div className="sa-buttons">
             {(
               [
-                ["私网已验证", "private", "verified"],
-                ["未验证", "private", "missing"],
-                ["公网访问", "public", "verified"],
+                ["私网 · 已验证", "private", "verified"],
+                ["私网 · 未验证", "private", "missing"],
+                ["公网 · 已验证", "public", "verified"],
               ] as const
             ).map(([label, a, b]) => (
               <Button
@@ -267,7 +268,7 @@ export function Tests({
               </Button>
             </>
           ) : (
-            <p>请先登记应用并选择账户。</p>
+            <p>请选择已登记的应用和要测试的账户。</p>
           )}
         </Panel>
       </div>
@@ -288,9 +289,9 @@ export function Tests({
           ) : (
             <p>
               {history.error
-                ? "暂时无法获取访问记录。"
+                ? "暂时无法获取上次访问记录，请稍后重试。"
                 : history.data
-                  ? "没有访问记录。"
+                  ? "暂无此账户访问该应用的记录。"
                   : "正在查询…"}
             </p>
           )}
@@ -351,8 +352,8 @@ export function Review({
   const publish = () =>
     confirm({
       method: "PUT",
-      title: "确认发布？",
-      summary: label + "。发布后将中断 " + stopped + " 个会话。恢复资格后需要重新登录。",
+      title: "发布访问策略？",
+      summary: label + "。预计会中断 " + stopped + " 个会话。受影响的用户须满足新策略并重新登录。",
       body: { book, testVersion: data.testVersion },
       path: "policies",
       version: data.version,
@@ -370,7 +371,7 @@ export function Review({
       <Metrics
         items={[
           [
-            "新增访问",
+            "新增可访问账户",
             new Set(
               rows
                 .filter((r) => r.future.verdict === "allow" && r.current.verdict !== "allow")
@@ -379,7 +380,7 @@ export function Review({
             "按账户去重",
             "#changes",
           ],
-          ["当前会话将中断", stopped, "按会话统计", "#changes"],
+          ["预计中断的会话", stopped, "按会话统计", "#changes"],
           [
             "需要重新登录",
             new Set(
@@ -410,13 +411,15 @@ export function Review({
                 r.recheck && r.stop ? "需重新登录" : r.future.reason,
               ],
             }))}
-            empty="没有账户的访问结果发生变化。"
+            empty="模拟结果未显示访问变化或会话中断。"
           />
-          <small>按已连接私网且已完成本次验证计算。会话数来自当前记录。</small>
+          <small>模拟时假设用户已连接私网并完成本次双重验证。会话数按当前记录估算。</small>
         </Panel>
       </div>
       <Regression data={data} book={book} />
-      {blocked && <Notice danger message="有测试未通过。请检查条件和预期结果。" />}
+      {blocked && (
+        <Notice danger message="有用例失败或条件未知，无法发布。请核对策略、测试条件和预期结果。" />
+      )}
       <div className="sa-buttons">
         <Button variant="outline" onClick={back}>
           返回编辑

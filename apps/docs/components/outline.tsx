@@ -37,6 +37,6 @@ export function Outline({ lang, mobile = false }: { lang: Lang; mobile?: boolean
   return <aside className="toc">
     <strong>{title}</strong>{links}
     <hr/><CopyButton page lang={lang}/>
-    <DocLink href={url(lang, "troubleshooting")}>{zh ? "查找问题" : "Troubleshoot"}<Asset name="help"/></DocLink>
+    <DocLink href={url(lang, "troubleshooting")}>{zh ? "排查问题" : "Troubleshooting"}<Asset name="help"/></DocLink>
   </aside>;
 }

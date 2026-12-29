@@ -7,7 +7,16 @@ import { Button } from "@/components/ui/button";
 import { VerificationIssue } from "@/components/verification";
 import { ApiIssue, api, Loading, Notice, useResource } from "@/components/workspace";
 import { AppIcon } from "./applications";
-import { fullTime, Icon, Panel, Row, StatusBadge, shortTime, TaskActions } from "./common";
+import {
+  AccountRows,
+  fullTime,
+  Icon,
+  Panel,
+  Row,
+  StatusBadge,
+  shortTime,
+  TaskActions,
+} from "./common";
 import type { Device, DeviceApp, Profile } from "./sections";
 
 type Target = { device: Device; app?: DeviceApp } | { others: Device[] };
@@ -43,10 +52,10 @@ function Retire({
       body: {},
       version: profile.context,
       summary: others
-        ? `退出其他 ${devices.length} 台设备，结束这些设备上的会话和应用访问。`
+        ? `退出本机以外的所有设备（当前列出 ${devices.length} 台），并结束这些设备上关联应用的访问。`
         : app
-          ? `退出 ${target.device.label} 上的 ${app.name}，其他应用不受影响。`
-          : `退出 ${target.device.label}，结束这台设备上的会话和应用访问。`,
+          ? `仅结束 ${target.device.label} 上 ${app.name} 的访问。其他应用和资料授权不受影响。`
+          : `在 ${target.device.label} 上退出 SEER，并结束这台设备上关联应用的访问。`,
       accept: "验证并退出",
       perform: async (body) => {
         setBusy(true);
@@ -73,10 +82,10 @@ function Retire({
       busy={busy}
       description={
         app
-          ? `仅结束所选设备上 ${app.name} 的访问，其他应用和资料授权不受影响。`
+          ? `只结束这台设备上 ${app.name} 的访问，应用内可能仍保持登录。其他设备、其他应用和资料授权均不受影响。`
           : others
-            ? "本机保持登录。以下设备上的 SEER 会话和关联应用的访问将结束。"
-            : "这台设备上的 SEER 会话和关联应用的访问将结束。其他设备不受影响。"
+            ? "本机保持登录。其他所有设备都将退出 SEER，关联应用的访问也会结束。应用内可能仍保持登录。"
+            : "这台设备将退出 SEER 并结束对关联应用的访问。应用内可能仍保持登录。其他设备不受影响。"
       }
     >
       <dl className="ac-properties">
@@ -91,7 +100,9 @@ function Retire({
       </dl>
       {passwordless && !recent ? (
         <>
-          <p>请先通过原来的登录方式重新登录，或设置密码后继续。</p>
+          <p>
+            请用已关联的 GitHub 账户或邮箱验证码重新登录，在 5 分钟内完成操作。也可以先设置密码。
+          </p>
           <Button nativeButton={false} render={<a href="/account/security?edit=password" />}>
             设置密码
           </Button>
@@ -168,40 +179,52 @@ export function Devices({
     <>
       <h1>设备与会话</h1>
       {notice && <Notice message={notice} />}
-      {!resource.data || resource.error ? (
-        <Loading {...resource} />
-      ) : (
-        <>
-          <Panel title="当前设备" className="ac-device-panel">
-            {rows(current)}
-          </Panel>
-          <Panel
-            title="其他设备"
-            className="ac-device-panel"
-            action={
-              !!others.length && (
-                <button className="ac-link" type="button" onClick={revoke}>
-                  退出其他设备
-                </button>
-              )
-            }
-          >
-            {others.length ? rows(others) : <p>没有其他在线设备</p>}
-          </Panel>
-          {!!others.length && (
-            <Button className="ac-mobile" variant="outline" onClick={revoke}>
-              退出其他设备
-            </Button>
-          )}
-        </>
-      )}
+      <Loading
+        {...resource}
+        skeleton={
+          <>
+            <Panel title="当前设备" className="ac-device-panel">
+              <AccountRows count={1} badge />
+            </Panel>
+            <Panel title="其他设备" className="ac-device-panel">
+              <AccountRows />
+            </Panel>
+          </>
+        }
+      >
+        {resource.data && !resource.error && (
+          <>
+            <Panel title="当前设备" className="ac-device-panel">
+              {rows(current)}
+            </Panel>
+            <Panel
+              title="其他设备"
+              className="ac-device-panel"
+              action={
+                !!others.length && (
+                  <button className="ac-link" type="button" onClick={revoke}>
+                    退出其他设备
+                  </button>
+                )
+              }
+            >
+              {others.length ? rows(others) : <p>没有其他已登录的设备</p>}
+            </Panel>
+            {!!others.length && (
+              <Button className="ac-mobile" variant="outline" onClick={revoke}>
+                退出其他设备
+              </Button>
+            )}
+          </>
+        )}
+      </Loading>
       {target && (
         <Retire
           profile={profile}
           target={target}
           close={() => setTarget(undefined)}
           refresh={() => {
-            setNotice("已结束所选访问。应用本地退出状态尚未确认。");
+            setNotice("已结束所选访问。无法确认应用内是否已退出。");
             setTarget(undefined);
             resource.retry();
           }}

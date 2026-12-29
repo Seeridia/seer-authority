@@ -1,4 +1,5 @@
 "use client";
+
 import {
   ArrowRight,
   BookOpen,
@@ -10,9 +11,10 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Placeholder } from "@/components/ui/skeleton";
 import { explain, Loading, Notice, useResource } from "@/components/workspace";
 import { scopeNames, type TokenDetail, type TokenList, type TokenView } from "@/lib/management";
-import { Details, Status, Task, Tile } from "./common";
+import { Details, FieldPlaceholders, RowPlaceholders, Status, Task, Tile } from "./common";
 import { eventNames as actions } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
@@ -23,6 +25,7 @@ import {
   displayDate,
   External,
   home,
+  labels,
   lastUse,
   permission,
   TokenHeading,
@@ -37,15 +40,7 @@ function Tokens({ data }: { data: TokenList }) {
   );
   return (
     <>
-      <TokenHeading
-        title="个人访问令牌"
-        description={
-          <>
-            为脚本或 AI 工具创建令牌。
-            <span className="pat-desktop">每个令牌只能使用你已有的权限。</span>
-          </>
-        }
-      >
+      <TokenHeading title="个人访问令牌" description={<TokenDescription />}>
         {data.items.length > 0 && create}
       </TokenHeading>
       <section className="sa-panel pat-plain pat-list">
@@ -53,12 +48,12 @@ function Tokens({ data }: { data: TokenList }) {
           <h2>
             我的令牌 <Status>{data.items.length} 枚</Status>
           </h2>
-          <small>仅显示本人创建的令牌</small>
+          <small>这里只显示你创建的令牌</small>
         </header>
         {data.items.length ? (
           <div>
             <div className="pat-table pat-desktop">
-              {["名称", "权限", "状态", "最近使用", "到期日期", "来源"].map((s) => (
+              {tokenColumns.map((s) => (
                 <span key={s}>{s}</span>
               ))}
             </div>
@@ -84,7 +79,7 @@ function Tokens({ data }: { data: TokenList }) {
                 </div>
                 <time className="pat-desktop">{lastUse(t.lastUsedAt)}</time>
                 <time className="pat-desktop">{displayDate(t.expiresAt)}</time>
-                <span className="pat-desktop">{t.networks.length ? "指定来源" : "私网"}</span>
+                <span className="pat-desktop">{t.networks.length ? "私网（限 IP）" : "私网"}</span>
                 <ChevronRight />
               </a>
             ))}
@@ -94,39 +89,13 @@ function Tokens({ data }: { data: TokenList }) {
             <Tile icon={KeyRound} tone="info" />
             <div>
               <h2>还没有个人令牌</h2>
-              <p>为自动化脚本或 MCP 客户端创建第一枚令牌。</p>
+              <p>创建令牌时，只授予脚本或 MCP 客户端需要的权限。</p>
             </div>
             {create}
           </div>
         )}
       </section>
-      <div className="pat-pair pat-desktop">
-        <section className="sa-panel">
-          <div className="pat-line">
-            <Tile icon={Terminal} tone="info" />
-            <div>
-              <strong>接入 MCP</strong>
-              <small>复制完整配置，或让 Agent 在本机帮你配置。</small>
-            </div>
-          </div>
-          <a href="/admin/mcp" className="pat-link">
-            查看接入方式 <ArrowRight />
-          </a>
-        </section>
-        <section className="sa-panel">
-          <div className="pat-line">
-            <Tile icon={BookOpen} tone="info" />
-            <div>
-              <strong>使用管理 API</strong>
-              <small>文档站提供身份验证、接口参数和请求示例。</small>
-            </div>
-          </div>
-          <External>在文档站查看 API</External>
-        </section>
-      </div>
-      <a className="pat-link pat-mobile" href="/admin/mcp?tab=agent">
-        用 Agent 配置 MCP <ArrowRight />
-      </a>
+      <TokenHelp />
     </>
   );
 }
@@ -151,11 +120,11 @@ function Reviews({ data }: { data: TokenDetail }) {
             method: "POST",
             body: { inputHash: r.inputHash },
             summary:
-              "为「" +
+              "令牌「" +
               data.token.name +
-              "」" +
-              (allow ? "批准" : "拒绝") +
-              "这次请求。" +
+              "」的请求将在验证后" +
+              (allow ? "获批并执行" : "被拒绝") +
+              "。" +
               title +
               " · " +
               r.target,
@@ -182,7 +151,7 @@ function Reviews({ data }: { data: TokenDetail }) {
                 拒绝
               </Button>
               <Button disabled={actionPending} onClick={() => submit(true)}>
-                确认更改
+                批准请求
               </Button>
             </div>
           </article>
@@ -196,10 +165,10 @@ function Recent({ data }: { data: TokenDetail }) {
     <section className="sa-panel pat-plain pat-recent">
       <header>
         <h2>最近使用</h2>
-        <small>近 7 天</small>
+        <small>近 7 天，最多 50 条</small>
       </header>
       {!data.recent.length ? (
-        <p>这枚令牌还没有使用记录。</p>
+        <p>近 7 天没有使用记录。</p>
       ) : (
         <div>
           {data.recent.map((event) => {
@@ -232,7 +201,7 @@ function Recent({ data }: { data: TokenDetail }) {
                     ? "成功"
                     : event.decision === "pending"
                       ? event.reason === "delivery_required"
-                        ? "待交付"
+                        ? "凭据待交付"
                         : "待确认"
                       : reason}
                 </Status>
@@ -246,13 +215,24 @@ function Recent({ data }: { data: TokenDetail }) {
 }
 
 const controls = {
-  rotate: { title: "轮换", message: "新令牌沿用原有权限。请在旧令牌失效前更新客户端。" },
+  rotate: {
+    title: "轮换",
+    message:
+      "新令牌沿用原权限和到期时间，完整值只显示一次。待确认的请求将立即失效。请选择旧令牌的失效时间。",
+  },
   pause: {
     title: "暂停",
-    message: "API 和 MCP 请求将立即停止。恢复时会重新检查持有人权限和有效期。",
+    message:
+      "这枚令牌和过渡期内的旧令牌将暂停使用，待确认的请求将失效。恢复时会重新检查权限和有效期。",
   },
-  resume: { title: "恢复", message: "恢复后，使用这枚令牌的客户端可再次访问已授权的资源。" },
-  revoke: { title: "撤销", message: "使用令牌的客户端将立即断开。要重新连接，必须重新创建令牌。" },
+  resume: {
+    title: "恢复",
+    message: "客户端可重新使用这枚令牌，过渡期内的旧令牌也会恢复可用。已失效的请求不会恢复。",
+  },
+  revoke: {
+    title: "撤销",
+    message: "撤销后，令牌和待确认的请求立即失效，无法恢复。请为仍需访问的客户端配置新令牌。",
+  },
 };
 type Control = keyof typeof controls;
 function Detail({
@@ -291,8 +271,8 @@ function Detail({
         "」。" +
         (op === "rotate"
           ? overlap
-            ? "旧令牌将在 24 小时后或到期时失效。"
-            : "旧令牌将立即失效。"
+            ? "旧令牌最多保留 24 小时，不超过原到期时间。待确认的请求将立即失效。"
+            : "旧令牌和待确认的请求将立即失效。"
           : controls[op].message),
       accept: "验证并" + label,
       onCancel: () => setChoice(op),
@@ -300,7 +280,7 @@ function Detail({
       onSuccess: (value) => {
         if (op === "rotate") {
           if (!value.secret) {
-            fail("令牌已轮换，完整值已显示过。如未保存，请再次轮换。");
+            fail("令牌已轮换，无法再次查看完整值。如果没有保存，请再次轮换。");
             refresh();
             return;
           }
@@ -361,7 +341,7 @@ function Detail({
               ["权限", permission(t)],
               ["应用范围", names],
               ["允许来源", t.networks.length ? t.networks.join("、") : "仅限私网"],
-              ["执行方式", t.mode === "confirm" ? "敏感操作需确认" : "自动执行已授权操作"],
+              ["执行方式", t.mode === "confirm" ? "每次写入都需确认" : "自动执行（部分需确认）"],
               ["到期日期", displayDate(t.expiresAt)],
             ]}
           />
@@ -370,7 +350,7 @@ function Detail({
             <p>{t.scopes.map((s) => scopeNames[s]).join("、")}</p>
           </details>
           {t.previousUntil && (
-            <small>旧令牌有效至 {new Date(t.previousUntil).toLocaleString("zh-CN")}</small>
+            <small>旧令牌过渡期截至 {new Date(t.previousUntil).toLocaleString("zh-CN")}</small>
           )}
           {(active || paused) && (
             <Button
@@ -391,7 +371,7 @@ function Detail({
               <Tile icon={History} tone="info" />
               <div>
                 <strong>轮换令牌</strong>
-                <small>生成新令牌，为正在使用的客户端留出切换时间。</small>
+                <small>生成新令牌。旧令牌可立即失效，或最多保留 24 小时。</small>
               </div>
               <Button
                 disabled={actionPending || refreshing}
@@ -407,7 +387,7 @@ function Detail({
             <Tile icon={LockKeyhole} tone="info" />
             <div>
               <strong>停用令牌</strong>
-              <small>暂停后可以恢复。撤销后无法恢复，使用此令牌的所有请求都将失效。</small>
+              <small>暂停后可以恢复，撤销后无法恢复。两种操作都会使待确认的请求失效。</small>
             </div>
             <div className="pat-actions pat-end">
               {(active || paused) && (
@@ -452,20 +432,22 @@ function Detail({
                     onChange={() => setOverlap(hours)}
                   />
                   <span>
-                    {hours ? "24 小时后失效" : "立即失效"}
+                    {hours ? "最多保留 24 小时" : "立即失效"}
                     <small>
-                      {hours ? "留出时间更新脚本和客户端。" : "适用于令牌可能泄露的情况。"}
+                      {hours
+                        ? "请在过渡期内更新客户端。若令牌提前到期，过渡期也会结束。"
+                        : "适用于令牌可能泄露的情况。"}
                     </small>
                   </span>
                 </label>
               ))}
-              {t.previousUntil && <small>之前处于过渡期的旧令牌会立即失效。</small>}
+              {t.previousUntil && <small>上一次轮换保留的旧令牌将立即失效。</small>}
             </fieldset>
           )}
           {choice === "revoke" && t.previousUntil && (
             <div className="pat-note">
               <LockKeyhole />
-              轮换期间，新旧令牌同时失效。
+              仍在过渡期内的旧令牌也会立即失效。
             </div>
           )}
           <div className="pat-actions">
@@ -510,15 +492,200 @@ export function TokenPage({ id }: { id?: string }) {
     );
   return (
     <Screen page="tokens">
-      {!data || error ? (
-        <Loading error={error} retry={retry} />
-      ) : detail && "token" in data ? (
-        <Detail data={data} reveal={reveal} refreshing={refreshing} />
-      ) : id === "new" ? (
-        <TokenForm data={data} onReveal={reveal} onClose={retry} />
-      ) : (
-        <Tokens data={data} />
-      )}
+      <Loading error={error} retry={retry} skeleton={<TokenSkeleton id={id} />}>
+        {data &&
+          !error &&
+          (detail && "token" in data ? (
+            <Detail data={data} reveal={reveal} refreshing={refreshing} />
+          ) : id === "new" ? (
+            <TokenForm data={data} onReveal={reveal} onClose={retry} />
+          ) : (
+            <Tokens data={data} />
+          ))}
+      </Loading>
     </Screen>
+  );
+}
+
+const tokenColumns = ["名称", "权限", "状态", "最近使用", "到期日期", "来源"];
+function TokenSkeleton({ id }: { id?: string }) {
+  const creating = id === "new";
+  return (
+    <>
+      <TokenHeading
+        title={creating ? "创建令牌" : id ? "令牌详情" : "个人访问令牌"}
+        description={
+          !id ? (
+            <TokenDescription />
+          ) : creating ? (
+            <span className="pat-desktop pat-long">为每个客户端单独创建令牌，方便日后撤销。</span>
+          ) : (
+            <Placeholder />
+          )
+        }
+      />
+      {!id ? (
+        <>
+          <section className="sa-panel pat-plain pat-list">
+            <header className="pat-desktop">
+              <h2>我的令牌</h2>
+              <small>这里只显示你创建的令牌</small>
+            </header>
+            <div>
+              <div className="pat-table pat-desktop">
+                {tokenColumns.map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
+              </div>
+              {[1, 2, 3].map((key) => (
+                <div className="pat-table pat-entry" key={key}>
+                  <div>
+                    <strong>
+                      <Placeholder />
+                    </strong>
+                    <small>
+                      <Placeholder className="sk-sub" />
+                    </small>
+                  </div>
+                  <span className="pat-desktop">
+                    <Placeholder />
+                  </span>
+                  <Placeholder className="sk-tag" />
+                  {tokenColumns.slice(3).map((label) => (
+                    <span key={label} className="pat-desktop">
+                      <Placeholder />
+                    </span>
+                  ))}
+                  <Placeholder className="sk-icon" />
+                </div>
+              ))}
+            </div>
+          </section>
+          <TokenHelp />
+        </>
+      ) : creating ? (
+        <div className="pat-layout">
+          <section className="sa-panel pat-plain pat-editor">
+            <header className="pat-desktop">
+              <h2>基本信息</h2>
+            </header>
+            <div className="pat-pair">
+              <PendingField label="名称" />
+              <PendingField label="有效期" />
+            </div>
+            <div className="pat-options">
+              权限
+              {[labels.read, labels.apps, labels.full].map((name) => (
+                <div className="pat-option" key={name}>
+                  <Placeholder className="sk-radio" />
+                  <div className="grow">
+                    <strong>{name}</strong>
+                    <small>
+                      <Placeholder />
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="pat-mobile">
+              <PendingField label="权限" />
+            </div>
+            <div className="pat-pair">
+              <PendingField label="应用范围" />
+              <div className="pat-desktop">
+                <PendingField label="执行方式" />
+              </div>
+            </div>
+            <div className="pat-advanced">
+              <Placeholder />
+              <Placeholder className="sk-sub" />
+            </div>
+          </section>
+          <section className="sa-panel pat-plain pat-summary">
+            <header className="pat-desktop">
+              <h2>确认授权</h2>
+            </header>
+            <FieldPlaceholders labels={["持有人", "应用", "权限", "到期日期"]} />
+            <Placeholder className="sk-field" />
+            <div className="pat-desktop">
+              <Placeholder />
+            </div>
+            <Placeholder className="sk-field" />
+            <Placeholder className="sk-field" />
+          </section>
+        </div>
+      ) : (
+        <div className="pat-layout pat-detail">
+          <section className="sa-panel pat-plain">
+            <header className="pat-desktop">
+              <h2>访问权限</h2>
+              <Placeholder className="sk-tag" />
+            </header>
+            <FieldPlaceholders
+              labels={["持有人", "权限", "应用范围", "允许来源", "执行方式", "到期日期"]}
+            />
+            <Placeholder />
+            <Placeholder className="sk-field" />
+          </section>
+          <section className="sa-panel pat-plain">
+            <header>
+              <h2>最近使用</h2>
+              <small>近 7 天，最多 50 条</small>
+            </header>
+            <RowPlaceholders count={2} />
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+function PendingField({ label }: { label: string }) {
+  return (
+    <div className="grid w-full gap-2">
+      {label}
+      <Placeholder className="sk-field" />
+    </div>
+  );
+}
+
+function TokenDescription() {
+  return (
+    <>
+      令牌详情仅本人可见。其他管理员可在审计日志中查看令牌编号和操作记录。
+      <span className="pat-desktop">令牌只能使用你已有的权限。</span>
+    </>
+  );
+}
+function TokenHelp() {
+  return (
+    <>
+      <div className="pat-pair pat-desktop">
+        <section className="sa-panel">
+          <div className="pat-line">
+            <Tile icon={Terminal} tone="info" />
+            <div>
+              <strong>接入 MCP</strong>
+              <small>手动复制含令牌的配置，或将不含令牌的提示词交给 Agent。</small>
+            </div>
+          </div>
+          <a href="/admin/mcp" className="pat-link">
+            查看接入方式 <ArrowRight />
+          </a>
+        </section>
+        <section className="sa-panel">
+          <div className="pat-line">
+            <Tile icon={BookOpen} tone="info" />
+            <div>
+              <strong>使用管理 API</strong>
+              <small>文档站提供身份验证、接口参数和请求示例。</small>
+            </div>
+          </div>
+          <External>在文档站查看 API</External>
+        </section>
+      </div>
+      <a className="pat-link pat-mobile" href="/admin/mcp?tab=agent">
+        用 Agent 配置 MCP <ArrowRight />
+      </a>
+    </>
   );
 }

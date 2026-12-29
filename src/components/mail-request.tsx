@@ -39,12 +39,12 @@ export function MailRequest({ flow }: { flow?: string }) {
     return (
       <div className="auth-form">
         <AuthHeading title="查看邮箱">
-          如果这个邮箱已验证且账户设有密码，你会收到重设邮件。请在 15
-          分钟内打开最新一封邮件中的链接。
+          如果邮箱已验证且账户设有密码，我们会发送重置链接。请在 15
+          分钟内通过最新邮件中的链接重置密码。
         </AuthHeading>
         <Issue message={error} />
         <Button variant="outline" disabled={busy || wait > 0} onClick={() => void send()}>
-          {wait ? `${wait} 秒后可重发` : "重新发送邮件"}
+          {wait ? `${wait} 秒后可重发` : "重新发送重置链接"}
         </Button>
         <details className="mail-help">
           <summary>没有收到邮件？</summary>
@@ -73,7 +73,7 @@ export function MailRequest({ flow }: { flow?: string }) {
         void send();
       }}
     >
-      <AuthHeading title="重设密码">输入与账户关联的邮箱。</AuthHeading>
+      <AuthHeading title="重置密码">请输入账户已验证的邮箱。</AuthHeading>
       <AuthField
         type="email"
         label="邮箱"
@@ -97,7 +97,7 @@ export function MailRequest({ flow }: { flow?: string }) {
         >
           返回
         </Button>
-        <Submit busy={busy} label="发送邮件" />
+        <Submit busy={busy} label="发送重置链接" />
       </div>
     </form>
   );

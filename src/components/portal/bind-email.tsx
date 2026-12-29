@@ -70,11 +70,11 @@ export function BindEmail({
           throw new VerificationIssue("无法确认身份，请检查密码和验证方式。");
         if (error.detail.code === "expired_code") {
           setTicket("");
-          setIssue("验证码已失效或邮箱不可用，请重新验证。");
+          setIssue("验证码已失效或邮箱不可用。请核对邮箱，重新申请验证码。");
           return;
         }
         if (error.detail.code === "invalid_code") {
-          setIssue("验证码不正确，请检查后重试。");
+          setIssue("验证码不正确，请输入最新邮件中的验证码。");
           return;
         }
         setUnknown(!error.status || error.status >= 500 || error.status === 412);
@@ -95,7 +95,7 @@ export function BindEmail({
       path: "me/profile",
       body: { action: "bind-email", ...data },
       version: profile.context,
-      summary: `向 ${String(data.email).trim()} 发送验证码，确认后将绑定为登录邮箱。`,
+      summary: `验证身份后，如果邮箱可用，我们会向 ${String(data.email).trim()} 发送验证码。验证邮箱后才会完成绑定。`,
       accept: "验证并发送",
       perform: request,
     });
@@ -110,7 +110,7 @@ export function BindEmail({
     return (
       <Task
         title="验证邮箱"
-        description={`输入发到 ${email[0]}•••@${email.split("@")[1]} 的验证码。请在首次发送后 5 分钟内完成验证。`}
+        description={`请输入 ${email[0]}•••@${email.split("@")[1]} 收到的验证码。请在首次发送后 5 分钟内完成验证。`}
         busy={busy}
         close={close}
       >
@@ -123,7 +123,7 @@ export function BindEmail({
         >
           <AuthCode value={code} onChange={setCode} disabled={busy || unknown} label="邮箱验证码" />
           <Issue message={issue} />
-          {sent && <p role="status">已重新申请验证码，请使用最新一封邮件。</p>}
+          {sent && <p role="status">已重新申请验证码。请使用最新邮件中的验证码，有效期不延长。</p>}
           {unknown ? (
             refresh
           ) : (
@@ -139,7 +139,7 @@ export function BindEmail({
                     setIssue("");
                   }}
                 >
-                  更换邮箱
+                  改用其他邮箱
                 </Button>
                 <Button type="submit" disabled={busy || code.length !== 6}>
                   验证并绑定
@@ -162,7 +162,7 @@ export function BindEmail({
     <PersonalTask
       approval={approval}
       title="添加登录邮箱"
-      description="请使用你可以收取验证码的邮箱。绑定后本机保持登录，其他设备需重新登录，应用需重新授权。"
+      description="请填写能接收验证码的邮箱。绑定后，本机保持登录，其他设备需重新登录，应用需重新授权。"
       close={close}
       busy={busy}
     >

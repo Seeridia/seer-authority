@@ -15,7 +15,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Loading, Nothing, Notice, when } from "@/components/workspace";
-import { Choice, Details, fields, Heading, Search, Status, Task, useList } from "./common";
+import {
+  Choice,
+  Details,
+  fields,
+  Heading,
+  Search,
+  Status,
+  TablePlaceholder,
+  Task,
+  tableColumns,
+  useList,
+} from "./common";
 import { Person } from "./directory";
 import { clock, day, decisions, type Event, eventNames, reasons, short } from "./model";
 import { OperationStatus } from "./operations";
@@ -154,10 +165,10 @@ export function EventTable({ items, recent = false }: { items: Event[]; recent?:
       >
         <TableHeader className={recent ? "sr-only" : undefined}>
           <TableRow>
-            {["时间", "操作人", "操作", "对象", "结果"].map((label) => (
+            {tableColumns.events.slice(0, 5).map((label) => (
               <TableHead key={label}>{label}</TableHead>
             ))}
-            {!recent && <TableHead>事件编号</TableHead>}
+            {!recent && <TableHead>{tableColumns.events[5]}</TableHead>}
             <TableHead aria-label="详情" />
           </TableRow>
         </TableHeader>
@@ -312,14 +323,16 @@ export function Audit() {
           {selectFilters}
           <span className="adm-pair adm-end">{actions}</span>
         </form>
-        {!result.data ? <Loading {...result} /> : <EventTable items={result.data.items} />}
+        <Loading {...result} skeleton={<TablePlaceholder kind="events" />}>
+          {result.data && <EventTable items={result.data.items} />}
+        </Loading>
         {list.pager(total)}
       </section>
       <Task
         open={open}
         close={() => setOpen(false)}
         title="筛选条件"
-        description="输入操作人或对象的名称，或按标识精确查找。时间使用北京时间。"
+        description="可按名称搜索，也可用 ID 或操作编号精确查找。时间按北京时间计算，包含开始时间，不含结束时间。"
       >
         <form
           className="adm-form"

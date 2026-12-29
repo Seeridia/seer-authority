@@ -349,7 +349,7 @@ async function run() {
           await submit("验证并保存", "identity/factor/preference");
           await page
             .getByText(
-              preference === "OTP" ? /优先使用一次性密码/ : /跟随平台默认，当前默认使用安全密钥/,
+              preference === "OTP" ? /优先使用一次性密码/ : /跟随平台设置，当前首选安全密钥/,
             )
             .waitFor();
           assert.equal(await selected(), preference);

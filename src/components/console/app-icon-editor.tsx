@@ -31,6 +31,7 @@ export function AppIconEditor({ item }: { item: Client }) {
       path: "clients/" + item.id,
       body: { iconPixels: icon },
       version: item.version,
+      accept: "更新图标",
       success: "应用图标已更新。",
       after: close,
     });
@@ -50,7 +51,7 @@ export function AppIconEditor({ item }: { item: Client }) {
         <Task title="应用图标" description={item.name || item.id} open close={close}>
           {icon && <AppMark pixels={icon} />}
           <label className="grid gap-2">
-            选择 SVG、PNG 或 WebP，最大 512 KB
+            选择 SVG、PNG 或 WebP，文件不超过 512 KB，宽高均不超过 4096 像素。
             <input
               type="file"
               accept="image/svg+xml,image/png,image/webp"
@@ -75,7 +76,9 @@ export function AppIconEditor({ item }: { item: Client }) {
               }}
             />
           </label>
-          {error && <Notice danger message="无法读取图片。请检查文件格式和大小。" />}
+          {error && (
+            <Notice danger message="无法读取图片。请检查格式、大小和尺寸，或换一张图片。" />
+          )}
           {item.iconPixels && (
             <Button
               variant="ghost"
@@ -93,7 +96,7 @@ export function AppIconEditor({ item }: { item: Client }) {
               disabled={loading || error || icon === (item.iconPixels ?? null)}
               onClick={save}
             >
-              保存
+              核对图标
             </Button>
             <Button variant="outline" onClick={close}>
               取消

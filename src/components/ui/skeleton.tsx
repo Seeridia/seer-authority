@@ -10,4 +10,9 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-export { Skeleton }
+// Inline shapes inherit their slot's line height, including narrow layouts.
+function Placeholder({ className }: { className?: string }) {
+  return <span aria-hidden="true" data-slot="skeleton" className={cn("sk-fill", className)} />
+}
+
+export { Skeleton, Placeholder }

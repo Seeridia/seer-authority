@@ -28,14 +28,14 @@ const grants = [
     scope: "profile",
     icon: UserRound,
     name: "名称和头像",
-    detail: "可选，用于显示署名和用户名。",
+    detail: "可选。开启后也会共享用户名。",
   },
   { scope: "email", icon: Mail, name: "邮箱地址", detail: "读取邮箱地址及其验证状态。" },
   {
     scope: "groups",
     icon: UsersRound,
     name: "应用权限组",
-    detail: "确认你在这个应用的权限组成员身份。",
+    detail: "只共享此应用要求的权限组标识。",
   },
 ];
 
@@ -110,7 +110,7 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
                 {name}
                 <small>
                   {scope === "email" && !identity.email
-                    ? "你还没有已验证的邮箱，本次不会分享邮箱地址。"
+                    ? "你还没有已验证的邮箱，本次不会共享邮箱地址。"
                     : detail}
                 </small>
               </span>
@@ -138,7 +138,7 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
           disabled={disabled}
           onClick={() => send("consent", { accept: false })}
         >
-          {pending === "decline" && <Spinner />}取消
+          {pending === "decline" && <Spinner />}拒绝本次授权
         </Button>
         <Button
           disabled={disabled}

@@ -3,8 +3,9 @@
 import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Nothing, useResource } from "@/components/workspace";
-import { fullTime, Icon, Panel, Row, StatusBadge, shortTime, Task } from "./common";
+import { AccountRows, fullTime, Icon, Panel, Row, StatusBadge, shortTime, Task } from "./common";
 import type { Activity, ActivityPage } from "./sections";
 
 const methods = { email: "邮箱验证码", github: "GitHub", passkey: "通行密钥", password: "密码" };
@@ -67,11 +68,9 @@ function eventIcon(item: Activity) {
 }
 
 function Result({ item }: { item: Activity }) {
-  if (
-    item.action === "application.logout" ||
-    item.action === "signout" ||
-    item.action.startsWith("session.")
-  )
+  if (item.action === "application.logout")
+    return <StatusBadge tone="neutral">访问已结束</StatusBadge>;
+  if (item.action === "signout" || item.action.startsWith("session."))
     return <StatusBadge tone="neutral">已退出</StatusBadge>;
   if (item.action === "consent.decline") return <StatusBadge tone="neutral">已拒绝</StatusBadge>;
   if (item.decision === "denied") return <StatusBadge tone="danger">未通过</StatusBadge>;
@@ -104,10 +103,10 @@ function EventDetails({ item, close }: { item: Activity; close: () => void }) {
           </dd>
         </div>
       </dl>
-      <p>如果这不是你的操作，请检查在线设备和登录方式。</p>
+      <p>如果这不是你的操作，请退出陌生设备，并检查登录方式。</p>
       <div className="flex flex-wrap gap-2">
         <Button nativeButton={false} render={<a href="/account/sessions" />} variant="outline">
-          检查在线设备
+          检查登录设备
         </Button>
         <Button nativeButton={false} render={<a href="/account/security" />}>
           登录与安全
@@ -130,32 +129,71 @@ export function RecentActivity() {
         </a>
       }
     >
-      {!resource.data ? (
-        <Loading {...resource} />
-      ) : !resource.data.items.length ? (
-        <Nothing title="近 30 天暂无账户活动" />
-      ) : (
-        <div className="ac-rows">
-          {resource.data.items.slice(0, 2).map((item) => (
-            <Row
-              key={item.id}
-              icon={eventIcon(item)}
-              title={item.title}
-              tone={
-                item.decision === "denied" ? "danger" : item.action === "login" ? "success" : "info"
-              }
-              detail={`${shortTime(item.createdAt)} · ${item.device ?? item.description}`}
-              onClick={() => select(item)}
-            />
+      <Loading {...resource} skeleton={<AccountRows />}>
+        {resource.data &&
+          (!resource.data.items.length ? (
+            <Nothing title="近 30 天暂无账户活动" />
+          ) : (
+            <div className="ac-rows">
+              {resource.data.items.slice(0, 2).map((item) => (
+                <Row
+                  key={item.id}
+                  icon={eventIcon(item)}
+                  title={item.title}
+                  tone={
+                    item.decision === "denied"
+                      ? "danger"
+                      : item.action === "login"
+                        ? "success"
+                        : "info"
+                  }
+                  detail={`${shortTime(item.createdAt)} · ${item.device ?? item.description}`}
+                  onClick={() => select(item)}
+                />
+              ))}
+            </div>
           ))}
-        </div>
-      )}
+      </Loading>
       {selected && <EventDetails item={selected} close={() => select(undefined)} />}
     </Panel>
   );
 }
 
 const categories = { "": "全部", login: "登录", security: "安全设置", applications: "应用授权" };
+function EventHeader() {
+  return (
+    <div className="ac-event ac-desktop">
+      <span>活动</span>
+      <span>设备</span>
+      <span>时间</span>
+      <span>结果</span>
+    </div>
+  );
+}
+function ActivityPlaceholders() {
+  return (
+    <div>
+      <EventHeader />
+      <h3 className="ac-day">
+        <Placeholder className="sk-sub" />
+      </h3>
+      {[1, 2, 3, 4].map((key) => (
+        <div className="ac-event" key={key}>
+          <strong>
+            <Placeholder />
+          </strong>
+          <span>
+            <Placeholder />
+          </span>
+          <time>
+            <Placeholder className="sk-sub" />
+          </time>
+          <Placeholder className="ac-badge sk-tag" />
+        </div>
+      ))}
+    </div>
+  );
+}
 export function AccountActivity() {
   const [category, setCategory] = useState("");
   const [open, setOpen] = useState(false);
@@ -241,40 +279,37 @@ export function AccountActivity() {
         </Task>
       )}
       <Panel title={`最近 ${query.days} 天`} className="ac-activity">
-        {!resource.data || resource.error ? (
-          <Loading {...resource} />
-        ) : !items.length ? (
-          <Nothing title="没有符合条件的活动" />
-        ) : (
-          <div>
-            <div className="ac-event ac-desktop">
-              <span>活动</span>
-              <span>设备</span>
-              <span>时间</span>
-              <span>结果</span>
-            </div>
-            {items.map((item, index) => (
-              <Fragment key={item.id}>
-                {(!index ||
-                  shortTime(items[index - 1]?.createdAt ?? item.createdAt).split(" ")[0] !==
-                    shortTime(item.createdAt).split(" ")[0]) && (
-                  <h3 className="ac-day">{shortTime(item.createdAt).split(" ")[0]}</h3>
-                )}
-                <button type="button" className="ac-event" onClick={() => select(item)}>
-                  <strong>{item.title}</strong>
-                  <span>{item.device ?? "未记录"}</span>
-                  <time dateTime={item.createdAt}>
-                    {shortTime(item.createdAt).split(" ").at(-1)}
-                  </time>
-                  <Result item={item} />
-                </button>
-              </Fragment>
+        <Loading {...resource} skeleton={<ActivityPlaceholders />}>
+          {resource.data &&
+            !resource.error &&
+            (!items.length ? (
+              <Nothing title="没有匹配的活动，试试调整筛选条件" />
+            ) : (
+              <div>
+                <EventHeader />
+                {items.map((item, index) => (
+                  <Fragment key={item.id}>
+                    {(!index ||
+                      shortTime(items[index - 1]?.createdAt ?? item.createdAt).split(" ")[0] !==
+                        shortTime(item.createdAt).split(" ")[0]) && (
+                      <h3 className="ac-day">{shortTime(item.createdAt).split(" ")[0]}</h3>
+                    )}
+                    <button type="button" className="ac-event" onClick={() => select(item)}>
+                      <strong>{item.title}</strong>
+                      <span>{item.device ?? "未记录"}</span>
+                      <time dateTime={item.createdAt}>
+                        {shortTime(item.createdAt).split(" ").at(-1)}
+                      </time>
+                      <Result item={item} />
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
             ))}
-          </div>
-        )}
+        </Loading>
         {(before || next) && paging}
         <a className="ac-link" href="/account/sessions">
-          检查在线设备
+          检查登录设备
         </a>
       </Panel>
       {selected && <EventDetails item={selected} close={() => select(undefined)} />}

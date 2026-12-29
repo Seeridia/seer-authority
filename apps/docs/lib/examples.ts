@@ -1,5 +1,5 @@
 import contracts from "./sdk-contract.json" with { type: "json" };
-import { previewVersion, sdk, version as current, type SdkVersion, type Lang } from "./navigation";
+import { previewVersion, sdk, version as current, type PreviewVersion, type SdkVersion, type Lang } from "./navigation";
 
 export const embeddedRequirement = {
   zh: "同页登录需要 SDK 0.2.0 或更高版本与 SEER Authority 当前 main 源码构建的身份中心。v0.1.0 预建镜像不支持该方式。",
@@ -44,11 +44,10 @@ export const previewNotice = {
   zh: "npm 使用 @next 标签。请固定版本号，确保各包版本一致。",
   en: "npm uses the @next tag. Pin all packages to the same version.",
 };
-type PackageVersion = typeof previewVersion | "0.3.0";
 export const pythonInstall = (version: SdkVersion = current) =>
   `python -m pip install 'seer-authority[fastapi]==${version}' uvicorn`;
 
-export function previewPackages(version: PackageVersion) {
+export function previewPackages(version: PreviewVersion) {
   const preview = contracts[version];
   return [
     ...Object.entries(preview.packages).map(([id, pkg]) => ({ id, name: pkg.name, spec: pkg.name + "@" + version })),
@@ -57,7 +56,7 @@ export function previewPackages(version: PackageVersion) {
 }
 
 // Install the same-version dependency chain together, including when registries are still syncing.
-export function previewInstall(id: string, source: "npm" | "release" = "npm", version: PackageVersion = previewVersion) {
+export function previewInstall(id: string, source: "npm" | "release" = "npm", version: PreviewVersion = previewVersion) {
   const preview = contracts[version];
   const base = sdk + "/releases/download/v" + version;
   if (id === "python") return "python -m pip install " + (source === "npm" ? preview.python + "==" + version

@@ -36,7 +36,7 @@ function PendingEmail({ close, profile }: { close: () => void; profile: Profile 
     else {
       setIssue(
         result.status === 403
-          ? "请在发起更改的设备上取消，或刷新页面检查当前状态。"
+          ? "请在申请更换邮箱的浏览器中撤销申请，或刷新页面查看当前状态。"
           : problem(result.status),
       );
       setBusy(false);
@@ -46,13 +46,13 @@ function PendingEmail({ close, profile }: { close: () => void; profile: Profile 
     return <Credentials provider="email" profile={profile} keys={[]} addKey={false} back={close} />;
   return (
     <Task
-      title={confirm ? "取消邮箱变更？" : "请先确认新邮箱"}
+      title={confirm ? "撤销邮箱更换申请？" : "请先确认新邮箱"}
       close={close}
       busy={busy}
       description={
         confirm
-          ? "确认邮件中的链接将失效。原有邮箱设置不会改变。"
-          : "请查看新邮箱。确认前会暂停新的应用授权和安全设置，确认后请重新登录。"
+          ? "撤销后，确认链接会失效，原邮箱保持不变。"
+          : "请打开新邮箱中的确认链接。确认前，暂时无法授权应用或更改安全设置。确认后请重新登录。"
       }
     >
       <Issue message={issue} />
@@ -68,12 +68,7 @@ function PendingEmail({ close, profile }: { close: () => void; profile: Profile 
             void cancel();
           }}
         >
-          <TaskActions
-            cancel={() => setConfirm(false)}
-            busy={busy}
-            label="确认取消变更"
-            destructive
-          />
+          <TaskActions cancel={() => setConfirm(false)} busy={busy} label="撤销申请" destructive />
         </form>
       ) : (
         <div className="flex flex-wrap justify-end gap-3">
@@ -83,7 +78,7 @@ function PendingEmail({ close, profile }: { close: () => void; profile: Profile 
             </Button>
           )}
           <Button variant="outline" onClick={() => setConfirm(true)}>
-            取消邮箱变更
+            撤销更换申请
           </Button>
           <Button onClick={() => location.reload()}>重新检查</Button>
         </div>
@@ -137,7 +132,7 @@ export function Security({
           description={
             profile.mail
               ? "GitHub 是你唯一的登录方式。请先验证联系邮箱并设置密码。"
-              : "GitHub 是你唯一的登录方式。可以先添加通行密钥作为备用方式。"
+              : "GitHub 是你唯一的登录方式。可先添加备用通行密钥。解除关联还需验证邮箱并设置密码。"
           }
         >
           <DialogFooter>
@@ -162,8 +157,8 @@ export function Security({
           title={needMail ? "请先确认联系邮箱" : "请先设置登录密码"}
           description={
             needMail
-              ? "为避免失去账户访问权限，此操作需要已确认的邮箱和登录密码。"
-              : "此操作需要使用密码确认身份。设置密码后，原有登录方式仍然有效。"
+              ? "为避免无法登录，请先验证联系邮箱并设置密码。"
+              : "这项操作需要用密码确认身份。设置后仍可用原来的方式登录。"
           }
           close={close}
         >
@@ -192,7 +187,7 @@ export function Security({
   const preferredName = methodName[preference];
   const summary =
     preference === "Default"
-      ? `跟随平台默认，当前默认使用${methodName[platformDefault]}。`
+      ? `跟随平台设置，当前首选${methodName[platformDefault]}。`
       : `优先使用${preferredName}。`;
   const onlyGithub = profile.github && !profile.password && !profile.passkeys && !profile.confirmed;
   const openKey = () => {
@@ -209,7 +204,7 @@ export function Security({
       </div>
       {profile.changing && (
         <>
-          <Notice message="新邮箱待确认，当前已暂停应用授权。请检查新邮箱。" />
+          <Notice message="请确认新邮箱。确认前，新的应用授权会暂停。" />
           <Button variant="outline" onClick={() => setPanel("email")}>
             查看邮箱变更
           </Button>
@@ -238,7 +233,9 @@ export function Security({
                   icon={<Icon name="mail" />}
                   title="邮箱验证码"
                   detail={
-                    profile.changing ? "等待确认新邮箱" : profile.email || "添加后可用于同页登录。"
+                    profile.changing
+                      ? "等待确认新邮箱"
+                      : profile.email || "验证邮箱后，可用邮件中的验证码登录。"
                   }
                   trailing={
                     <StatusBadge tone={profile.confirmed ? "success" : "info"}>
@@ -289,7 +286,7 @@ export function Security({
                 detail={
                   securityKeys.length
                     ? `已绑定 ${securityKeys.length} 把密钥 · ${securityKeys[0]?.name}`
-                    : "使用已绑定的硬件密钥确认身份。"
+                    : "绑定硬件密钥后，可用它确认身份。"
                 }
                 trailing={
                   <StatusBadge tone="info">{securityKeys.length ? "管理" : "设置"}</StatusBadge>
@@ -339,7 +336,7 @@ export function Security({
           <Panel title="保护你的账户">
             <p>
               {onlyGithub
-                ? "如果无法使用 GitHub，你将无法登录。建议再添加一种登录方式。"
+                ? "GitHub 是你唯一的登录方式。建议再添加一种备用方式。"
                 : profile.mfa
                   ? "已开启双重验证。请妥善保存恢复码。"
                   : "在受信任的设备上添加通行密钥，也可以使用设备解锁方式登录。"}
@@ -352,7 +349,7 @@ export function Security({
             )}
           </Panel>
           <Panel title="登录记录">
-            <p>当前有 {devices} 台在线设备。发现陌生设备？请先结束该设备的会话。</p>
+            <p>当前有 {devices} 个登录会话。发现陌生设备？请结束该设备的会话。</p>
             <More href="/account/sessions">查看设备</More>
           </Panel>
         </aside>

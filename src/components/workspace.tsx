@@ -2,11 +2,11 @@
 
 import { AlertCircleIcon, CheckmarkCircle02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PreviewContext } from "./workspace-shell";
 
 export { Brand } from "./brand";
 export { type WorkspaceItem, WorkspaceShell } from "./workspace-shell";
@@ -59,34 +59,35 @@ export async function api<T>(
 export function explain(error: unknown) {
   const messages: Record<string, string> = {
     login_required: "登录已失效，请重新登录。",
-    access_denied: "当前账号没有此操作的权限。",
+    access_denied: "无法执行此操作，请检查登录状态和账户权限。",
     invalid_code: "验证码无效或已用过，请等待下一个验证码。",
-    step_up_required: "需要重新验证本次操作。",
+    step_up_required: "请再次验证身份以完成此操作。",
     challenge_expired: "验证已过期，请重新发起操作。",
     admin_session_required: "管理会话已到期，请重新验证。",
-    admin_session_changed: "管理会话已更换。请刷新页面，重新核对账号和变更内容。",
+    admin_session_changed: "管理会话已切换。请刷新页面，重新核对账户和更改内容。",
     invalid_request: "请检查所填内容后重试。",
     invalid_query: "筛选条件无效，请重新选择。",
-    not_found: "记录已变更或不可见。",
+    not_found: "找不到这条记录，或你无权查看。请刷新后核对。",
     rate_limited: "操作过于频繁，请稍后重试。",
-    inactive_token: "令牌状态已变化，请刷新后重试。",
+    inactive_token: "令牌当前不支持此操作，请刷新后查看令牌状态。",
     approval_expired: "这次请求已失效，请让客户端重新提交。",
     out_of_scope: "这次更改会影响授权范围外的应用。",
-    group_exists: "该组标识已被使用。",
-    client_exists: "另一个客户端已使用此回调地址，请为当前客户端设置独立回调。",
-    last_administrator: "须保留至少一位可恢复的管理员。",
-    version_conflict: "记录已被更新。请刷新后核对最新内容。",
-    membership_changed: "成员关系已变化，请刷新后重试。",
-    role_changed: "管理角色已变化，请刷新后重试。",
-    recovery_required: "对方需要先验证邮箱、绑定验证器并保留密码登录。",
-    delivery_pending: "请先完成待处理的凭据交付和核验。",
-    idempotency_conflict: "这次操作的内容已变化，请重新确认。",
+    group_exists: "这个组标识已被使用，请换一个。",
+    client_exists: "其他客户端已使用此回调地址，请为当前客户端另设回调地址。",
+    last_administrator: "请至少保留一位符合账户恢复条件的管理员。",
+    version_conflict: "记录已变更，请刷新核对后再操作。",
+    membership_changed: "成员关系已变化，请刷新后核对成员所属的权限组。",
+    role_changed: "管理角色已变化，请刷新后核对当前角色。",
+    recovery_required:
+      "请确认该账户已启用，已设置登录密码并绑定验证器，邮箱已验证且没有待确认的邮箱变更。",
+    delivery_pending: "请先完成应用凭据的交付和核验。",
+    idempotency_conflict: "提交内容与原请求不一致，请核对后重新确认。",
     invalid_client_policy: "请核对回调地址、授权范围和访问策略，确认所选权限组存在。",
-    unavailable: "暂时无法确认结果。请重试或刷新核对。",
+    unavailable: "暂时无法确认结果。请先刷新核对，避免重复提交。",
   };
   return (
     messages[error instanceof ApiIssue ? error.detail.code : "unavailable"] ??
-    "请求未完成，请刷新后重试。"
+    "请求未完成，请先核对当前状态再重试。"
   );
 }
 export function useResource<T>(path: string | null, refresh = 0, readBody?: string) {
@@ -139,11 +140,31 @@ export function Notice({
     </Alert>
   );
 }
-export function Loading({ error, retry }: { error?: ApiIssue; retry: () => void }) {
-  if (error)
+export function Loading({
+  error,
+  retry,
+  skeleton,
+  children,
+}: {
+  error?: ApiIssue;
+  retry: () => void;
+  skeleton?: ReactNode;
+  children?: ReactNode;
+}) {
+  const preview = useContext(PreviewContext);
+  const ready = children != null && children !== false;
+  if (preview === null && ready) return children;
+  if (!ready && error)
     return (
       <div className="grid gap-3">
-        <Notice danger message={explain(error)} />
+        <Notice
+          danger
+          message={
+            error.status === 0 || error.status >= 500 || error.detail.code === "unavailable"
+              ? "暂时无法加载内容，请稍后重试。"
+              : explain(error)
+          }
+        />
         <Button
           className="justify-self-start"
           variant="outline"
@@ -157,11 +178,23 @@ export function Loading({ error, retry }: { error?: ApiIssue; retry: () => void 
       </div>
     );
   return (
-    <div className="grid gap-3" aria-busy="true">
-      <span className="sr-only">正在加载</span>
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-24 w-full" />
-    </div>
+    <>
+      {(!ready || preview) && skeleton && (
+        <>
+          <span role="status" className="sr-only">
+            正在加载
+          </span>
+          <div className="sk-region" aria-busy="true" aria-hidden="true" inert>
+            {skeleton}
+          </div>
+        </>
+      )}
+      {ready && (
+        <div hidden={!!preview} className={preview ? undefined : "contents"}>
+          {children}
+        </div>
+      )}
+    </>
   );
 }
 export function Nothing({ title, hint }: { title: string; hint?: string }) {

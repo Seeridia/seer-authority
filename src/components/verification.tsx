@@ -237,11 +237,11 @@ export function VerificationForm({
       else if (error instanceof ApiIssue) {
         if (error.detail.code === "challenge_expired") setExpired(true);
         else if (error.status === 403 && password)
-          setIssue("无法确认你的身份，请检查密码和验证方式，或重新登录。");
+          setIssue("身份验证未通过，请核对验证信息或重新登录。");
         else
           setIssue(
             error.detail.code === "invalid_code" && method === "SecurityKey"
-              ? "未能验证安全密钥，请重新验证或选择其他方式。"
+              ? "安全密钥验证未通过，请重试或换一种验证方式。"
               : explain(error),
           );
       } else if (
@@ -250,7 +250,7 @@ export function VerificationForm({
       ) {
         setKeyAvailable(false);
         select(undefined);
-        setIssue("当前环境无法使用安全密钥，请输入一次性密码。");
+        setIssue("安全密钥暂不可用。若已启用一次性密码，请输入验证器中的 6 位数字。");
       } else setIssue("安全密钥验证已取消或未完成，请重试。");
     } finally {
       if (request.current === controller) {
@@ -267,7 +267,7 @@ export function VerificationForm({
     <form ref={form} className="verification-form" method="post" onSubmit={submit}>
       {expired ? (
         <p role="alert">
-          {cancel ? "验证已超时。请返回并重新确认操作。" : "验证已超时，请返回登录。"}
+          {cancel ? "验证已超时，请返回表单重新确认操作。" : "验证已超时，请返回登录。"}
         </p>
       ) : error ? (
         <>
@@ -287,8 +287,8 @@ export function VerificationForm({
         <div role="alert">
           <p>
             {data?.methods.includes("SecurityKey")
-              ? "当前环境无法使用安全密钥，请在支持的浏览器中继续。"
-              : "没有可用的验证方式。"}
+              ? "当前无法使用安全密钥，请换用支持安全密钥的浏览器。"
+              : "当前没有可用的验证方式，请稍后再试。"}
           </p>
           {cancel && (
             <AccountLink className="verification-link" href="/account/security">
@@ -339,7 +339,7 @@ export function VerificationForm({
                   <KeyRound aria-hidden="true" />
                   {phase === "key"
                     ? "请按浏览器提示完成验证，可能需要输入密钥 PIN。"
-                    : "选择下方按钮，按浏览器提示插入或轻触已绑定的安全密钥。"}
+                    : "开始验证后，请按浏览器提示插入或轻触已绑定的安全密钥。"}
                 </div>
               )}
             </div>

@@ -27,7 +27,7 @@ export function Unavailable() {
   return (
     <>
       <Status warning title="暂时无法连接身份中心">
-        请检查网络后重试。如果从其他应用进入，请回到原应用重新发起登录。
+        请检查网络后重试。如果从其他应用进入，请回到原应用重新登录。
       </Status>
       <ReturnLink href="/sign-in" label="重新登录" />
     </>

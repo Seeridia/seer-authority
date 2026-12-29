@@ -38,7 +38,7 @@ function useOutcome() {
     },
     notice: unknown && (
       <>
-        <Issue message="操作结果或账户状态已发生变化，请先刷新安全设置核对，避免重复提交。" />
+        <Issue message="暂时无法确认更改是否生效。请先刷新安全设置，避免重复提交。" />
         <Button type="button" onClick={reload}>
           刷新安全设置
         </Button>
@@ -134,7 +134,7 @@ export function SecurityKeys({ profile, close, open }: Props) {
     return (
       <Task
         title="先设置一次性密码"
-        description="绑定安全密钥前，请先设置一次性密码，以便在密钥不可用时验证身份。"
+        description="安全密钥不可用时，你可以用一次性密码验证身份。"
         close={close}
       >
         <Button onClick={() => open("factor")}>设置一次性密码</Button>
@@ -145,7 +145,7 @@ export function SecurityKeys({ profile, close, open }: Props) {
     return (
       <Task
         title="安全密钥"
-        description="使用已绑定的硬件密钥确认身份。安全密钥与登录用的通行密钥单独管理。"
+        description="安全密钥用于双重验证，与登录用的通行密钥分开管理。"
         close={close}
       >
         <ul className="ac-keys">
@@ -177,11 +177,11 @@ export function SecurityKeys({ profile, close, open }: Props) {
   };
   const canRemove = keys.length > 1 || profile.verification.methods.includes("OTP");
   const description = remove
-    ? `移除「${remove.name}」后，将无法再用这把密钥确认身份。` +
+    ? `移除后，无法再用「${remove.name}」验证身份。本机保持登录，其他设备需重新登录，应用需重新授权。` +
       (keys.length === 1 && profile.verification.preference === "SecurityKey"
-        ? "首选验证方式将恢复为跟随平台默认。"
+        ? "首选验证方式将改为「跟随平台默认」。"
         : "")
-    : "验证当前身份后，按浏览器提示插入或轻触要绑定的硬件密钥。";
+    : "验证身份后，按浏览器提示插入或轻触安全密钥。添加后，本机保持登录，其他设备需重新登录，应用需重新授权。";
   return (
     <PersonalTask
       approval={approval}
@@ -207,7 +207,7 @@ export function SecurityKeys({ profile, close, open }: Props) {
               accept: remove ? "验证并移除" : "验证并继续",
               summary: remove
                 ? description
-                : `为当前账户添加安全密钥「${name.trim()}」。验证后还需要在浏览器中确认新密钥。`,
+                : `验证后，请在浏览器中确认添加「${name.trim()}」。添加后，其他设备需重新登录，应用需重新授权。`,
               perform: async (body, prompt) => {
                 try {
                   if (remove) await api(path, { method: "POST", body });
@@ -220,7 +220,7 @@ export function SecurityKeys({ profile, close, open }: Props) {
                         method: "POST",
                         body: { id },
                       }).catch(() => {});
-                      throw new VerificationIssue("已取消添加安全密钥。请重新验证后再试。");
+                      throw new VerificationIssue("未能添加安全密钥，请重新验证后再试。");
                     });
                     await api("identity/factor/register", {
                       method: "POST",

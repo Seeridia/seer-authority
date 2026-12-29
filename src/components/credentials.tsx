@@ -44,7 +44,7 @@ function VerifyGithub({ available, close }: { available: boolean; close: () => v
       busy={busy}
       description={
         available
-          ? "请使用已关联的 GitHub 账户重新登录，再于 5 分钟内返回安全设置完成操作。"
+          ? "请用已关联的 GitHub 账户重新登录，并在 5 分钟内回到「登录与安全」完成操作。"
           : "GitHub 登录暂时不可用，请稍后重试或联系管理员。"
       }
     >
@@ -82,9 +82,9 @@ function KeyFields() {
       <details className="ac-key-help">
         <summary className="ac-link">
           <CircleHelp aria-hidden="true" />
-          设备无法使用通行密钥
+          无法使用通行密钥？
         </summary>
-        <p>请使用支持通行密钥的浏览器，先在设备上设置屏幕锁。也可以在另一台受信任的设备上添加。</p>
+        <p>请先设置屏幕锁，再用支持通行密钥的浏览器添加。也可以换一台你信任的设备。</p>
       </details>
     </>
   );
@@ -105,21 +105,21 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   const title = {
     email: profile.email ? "更换邮箱" : "添加联系邮箱",
     password: passwordless ? "设置登录密码" : "修改密码",
-    github: profile.github ? "解除 GitHub 关联" : "绑定 GitHub",
+    github: profile.github ? "解除 GitHub 关联" : "关联 GitHub",
     passkey: selection ? "移除通行密钥" : "添加通行密钥",
   }[provider];
   const description = {
     email: profile.changing
-      ? "重新申请后，先前的确认链接将失效。请检查填写的地址。"
+      ? "请核对新邮箱地址。重新申请后，之前的确认链接会失效。"
       : profile.email
-        ? "申请后将退出其他设备并暂停新的应用授权。新邮箱确认前，原邮箱依然有效。"
+        ? "提交后，其他设备会退出登录，已有应用授权会失效。确认新邮箱前，原邮箱仍有效，新的应用授权会暂停。"
         : "用于接收安全提醒。请使用你能收取确认邮件的地址。",
     password: passwordless
-      ? `设置后请重新登录。你可以使用 ${profile.username ?? "邮箱"} 和密码，也可以继续使用原来的登录方式。`
-      : "修改密码后，所有设备都需要重新登录。",
+      ? `设置后，所有设备需重新登录，应用需重新授权。可用 ${profile.username ?? "邮箱"} 和密码登录，也可沿用原来的登录方式。`
+      : "修改密码后，所有设备需重新登录，应用需重新授权。",
     github: profile.github
       ? "解除后不能再通过 GitHub 登录，仍可使用密码登录。"
-      : "授权完成后，可以使用这个 GitHub 账户登录。",
+      : "授权后可能需要邮件确认。关联成功后，可用该 GitHub 账户登录。",
     passkey: selection
       ? `移除后，将无法使用“${selection.name}”登录。`
       : "按设备提示使用面容、指纹或锁屏密码。SEER 不会读取这些信息。",
@@ -127,7 +127,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   const label = {
     email: "发送确认邮件",
     password: passwordless ? "保存密码" : "保存新密码",
-    github: profile.github ? "解除绑定" : "前往 GitHub 授权",
+    github: profile.github ? "解除关联" : "前往 GitHub 授权",
     passkey: selection ? "确认移除" : "继续",
   }[provider];
 
@@ -138,7 +138,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     const data = Object.fromEntries(new FormData(form));
     if (provider === "password") {
       if (data.newPassword !== data.confirmation) {
-        setIssue("两次输入的密码不一致，请检查后重试。");
+        setIssue("两次输入的密码不一致，请重新输入。");
         form.querySelector<HTMLInputElement>("#confirm-password")?.focus();
         return;
       }
@@ -210,7 +210,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     return (
       <Task
         title="请查看新邮箱"
-        description="如果地址可用，确认链接将在 15 分钟内有效。等待确认期间，应用授权会暂停。确认后请重新登录。"
+        description="如果地址可用，请在 15 分钟内打开邮件中的链接确认。确认前暂停新的应用授权，确认后请重新登录。"
         close={() => location.replace("/account/security")}
       >
         <Button onClick={() => location.replace("/account/security")}>返回登录与安全</Button>
@@ -253,8 +253,8 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   if (selection && (!profile.password || !profile.confirmed))
     return (
       <Task
-        title="请先补全登录方式"
-        description="移除密钥前，请确认邮箱并设置密码，避免失去账户访问权限。"
+        title="暂时无法移除通行密钥"
+        description="为避免无法登录，请先验证联系邮箱并设置密码。"
         close={back}
       >
         <Button
@@ -269,7 +269,11 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     );
   if (provider === "passkey" && !selection && keys.length >= 10)
     return (
-      <Task title="通行密钥已达上限" close={back} description="一位用户最多可添加 10 枚通行密钥。">
+      <Task
+        title="通行密钥已达上限"
+        close={back}
+        description="每个账户最多可添加 10 枚。请先移除一枚。"
+      >
         <Button onClick={() => setManage(true)}>管理通行密钥</Button>
       </Task>
     );
@@ -278,7 +282,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
       return (
         <Task
           title="重新确认身份"
-          description="请使用邮箱验证码重新登录，再于 5 分钟内返回安全设置完成操作。"
+          description="请用邮箱验证码重新登录，并在 5 分钟内回到「登录与安全」完成操作。"
           close={back}
         >
           <Button nativeButton={false} render={<a href="/sign-in" />}>
@@ -325,7 +329,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
               autoComplete="new-password"
               minLength={12}
               maxLength={128}
-              placeholder="输入 12–128 位密码"
+              placeholder="输入 12–128 个字符"
               hint="请使用没有在其他地方用过的长密码。"
             />
             <AuthField
@@ -341,11 +345,13 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
             />
           </>
         )}
-        {(provider === "passkey" || provider === "github") && <p>更改后，其他设备需要重新登录。</p>}
+        {(provider === "passkey" || provider === "github") && (
+          <p>更改后，其他设备需重新登录，应用需重新授权。</p>
+        )}
         <Issue message={issue} />
         {passwordless && provider === "passkey" && issue && (
           <Button type="button" variant="link" onClick={() => setCheck(true)}>
-            重新验证 GitHub 身份
+            重新验证身份
           </Button>
         )}
         {unknown ? (

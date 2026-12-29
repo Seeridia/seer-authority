@@ -25,8 +25,8 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
   if (result === "verify")
     return (
       <>
-        <Status title="请查看邮箱">
-          请在 5 分钟内，用当前浏览器打开 SEER 账户邮箱里的确认链接，完成 GitHub 关联。
+        <Status title="请查看 SEER 账户邮箱">
+          请在 5 分钟内用当前浏览器打开邮件中的链接，确认关联 GitHub。
         </Status>
         <ReturnLink href="/account/security" label="返回登录与安全" />
       </>
@@ -37,7 +37,7 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
         title={result === "cancel" ? "已取消 GitHub 授权" : "GitHub 授权未完成"}
         warning={result !== "cancel"}
       >
-        你可以重新登录，或选择其他登录方式。如果要访问应用，请回到原应用重新发起请求。
+        你可以重试或换一种登录方式。要继续访问应用，请回到原应用重新登录。
       </Status>
       <ReturnLink />
     </>

@@ -21,6 +21,7 @@ import { useState } from "react";
 import { AppMark } from "@/components/app-mark";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
+import { Placeholder } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -30,10 +31,27 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
-import { ClientPage, DirectoryList } from "./application-pages";
+import {
+  AppDirectorySkeleton,
+  ClientPage,
+  ClientSkeleton,
+  DirectoryList,
+} from "./application-pages";
 import { EventDetail } from "./audit";
+import { Title } from "./blocks";
 import { ClientEditor, Policy } from "./client-editor";
-import { Choice, Details, Heading, Search, Status, Task, Tile } from "./common";
+import {
+  Choice,
+  Details,
+  Heading,
+  RowPlaceholders,
+  Search,
+  Status,
+  TablePlaceholder,
+  Task,
+  Tile,
+  tableColumns,
+} from "./common";
 import {
   type Apps,
   type Client,
@@ -82,7 +100,7 @@ function Receipt({ item, close }: { item: Client; close: () => void }) {
       open
       close={close}
       title="凭据交付记录"
-      description="只有指定接收方可以从受控渠道获取凭据。这里不展示密钥内容。"
+      description="只有指定接收方可通过受控渠道获取凭据。控制台不显示密钥。"
     >
       <Details
         items={[
@@ -109,7 +127,7 @@ function Receipt({ item, close }: { item: Client; close: () => void }) {
         <CircleHelp />
         交付遇到问题
       </button>
-      {help && <p>请联系受控渠道的接收方核对交付文件和操作编号。结果未确认时请勿重复轮换。</p>}
+      {help && <p>请与指定接收方核对交付文件和操作编号。确认结果前，请勿重复申请轮换。</p>}
       <DialogFooter>
         <Button variant="outline" onClick={close}>
           返回
@@ -132,35 +150,36 @@ function Changes({ item }: { item: Client }) {
           审计日志
         </a>
       </div>
-      {!records.data ? (
-        <Loading {...records} />
-      ) : !records.data.items.length ? (
-        <p className="adm-note">暂无变更记录</p>
-      ) : (
-        <div className="adm-rows">
-          {records.data.items.map((event) => {
-            const Icon =
-              event.action === "client.delivery"
-                ? KeyRound
-                : event.action === "client.create"
-                  ? PanelTop
-                  : ShieldCheck;
-            return (
-              <button
-                type="button"
-                className="adm-row adm-change"
-                key={event.id}
-                onClick={() => inspect(event)}
-              >
-                <Icon />
-                <span className="adm-grow">{eventNames[event.action] ?? event.action}</span>
-                <small>{day(event.at)}</small>
-                <ChevronRight />
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <Loading {...records} skeleton={<RowPlaceholders />}>
+        {records.data &&
+          (!records.data.items.length ? (
+            <p className="adm-note">暂无变更记录</p>
+          ) : (
+            <div className="adm-rows">
+              {records.data.items.map((event) => {
+                const Icon =
+                  event.action === "client.delivery"
+                    ? KeyRound
+                    : event.action === "client.create"
+                      ? PanelTop
+                      : ShieldCheck;
+                return (
+                  <button
+                    type="button"
+                    className="adm-row adm-change"
+                    key={event.id}
+                    onClick={() => inspect(event)}
+                  >
+                    <Icon />
+                    <span className="adm-grow">{eventNames[event.action] ?? event.action}</span>
+                    <small>{day(event.at)}</small>
+                    <ChevronRight />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+      </Loading>
       <EventDetail item={selected} close={() => inspect(undefined)} />
     </section>
   );
@@ -178,9 +197,9 @@ function Integration({ item, issuer }: { item: Client; issuer: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(template);
-      setNotice("模板已复制。请在应用服务端填入交付文件中的 clientSecret。");
+      setNotice("已复制配置模板。请在应用服务端填入交付文件中的 clientSecret。");
     } catch {
-      setNotice("无法访问剪贴板，请手动复制。");
+      setNotice("复制失败，请手动复制应用服务端配置。");
     }
   }
   return (
@@ -216,14 +235,16 @@ function Integration({ item, issuer }: { item: Client; issuer: string }) {
           <code key={line}>{line}</code>
         ))}
       </div>
-      <p className="adm-note">密钥只配置在服务端。将 &lt;clientSecret&gt; 替换为交付文件中的值。</p>
+      <p className="adm-note">请仅在应用服务端将 &lt;clientSecret&gt; 替换为交付文件中的密钥。</p>
       {redirect.pathname !== "/auth/callback" && (
         <p className="adm-note">
-          该回调与 SDK 默认路径不同，请将客户端回调路径配置为 {redirect.pathname}。
+          此地址与 SDK 默认回调路径不同。请将客户端回调路径设为 {redirect.pathname}。
         </p>
       )}
       {item.requiresMfa && (
-        <p className="adm-note">管理请求还需使用独立服务凭据在线复核准入。复核不可用时拒绝访问。</p>
+        <p className="adm-note">
+          每次管理请求都要用独立的服务凭据在线复核访问资格。无法复核时须拒绝访问。
+        </p>
       )}
       {notice && <p role="status">{notice}</p>}
     </section>
@@ -251,10 +272,10 @@ function ClientView({
   const editable = item.configured && !!item.application;
   function toggle() {
     confirm({
-      title: item.enabled ? "停用应用？" : "确认新的访问条件",
+      title: item.enabled ? "停用应用？" : "启用应用？",
       summary: item.enabled
-        ? `「${title}」将不能继续获取授权，旧访问在复核时失效。`
-        : `「${title}」将可在 ${item.redirectUris.join("、")} 接收登录结果。请核对访问策略。`,
+        ? `「${title}」将无法获取新授权。现有授权将被撤销，应用会话在下次复核时失效。`
+        : `「${title}」将在 ${item.redirectUris.join("、")} 接收登录结果。谁能登录仍由访问策略决定。`,
       review: <Policy item={item} groups={groups} />,
       path,
       method: "PATCH",
@@ -267,12 +288,13 @@ function ClientView({
   function rotate() {
     confirm({
       title: "申请轮换凭据？",
-      summary: `${title} 的客户端密钥和服务凭据将一同轮换。请安排受控交付。轮换生效时会终止旧授权。`,
+      summary: `「${title}」的客户端密钥和服务凭据将一同轮换。受控交付完成后，旧凭据失效，现有授权将被撤销。`,
       path: `${path}/rotate-secret`,
       method: "POST",
       version: item.version,
       danger: true,
-      success: "轮换请求已登记。",
+      accept: "申请轮换",
+      success: "已申请轮换凭据。",
     });
   }
   return (
@@ -297,7 +319,7 @@ function ClientView({
         {!editable && <p role="status">登记信息与策略不匹配，请核对配置。</p>}
         {editable && ready && !item.canEnable && (
           <p role="status">
-            请核对客户端协议和凭据。严格策略还需要有效的在线复核凭据，过期后请轮换。
+            请核对客户端协议和凭据。严格登录还需有效的在线复核凭据，如已过期请轮换。
           </p>
         )}
         {item.application && (editable || item.enabled) && (
@@ -382,10 +404,10 @@ function ClientView({
             </div>
             <p>
               {item.requiresReadback
-                ? "交付结果未确认。请用原文件核对，避免重复签发。"
+                ? "交付结果待确认。请用原交付文件核对，勿重复签发。"
                 : pending
-                  ? "请通过受控命令完成密钥交付，再刷新核对。交付之前不会激活新的凭据。"
-                  : "生成新凭据后，请由指定接收方通过受控渠道更新应用。此处不显示密钥。"}
+                  ? "请通过受控命令交付凭据，再刷新状态。新凭据在交付完成后生效。"
+                  : "轮换后，请由指定接收方通过受控渠道获取新凭据并更新应用。控制台不显示密钥。"}
             </p>
             {pending && item.operationId && (
               <div className="adm-label">
@@ -396,7 +418,7 @@ function ClientView({
                   npm run client:credentials -- {item.requiresReadback ? "reconcile" : "issue"}{" "}
                   {item.operationId} /absolute/private/client.json
                 </code>
-                <small>目录权限需为 0700。签收后刷新页面，再启用客户端。</small>
+                <small>目录权限必须为 0700。签收后请刷新页面，核对交付状态。</small>
               </div>
             )}
             {editable && (
@@ -427,7 +449,7 @@ function ClientView({
         open={task === "policy"}
         close={close}
         title="核对访问策略"
-        description="严格策略要求组成员使用已验证邮箱和验证器。应用需要在线复核管理请求。"
+        description="严格登录仅限指定权限组成员，须验证邮箱并启用一次性密码（TOTP）。应用还需在线复核每次管理请求。"
       >
         <Details
           items={[
@@ -450,7 +472,15 @@ function ClientView({
   );
 }
 
-function ClientDirectory({ apps, groups }: { apps: Apps; groups?: Group[] }) {
+function ClientDirectory({
+  apps,
+  groups,
+  retry,
+}: {
+  apps: Apps;
+  groups?: Group[];
+  retry: () => void;
+}) {
   const { items, catalog } = apps;
   const params = useSearchParams();
   const [task, show] = useState<"add" | "receipts" | "filter">();
@@ -546,61 +576,59 @@ function ClientDirectory({ apps, groups }: { apps: Apps; groups?: Group[] }) {
             {query || status || scope ? "重置筛选" : "所有客户端"}
           </button>
         </div>
-        {!visible.length ? (
-          <Nothing
-            title={items.length ? "没有匹配的应用" : "尚未登记应用"}
-            hint={items.length ? "可调整筛选条件再试。" : "登记前请确认应用用途和回调地址。"}
-          />
-        ) : (
-          <Table className="adm-table adm-apps" aria-label="已接入应用">
-            <TableHeader>
-              <TableRow>
-                {[
-                  "应用 / 客户端 ID",
-                  "准入条件",
-                  "网络",
-                  "双重验证",
-                  "个人中心",
-                  "状态",
-                  "凭据交付",
-                ].map((label) => (
-                  <TableHead key={label}>{label}</TableHead>
-                ))}
-                <TableHead aria-label="详情" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>
-                    <a className="adm-row-link adm-app-link" href={`/admin/clients/${item.id}`}>
-                      <AppTile item={item} />
-                      <span className="adm-label">
-                        <strong>{item.name || item.id}</strong>
-                        <small title={item.id}>
-                          {item.application} / {item.environment} · {short(item.id)}
-                        </small>
-                      </span>
-                    </a>
-                  </TableCell>
-                  <TableCell>{item.group ? groupLabel(groups, item.group) : "有效账户"}</TableCell>
-                  <TableCell>{item.private ? "仅私有网络" : "不限网络"}</TableCell>
-                  <TableCell>{item.requiresMfa ? "需要" : "不额外要求"}</TableCell>
-                  <TableCell>{item.listed ? "显示" : "隐藏"}</TableCell>
-                  <TableCell>
-                    <State item={item} />
-                  </TableCell>
-                  <TableCell data-pending={item.delivery === "pending"}>
-                    {deliveryLabel(item)}
-                  </TableCell>
-                  <TableCell>
-                    <ChevronRight />
-                  </TableCell>
+        <Loading retry={retry} skeleton={<TablePlaceholder kind="apps" />}>
+          {!visible.length ? (
+            <Nothing
+              title={items.length ? "没有匹配的应用" : "尚未登记应用"}
+              hint={
+                items.length ? "请更换搜索词或重置筛选条件。" : "登记前请确认应用用途和回调地址。"
+              }
+            />
+          ) : (
+            <Table className="adm-table adm-apps" aria-label="已接入应用">
+              <TableHeader>
+                <TableRow>
+                  {tableColumns.apps.map((label) => (
+                    <TableHead key={label}>{label}</TableHead>
+                  ))}
+                  <TableHead aria-label="详情" />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+              </TableHeader>
+              <TableBody>
+                {visible.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      <a className="adm-row-link adm-app-link" href={`/admin/clients/${item.id}`}>
+                        <AppTile item={item} />
+                        <span className="adm-label">
+                          <strong>{item.name || item.id}</strong>
+                          <small title={item.id}>
+                            {item.application} / {item.environment} · {short(item.id)}
+                          </small>
+                        </span>
+                      </a>
+                    </TableCell>
+                    <TableCell>
+                      {item.group ? groupLabel(groups, item.group) : "有效账户"}
+                    </TableCell>
+                    <TableCell>{item.private ? "仅私有网络" : "不限网络"}</TableCell>
+                    <TableCell>{item.requiresMfa ? "需要" : "不额外要求"}</TableCell>
+                    <TableCell>{item.listed ? "显示" : "隐藏"}</TableCell>
+                    <TableCell>
+                      <State item={item} />
+                    </TableCell>
+                    <TableCell data-pending={item.delivery === "pending"}>
+                      {deliveryLabel(item)}
+                    </TableCell>
+                    <TableCell>
+                      <ChevronRight />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Loading>
         <div className="adm-pagination adm-wide">
           <span>共 {visible.length} 个客户端</span>
           <span>第 1 页，共 1 页</span>
@@ -610,7 +638,7 @@ function ClientDirectory({ apps, groups }: { apps: Apps; groups?: Group[] }) {
         <Vault />
         <div className="adm-label">
           <strong>凭据通过受控渠道交付</strong>
-          <span>控制台只显示交付状态和最近轮换时间。无法读取已有凭据的明文。</span>
+          <span>可在此查看交付状态和上次轮换时间，无法查看凭据明文。</span>
         </div>
         <button className="adm-link" type="button" onClick={() => show("receipts")}>
           <ArrowRight />
@@ -646,7 +674,7 @@ function ClientDirectory({ apps, groups }: { apps: Apps; groups?: Group[] }) {
         open={task === "receipts" && !selected}
         close={close}
         title="凭据交付总览"
-        description="选择应用查看接收状态。"
+        description="选择应用查看交付详情。"
       >
         <div className="adm-rows">
           {items.length ? items.map(receiptRow) : <Nothing title="尚未登记应用" />}
@@ -665,11 +693,15 @@ export function ApplicationList({ clientId }: { clientId?: string }) {
   if (!apps.data)
     return (
       <Screen page="clients">
-        <Loading {...apps} />
+        <Loading
+          {...apps}
+          skeleton={<ClientListSkeleton detail={!!clientId} catalog={params.has("catalog")} />}
+        />
       </Screen>
     );
   if (!clientId && !params.has("catalog")) return <DirectoryList apps={apps.data} />;
-  if (!clientId) return <ClientDirectory apps={apps.data} groups={groups.data?.items} />;
+  if (!clientId)
+    return <ClientDirectory apps={apps.data} retry={apps.retry} groups={groups.data?.items} />;
   return (
     <Screen page="clients" title={item?.name ?? "应用详情"}>
       {item ? (
@@ -686,5 +718,34 @@ export function ApplicationList({ clientId }: { clientId?: string }) {
         <Nothing title="未找到此应用" />
       )}
     </Screen>
+  );
+}
+
+function ClientListSkeleton({ detail, catalog }: { detail: boolean; catalog: boolean }) {
+  const tab = useSearchParams().get("tab") ?? "overview";
+  if (detail) return <ClientSkeleton tab={tab} />;
+  if (catalog)
+    return (
+      <>
+        <Heading title="应用" mobile />
+        <div className="adm-table-box">
+          <div className="adm-toolbar">
+            <Placeholder className="sk-field" />
+          </div>
+          <TablePlaceholder kind="apps" />
+        </div>
+      </>
+    );
+  return (
+    <>
+      <Title title="应用">
+        <Placeholder className="sk-action" />
+      </Title>
+      <div className="sa-filters">
+        <Placeholder className="sk-field" />
+        <Placeholder className="sk-action" />
+      </div>
+      <AppDirectorySkeleton />
+    </>
   );
 }

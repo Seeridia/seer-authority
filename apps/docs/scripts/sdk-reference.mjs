@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { sdkVersions, previewVersion } from "../lib/navigation.ts";
+import { isPreviewVersion, sdkVersions } from "../lib/navigation.ts";
 
 const checkout = process.env.SEER_SDK_DIR || "../../../seer-sdk";
 const output = new URL("../lib/sdk-contract.json", import.meta.url);
@@ -18,7 +18,7 @@ function declaration(source, name) {
 }
 
 function reference(version) {
-  const preview = version === previewVersion || version === "0.3.0";
+  const preview = isPreviewVersion(version);
   const source = file => read(version, file);
   const manifests = {};
   const packages = ["browser", "react", "vue", "svelte", "server", "admission", "next", "nuxt", "cli"];

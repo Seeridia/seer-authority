@@ -50,7 +50,7 @@ export function Examples({ lang }: { lang: Lang }) {
       3,
       zh ? "管理页" : "Admin area",
       "Vue + Node.js",
-      zh ? "检查每次访问" : "Check each request",
+      zh ? "每次请求都检查权限" : "Check access on every request",
       "protect",
       "",
     ],
@@ -86,8 +86,8 @@ export function Examples({ lang }: { lang: Lang }) {
     <>
       <div className="tabs">
         {(zh
-          ? ["全部", "同页登录", "已有应用", "访问控制"]
-          : ["All", "Embedded sign-in", "Existing apps", "Access control"]
+          ? ["全部", "同页登录（SDK 0.2.0+）", "已有应用", "访问控制"]
+          : ["All", "Embedded sign-in (SDK 0.2.0+)", "Existing apps", "Access control"]
         ).map((name, i) => (
           <button
             key={name}
@@ -171,11 +171,11 @@ export function Frameworks({ lang }: { lang: Lang }) {
         </Code>
         <div className="actions">
           <DocLink className="button primary" href={route}>
-            {zh ? "快速开始" : "Quickstart"}
+            {zh ? "查看接入指南" : "View quickstart"}
           </DocLink>
           {contracts[release].embedded && (
             <DocLink className="button" href={route + "&mode=embedded"}>
-              {zh ? "在当前页登录" : "Embedded sign-in"}
+              {zh ? "同页登录指南" : "Embedded sign-in guide"}
             </DocLink>
           )}
         </div>

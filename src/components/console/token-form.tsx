@@ -26,8 +26,8 @@ import { audience, displayDate, home, labels, TokenHeading } from "./token-share
 
 const descriptions = {
   read: "查看应用、用户、权限组和访问策略。",
-  apps: "查看和修改应用配置，管理回调地址和接入来源。",
-  full: "允许管理本人有权修改的全部配置，包括发布访问策略。",
+  apps: "管理应用配置、回调地址和接入来源。访问策略仅可查看。",
+  full: "可更改管理员角色、管理权限组、发布访问策略和删除已停用的应用等。",
 };
 const permissions = ["read", "apps", "full"] as const;
 function dateAfter(days: number) {
@@ -55,7 +55,7 @@ function ScopePicker({
       open
       close={onCancel}
       title="自定义权限"
-      description="只勾选客户端需要的操作。未勾选的操作会被拒绝。"
+      description="只勾选客户端需要的权限。未授权的操作会被拒绝。"
     >
       <div className="pat-scopes">
         {(restricted ? appScopes : allScopes).map((id) => (
@@ -159,7 +159,7 @@ export function TokenForm({
       ? new Date(expiresAt.includes("T") ? expiresAt : expiresAt + "T23:59:59")
       : null;
     if (!name.trim()) return fail("请填写令牌名称。");
-    if (name.includes("seer_pat_")) return fail("请填写便于识别的名称，别把令牌值填在这里。");
+    if (name.includes("seer_pat_")) return fail("请填写便于识别的名称，不要粘贴令牌。");
     if (ranges.length > 20) return fail("最多可以填写 20 个来源地址。");
     if (new Set(ranges).size !== ranges.length) return fail("请删除重复的来源地址。");
     if (
@@ -167,18 +167,18 @@ export function TokenForm({
       days !== "never" &&
       (!expiry || expiry.getTime() <= Date.now() || Number.isNaN(expiry.getTime()))
     )
-      return fail("请选择有效的到期日期。");
+      return fail("请选择今天或之后的有效日期。");
     if (apps && !apps.length) return fail("请至少选择一个应用。");
     if (!scopes.length) return fail("请选择适用于当前应用范围的权限。");
     if (restricted && !data.allowNetworks)
-      return fail("尚未配置可信的客户端 IP 来源。请取消 IP 限制或联系管理员。");
+      return fail("无法验证客户端 IP，暂时不能保存此限制。请联系管理员配置可信的 IP 来源。");
     if (restricted && !ranges.length) return fail("请填写允许的来源 IP 地址或 CIDR。");
     const summary =
       token && !changingAccess
         ? `将「${token.name}」改名为「${config.name}」。权限和待确认的请求保持不变。`
         : "「" +
           config.name +
-          "」可访问" +
+          "」的应用范围为" +
           selected +
           "，权限为" +
           (kind === "custom" ? scopes.map((s) => scopeNames[s]).join("、") : labels[kind]) +
@@ -186,8 +186,8 @@ export function TokenForm({
           (readOnly
             ? ""
             : mode === "automatic"
-              ? "允许自动执行授权范围内的配置更改。"
-              : "写入前需要本人确认。") +
+              ? "授权范围内的更改可自动执行。轮换应用密钥、更改管理员角色或平台默认验证方式仍需你确认。"
+              : "每次写入前都需你确认。") +
           (expiry ? validUntil + " 到期。" : "永不过期。") +
           notice;
     fail("");
@@ -206,7 +206,8 @@ export function TokenForm({
         ),
       onSuccess: (saved) => {
         if (token) return onClose();
-        if (!saved.secret) return fail("令牌已创建，完整值已显示过。请返回列表轮换令牌。");
+        if (!saved.secret)
+          return fail("令牌已创建，无法再次查看完整值。如果没有保存，请打开令牌详情进行轮换。");
         onReveal({ token: saved.token, secret: saved.secret, apps: selected, rotated: false });
       },
     });
@@ -299,7 +300,7 @@ export function TokenForm({
                     {apps && key === "read"
                       ? "查看所选应用的配置和访问策略。"
                       : apps && key === "full"
-                        ? "管理所选应用及其访问策略。"
+                        ? "仅管理所选应用的配置、会话和访问策略，不能新建应用或管理平台用户。"
                         : descriptions[key]}
                   </small>
                 </span>
@@ -356,7 +357,7 @@ export function TokenForm({
                     已移除的应用 · {id}
                   </option>
                 ))}
-                <option value="*">所有应用</option>
+                <option value="*">所有应用（含新增应用）</option>
                 {data.apps.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -375,14 +376,14 @@ export function TokenForm({
                 value={readOnly ? "confirm" : mode}
                 onChange={(e) => setMode(e.target.value === "automatic" ? "automatic" : "confirm")}
               >
-                <option value="confirm">敏感操作需确认</option>
-                <option value="automatic">自动执行已授权操作</option>
+                <option value="confirm">每次写入都需确认</option>
+                <option value="automatic">自动执行（部分需确认）</option>
               </NativeSelect>
             </label>
           </div>
           {retired.length > 0 && (
             <div className="pat-line">
-              <span>已移除的应用仍在授权范围内，请先清理。</span>
+              <span>部分应用已不存在，请先移除无效项再保存。</span>
               <Button
                 type="button"
                 variant="outline"
@@ -440,7 +441,7 @@ export function TokenForm({
                 限制来源 IP 或 CIDR
               </label>
               {!data.allowNetworks && (
-                <small>尚未配置可信的客户端 IP 来源，暂时无法限制 IP。</small>
+                <small>尚未配置可信的客户端 IP 来源，暂时不能添加 IP 限制。</small>
               )}
               {restricted && (
                 <label htmlFor="pat-networks">
@@ -477,16 +478,16 @@ export function TokenForm({
                 <>
                   <span className="pat-desktop">只读权限不允许修改配置或发布策略。</span>
                   <span className="pat-mobile">
-                    仅允许读取{selected}的授权配置。
+                    应用范围为{selected}，只能读取已授权的数据。
                     {expiresAt === null ? "令牌不会过期。" : "令牌将在 " + validUntil + " 到期。"}
                   </span>
                 </>
               ) : mode === "automatic" ? (
-                "允许客户端自动执行已授权的配置更改。轮换应用密钥、更改管理员身份或默认验证方式仍需本人确认。"
+                "客户端可自动执行已授权的更改。轮换应用密钥、更改管理员角色或平台默认验证方式仍需你确认。"
               ) : fullAccess ? (
-                "令牌可修改授权范围内的配置。写入前需在令牌详情中确认。"
+                "每次写入前都需你在令牌详情中确认。应用凭据另行交付，客户端无法通过管理 API 获取密钥。"
               ) : (
-                "写入请求需要你在令牌详情中确认。"
+                "每次写入前，请在令牌详情中确认请求。"
               )}
               {!readOnly && (
                 <span className="pat-mobile">

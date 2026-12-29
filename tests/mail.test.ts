@@ -143,6 +143,14 @@ test("V07 · eight authenticated TLS deliveries contain matching Chinese MIME al
     if (mail.kind === "new-login") {
       for (const body of [received.text, received.html]) {
         assert.ok(body.includes(mail.device) && body.includes("北京时间"));
+        assert.ok(body.includes("设备与会话") && !body.includes("新的浏览器或设备"));
+      }
+    }
+    if (mail.kind === "github") {
+      for (const body of [received.text, received.html]) {
+        assert.ok(body.includes("5 分钟内用发起关联的浏览器确认"));
+        assert.ok(body.includes("检查账户安全设置") && body.includes("请勿打开链接"));
+        assert.ok(!body.includes("请忽略这封邮件"));
       }
     }
     assert.ok(received.to === to && received.from === "mailer@authority.test");
@@ -303,4 +311,8 @@ test("P19 · OTP mail has a six-digit code in both alternatives, without an acti
   await send({ to, kind: "verify", code });
   const delivered = await inbox.waitFor(to, "otp");
   assert.ok(delivered.code === code && !delivered.url && delivered.html.includes(code));
+  for (const body of [delivered.text, delivered.html]) {
+    assert.ok(body.includes("验证码有效期最长为 5 分钟"));
+    assert.ok(body.includes("绑定邮箱时，重发不会延长有效期"));
+  }
 });

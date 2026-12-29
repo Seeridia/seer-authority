@@ -92,15 +92,15 @@ export function ClientEditor({
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!appKey.test(application) || !appKey.test(environment))
-      return setError("应用标识和环境需以小写字母开头，仅使用小写字母、数字和连字符。");
+      return setError("应用标识和环境都须以小写字母开头，只能用小写字母、数字和连字符。");
     if (!preset && available.some((item) => item.application === application))
-      return setError("该应用标识由预设清单保留。请使用其他标识，或选择还有可用回调的预设应用。");
+      return setError("该标识已为预设应用保留。请选择有可用回调地址的预设应用，或换一个标识。");
     if (!name.trim()) return setError("请输入显示名称。");
     if (!exactCallback(uri))
       return setError("请填写完整的 HTTPS 回调地址，去掉通配符、查询参数、片段和转义字符。");
-    if (inUse(uri)) return setError("该地址已被其他客户端使用。请为此客户端设置独立的回调。");
+    if (inUse(uri)) return setError("此回调地址已被其他客户端使用，请换一个地址。");
     if (preset ? !preset.callbacks.includes(uri) : reserved(uri))
-      return setError("该地址与预设应用不符。");
+      return setError("回调地址与预设不符。请选择对应的预设地址，或改用未被预设占用的地址。");
     if (!client && !review) {
       setReview(true);
       return;
@@ -113,12 +113,12 @@ export function ClientEditor({
       ...(changedScopes && { scopes }),
       ...(!preset && policyChanged && { policy }),
     };
-    if (!Object.keys(body).length) return setError("配置没有变化。");
+    if (!Object.keys(body).length) return setError("配置没有变化，无需保存。");
     confirm({
       title: client ? "更新应用配置？" : "确认登记信息",
       summary: client
-        ? "变更会撤销旧授权，用户需要重新同意。请核对地址和授权范围。"
-        : "新客户端默认停用，完成凭据交付后才能启用。",
+        ? "保存会撤销此客户端的现有授权，用户需重新授权。请核对回调地址和授权范围。"
+        : "新客户端默认停用，交付凭据后才能启用。初始策略拒绝所有访问，请在启用前发布访问策略。",
       review: (
         <Details
           items={[
@@ -143,7 +143,7 @@ export function ClientEditor({
       method: client ? "PATCH" : "POST",
       version: client?.version,
       body,
-      accept: client ? "确认变更" : "登记应用",
+      accept: client ? "更新配置" : "登记应用",
       back: "返回修改",
       success: client ? "应用配置已更新。" : "客户端已登记，当前停用。",
       after: (result) => {
@@ -159,10 +159,10 @@ export function ClientEditor({
       title={client ? "编辑配置" : review ? "设置访问策略" : "登记应用"}
       description={
         client
-          ? `${application} / ${environment} · 修改回调、权限或准入条件需要重新验证。`
+          ? `${application} / ${environment} · 修改回调地址、授权范围、准入条件或入口显示设置需重新验证身份。`
           : review
             ? `${name} · ${environment}`
-            : "每个客户端使用独立的回调和凭据。同一应用可登记多个环境。"
+            : "自定义应用可用同一标识登记多个环境。每个客户端都需独立的回调地址和凭据。"
       }
     >
       <form onSubmit={submit} className="adm-form" onChange={() => setError("")}>
@@ -212,7 +212,9 @@ export function ClientEditor({
                         <option key={key} value={key} />
                       ))}
                     </datalist>
-                    <FieldDescription>输入新标识，或复用已有标识来添加客户端。</FieldDescription>
+                    <FieldDescription>
+                      为已有应用添加客户端时，请复用该应用的标识。
+                    </FieldDescription>
                   </Field>
                 )}
                 <Field>
@@ -303,8 +305,8 @@ export function ClientEditor({
                 />
                 <FieldDescription>
                   {strict
-                    ? "要求指定组成员、已验证邮箱和 TOTP。启用严格策略后不能改回普通登录。"
-                    : "允许有效账户登录，双重验证跟随账户设置。"}
+                    ? "仅限指定权限组成员。须验证邮箱并启用一次性密码（TOTP）。保存后不能改回普通登录。"
+                    : "双重验证按账户设置执行。访问资格由应用策略决定。"}
                 </FieldDescription>
               </Field>
               {strict && (
@@ -337,7 +339,9 @@ export function ClientEditor({
                   disabled={client?.private}
                   onCheckedChange={(checked) => patch({ private: checked })}
                 />
-                <FieldLabel htmlFor="app-private">仅限私有网络访问</FieldLabel>
+                <FieldLabel htmlFor="app-private">
+                  仅限私有网络访问（保存此限制后无法取消）
+                </FieldLabel>
               </Field>
               <Field orientation="horizontal">
                 <Checkbox
@@ -350,7 +354,7 @@ export function ClientEditor({
               <FieldSet>
                 <FieldLegend variant="label">授权范围</FieldLegend>
                 <FieldDescription>
-                  默认只共享账户标识。应用需要显示姓名时选择 profile，需要已验证邮箱时选择 email。
+                  openid 必选，只共享账户标识。需要姓名时选 profile，需要已验证邮箱时选 email。
                 </FieldDescription>
                 {Object.entries(scopeNames)
                   .filter(([key]) => key !== "groups" || strict)

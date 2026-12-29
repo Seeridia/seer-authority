@@ -75,8 +75,8 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
     }
     if (result.data.code === "username_unavailable") setTaken(true);
     else if (result.data.code === "invalid_link" || result.data.code === "expired_flow")
-      setFatal("这次授权已失效或账户已关联，请重新登录。");
-    else if (result.status === 401) setError("邮箱、用户名或密码不正确。");
+      setFatal("授权已失效或账户已关联，请重新登录。");
+    else if (result.status === 401) setError("登录失败，请核对账户和密码。");
     else setError(problem(result.status));
     setAction(undefined);
     held.current = false;
@@ -115,8 +115,8 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
   if (pending.account)
     return (
       <div className="auth-form">
-        <AuthHeading title={`将 GitHub 关联到${pending.account.name}？`}>
-          以后可以用 <bdi>{handle}</bdi> 登录此账户。
+        <AuthHeading title={`将 GitHub 关联到「${pending.account.name}」？`}>
+          以后可以用 <bdi>{handle}</bdi> 登录此账户。其他设备需重新登录，应用需重新授权。
         </AuthHeading>
         <div className="account-row">
           <AccountRow identity={pending.account} />
@@ -139,7 +139,7 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
     };
     const before = (
       <>
-        <AuthHeading title="关联 GitHub">先登录已有的 SEER 账户，再确认关联。</AuthHeading>
+        <AuthHeading title="关联 GitHub">先验证已有的 SEER 账户，再确认关联。</AuthHeading>
         {proof}
       </>
     );
@@ -211,8 +211,8 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
         void send("signup", { username });
       }}
     >
-      <AuthHeading title="选一个用户名">
-        <span className="auth-desktop">GitHub 已验证。以后可以直接用它登录。</span>
+      <AuthHeading title="设置用户名">
+        <span className="auth-desktop">GitHub 已验证。创建账户后，可用 GitHub 登录。</span>
         <span className="auth-mobile">已通过 GitHub 验证。</span>
       </AuthHeading>
       {proof}
@@ -255,7 +255,7 @@ export function GithubEnrollment({ ticket, mail }: { ticket: string; mail: boole
           setJoin(mail ? "email" : "password");
         }}
       >
-        <span className="auth-desktop">已有账户？关联账户</span>
+        <span className="auth-desktop">已有 SEER 账户？关联 GitHub</span>
         <span className="auth-mobile">关联已有账户</span>
       </button>
       <RegistrationTerms />

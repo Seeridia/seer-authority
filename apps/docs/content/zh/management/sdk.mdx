@@ -5,7 +5,7 @@ description: 在私网中的 Node.js 脚本里读取应用、预览变更并核�
 
 ## 安装 [#install]
 
-管理客户端从 SDK 0.3.0 开始提供。使用 Node.js 24+，按精确版本安装。若 npm 无法下载指定版本，请改用[官方 GitHub Releases v0.4.0 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.0/seeridia-authority-management-0.4.0.tgz)，参见[归档安装命令](/sdk?version=0.4.0&package=management#packages)。
+管理客户端从 SDK 0.3.0 开始提供。使用 Node.js 24+，按精确版本安装。若 npm 无法下载指定版本，请改用[官方 GitHub Releases v0.4.1 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.1/seeridia-authority-management-0.4.1.tgz)，参见[归档安装命令](/sdk?version=0.4.1&package=management#packages)。
 
 <ManagementExample name="install" />
 
@@ -60,4 +60,6 @@ SDK 把 `version` 转为带引号的 `If-Match`，为每次写入生成 UUID。�
 
 ## 处理错误 [#errors]
 
-`ManagementError` 提供 `status`、`code`、`requestId` 和 `retryable`。没有 HTTP 状态时，`status` 为 0。遇到 412 先重读版本，遇到 429 按限流提示等待。写入结果不明时先核对[操作状态和活动记录](/management/permissions#confirm)，不要换键重试或输出令牌。
+`ManagementError` 包含 `status`、`code` 和 `retryable`。请求编号在 Node.js 中为 `requestId`，在 Python 中为 `request_id`。没有 HTTP 响应状态时，`status` 为 `0`。
+
+遇到 `412`，先读取最新版本并核对变更。遇到 `429`，按限流提示等待。写入结果不明时，请核对[操作状态和活动记录](/management/permissions#confirm)。确认结果前不要重复提交，也不要换用新的幂等键重试。不要输出或记录令牌。

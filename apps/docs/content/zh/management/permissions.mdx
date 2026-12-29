@@ -5,7 +5,7 @@ description: 管理 API、管理 SDK 和 MCP 使用相同的权限检查。每�
 
 ## 选择权限 [#choose]
 
-使用 [管理 SDK](/management/sdk) 或 [MCP](/management/mcp) 0.4.0 预发布版时，若 npm 无法下载指定版本，请从[官方 GitHub Releases v0.4.0](https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.0) 安装同版归档。安装来源不影响令牌权限。
+使用 [管理 SDK](/management/sdk) 或 [MCP](/management/mcp) 0.4.1 预发布版时，若 npm 无法下载指定版本，请从[官方 GitHub Releases v0.4.1](https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.1) 安装同版归档。安装来源不影响令牌权限。
 
 在控制台打开「个人访问令牌 → 创建令牌」，填写可辨认的名称和到期时间，选择应用、权限和执行方式。先核对授权摘要，再[验证身份](/verification#confirm)。完整令牌只展示一次，存入本机密钥存储。
 
@@ -26,7 +26,7 @@ description: 管理 API、管理 SDK 和 MCP 使用相同的权限检查。每�
 每次请求都检查持有人当前权限、令牌授权、应用范围和平台限制。即使选择完整管理，也不能超出持有人现有权限。用 `GET /api/management/v1/me` 查看身份、执行方式和到期时间，用 `GET /api/management/v1/me/permissions` 核对实际限制。
 
 - `apps` 为 null 代表令牌未额外限定应用。数组中的值是客户端 ID。限定应用后，可配置 `sessions:read` 与 `sessions:revoke`，仅用于指定应用的会话。即使有这些权限，也不能访问 `/users/{id}/sessions`，不能管理全局用户、权限组、审计与平台设置，也不能越权修改共享策略。
-- 只从允许的私网来源请求。设置了 IP 或 CIDR 限制时，请核对实际出口地址。来源受限时，增加操作权限无法解决问题。
+- 只从允许的私网来源请求。设置了 IP 或 CIDR 限制时，请核对私网网关看到的来源 IP。经过代理时，这可能是代理的地址。增加操作权限无法解除来源限制。
 - 个人访问令牌仅用于管理。API 不签发其他管理令牌，也不返回现有应用密钥。不要把令牌放进浏览器、URL、聊天、日志或项目文件。
 
 ## 接口与权限 [#scopes]
@@ -40,7 +40,7 @@ description: 管理 API、管理 SDK 和 MCP 使用相同的权限检查。每�
 1. 读取最新版本。写入时携带 `Idempotency-Key`，推荐 UUID。除新建应用或组外，还需提供带双引号的 `If-Match`，例如 `"3"`。成员和用户设备会话变更用用户版本，结束应用会话用该会话的版本，更新策略测试用 `testVersion`。
 2. 先用 `?preview=true` 校验并检查影响。核对后再单独提交。策略模拟和解释只读，无需写入请求头。
 3. `confirm` 模式下，写入需持有人在控制台确认。`automatic` 只允许执行明确授权的操作。轮换应用密钥、变更管理员角色或平台默认验证方式始终需要本人确认。
-4. `202` 且 `state` 为 `pending` 表示等待确认。会话撤销也可能返回已受理。用同一枚令牌和返回的 `operationId` [查看操作状态](/management/api/getOperation)。仅 `done` 表示完成。`denied` 或 `expired` 后先查明原因。结果未知时核对活动记录，不重复提交。
+4. `202` 且 `state` 为 `pending` 表示等待确认。会话撤销也可能仅返回已受理。用同一枚令牌和返回的 `operationId` [查看操作状态](/management/api/getOperation)。仅 `done` 表示完成。若状态为 `denied` 或 `expired`，请先查明原因。结果不明时核对操作状态和活动记录，确认结果前不要重复提交。
 
 新建应用和轮换应用密钥都要单独交付凭据。即使操作已完成，`delivery: "pending"` 仍表示凭据等待交付。管理接口永不返回密钥。
 

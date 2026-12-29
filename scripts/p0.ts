@@ -31,7 +31,7 @@ async function checkDisabledMail(databaseUrl: string) {
       const response = await lab.request(`${origin}/${path}`);
       assert.equal(response.status, 200);
       const html = await response.text();
-      assert.ok(!html.includes("<form") && !html.includes("使用邮箱继续"));
+      assert.ok(!html.includes("<form") && !html.includes("发送验证码"));
       if (path === "forgot-password") assert.ok(html.includes("暂时无法重置密码"));
       else {
         assert.ok(html.includes("登录或注册"));

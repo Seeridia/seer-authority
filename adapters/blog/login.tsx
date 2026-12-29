@@ -348,15 +348,15 @@ export function EmbeddedLogin({ auth }: { auth: Auth }) {
       </dialog>
       {auth.phase === "failed" && (
         <div className="seer-message" role="alert">
-          <strong>尚未确认登录</strong>
-          <p>草稿已保留。请稍后重新检查。</p>
+          <strong>无法确认本站登录状态</strong>
+          <p>请保留当前页面，稍后重新检查。</p>
           <Button variant="outline" onClick={() => auth.refresh()}>
-            重新检查
+            重新检查登录状态
           </Button>
         </div>
       )}
       {auth.phase === "expired" && <p role="status">登录已过期，请重新登录。</p>}
-      {auth.phase === "cancelled" && <p role="status">已取消登录，草稿已保留。</p>}
+      {auth.phase === "cancelled" && <p role="status">本次登录未完成，你可以继续浏览。</p>}
     </>
   );
 }

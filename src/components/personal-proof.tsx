@@ -98,7 +98,7 @@ export function PersonalTask({
               "newPassword" in pending.body &&
               pending.body.newPassword === fields.password
             )
-              throw new VerificationIssue("请使用与当前密码不同的新密码。");
+              throw new VerificationIssue("新密码不能与当前密码相同。");
             await pending.perform({ ...pending.body, ...fields }, prompt);
             done();
           }}

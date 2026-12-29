@@ -20,7 +20,7 @@ import {
 } from "./token-shared";
 
 export type Issued = { token: TokenView; secret: string; apps: string; rotated: boolean };
-const mcpPackage = "@seeridia/authority-mcp@0.4.0";
+const mcpPackage = "@seeridia/authority-mcp@0.4.1";
 
 export function mcpJSON(origin: string, token: string) {
   return `{
@@ -38,11 +38,11 @@ export function mcpJSON(origin: string, token: string) {
 }
 export function agentPrompt(origin: string) {
   return (
-    "请在当前设备上为你正在使用的客户端配置 SEER Authority MCP。保留已有的 MCP 配置，只添加名为 seer-authority 的本地服务。\n\n使用 stdio 启动 npx -y " +
+    "请先检查当前客户端的 MCP 配置，保留已有服务，只在本机添加名为 seer-authority 的 SEER Authority MCP 服务。\n\n使用 stdio 启动 npx -y " +
     mcpPackage +
     "，设置 SEER_URL 为 " +
     origin +
-    "。通过客户端支持的安全方式引用本机的 SEER_TOKEN，不要把令牌写进聊天、日志或项目文件。\n\n如果没有可用的令牌，请先告诉我如何在本机设置，然后等待我完成。配置后只读取当前身份和权限，告诉我是否连接成功。不要修改线上配置。"
+    "。请通过客户端支持的安全方式引用本机环境变量 SEER_TOKEN。不要在聊天中索要或显示令牌，不要把令牌值写入日志或项目文件。\n\n如果没有可用的令牌，或客户端无法安全引用该变量，请说明如何在本机设置，等我完成后再继续。配置完成后，只查询当前身份和权限，告诉我连接是否成功。不要修改线上配置。"
   );
 }
 function Manual({ origin, issued }: { origin: string; issued?: Issued }) {
@@ -53,7 +53,7 @@ function Manual({ origin, issued }: { origin: string; issued?: Issued }) {
   const { copy, feedback } = useCopy();
   const secret = issued?.secret || saved;
   const config = secret ? mcpJSON(origin, secret) : "";
-  const copyConfig = () => copy(config, "已复制完整配置，其中包含令牌。");
+  const copyConfig = () => copy(config, "已复制含令牌的配置。请勿粘贴到聊天中。");
   useEffect(() => {
     function clear() {
       save("");
@@ -93,7 +93,7 @@ function Manual({ origin, issued }: { origin: string; issued?: Issued }) {
       {secret ? (
         <>
           <p>
-            适用于使用 mcpServers 的客户端。
+            适用于支持 mcpServers 的客户端。
             <span className="pat-desktop">已有其他服务时，只合并 seer-authority 这一项。</span>
             <span className="pat-mobile">合并时请保留已有的服务。</span>
           </p>
@@ -102,9 +102,9 @@ function Manual({ origin, issued }: { origin: string; issued?: Issued }) {
             <Button onClick={copyConfig}>复制完整配置</Button>
             <SecretNote>
               <span className="pat-desktop">
-                配置含完整令牌。请仅保存在本机，不要发到聊天或提交到仓库。
+                配置含完整令牌，只能保存在本机。请勿发到聊天或提交到代码仓库。
               </span>
-              <span className="pat-mobile">完整配置包含令牌，仅保存在本机。</span>
+              <span className="pat-mobile">配置含令牌，仅限本机保存。请勿发送或提交到仓库。</span>
             </SecretNote>
             <a className="pat-link pat-end" href={home}>
               完成 <Check />
@@ -119,7 +119,7 @@ function Manual({ origin, issued }: { origin: string; issued?: Issued }) {
         </>
       ) : (
         <>
-          <p>粘贴已保存的个人令牌，在本机生成完整配置。离开本页后需重新输入。</p>
+          <p>粘贴个人访问令牌，在本机生成配置。离开本页后需重新输入。</p>
           <div className="pat-manual">
             <label htmlFor="pat-local">个人访问令牌</label>
             <div className="pat-secret-input">
@@ -180,7 +180,7 @@ function Agent({ origin }: { origin: string }) {
           <Terminal />让 Agent 帮你配置
         </h2>
       </header>
-      <p>在本机设置环境变量 SEER_TOKEN，然后将下方提示词发给 Agent。它会先检查已有配置。</p>
+      <p>先在本机设置环境变量 SEER_TOKEN，再把下方提示词发给 Agent。请勿附上令牌或完整配置。</p>
       <div className="pat-prompt">{text}</div>
       <div className="pat-actions">
         <Button onClick={() => copy(text, "已复制提示词，不含令牌。")}>复制提示词</Button>
@@ -240,8 +240,8 @@ export function Created({
         title={rotated ? "令牌已轮换" : "令牌已创建"}
         description={
           <>
-            <span className="pat-desktop">请在离开本页前保存令牌。关闭后无法再次查看完整值。</span>
-            <span className="pat-mobile">请妥善保存令牌。离开后无法再次查看。</span>
+            <span className="pat-desktop">完整令牌只显示一次，请在离开本页前保存。</span>
+            <span className="pat-mobile">离开本页后无法再查看完整令牌，请先保存。</span>
           </>
         }
       />
@@ -265,12 +265,14 @@ export function Created({
           <span className="pat-desktop">
             请存入密码管理器或本机密钥环。不要把令牌发送给 Agent。
           </span>
-          <span className="pat-mobile">存入本机密码库，不要发送到聊天。</span>
+          <span className="pat-mobile">请存入本机密码库，不要发给 Agent。</span>
         </SecretNote>
         {rotated && (
           <p>
             {token.previousUntil
-              ? "旧令牌将在 " + new Date(token.previousUntil).toLocaleString("zh-CN") + " 失效。"
+              ? "旧令牌将在 " +
+                new Date(token.previousUntil).toLocaleString("zh-CN") +
+                " 失效。请在此之前更新客户端配置。"
               : "旧令牌已失效，请更新客户端配置。"}
           </p>
         )}
@@ -293,7 +295,7 @@ export function Created({
           <Tile icon={Terminal} tone="info" />
           <div>
             <strong>交给 Agent 配置</strong>
-            <small>提示词会让 Agent 从本机环境变量 SEER_TOKEN 读取令牌。</small>
+            <small>提示词只引用本机环境变量 SEER_TOKEN，不含令牌值。</small>
           </div>
           <button className="pat-link pat-end" type="button" onClick={() => onSetup("agent")}>
             查看提示词 <ArrowRight />

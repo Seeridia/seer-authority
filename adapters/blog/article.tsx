@@ -850,7 +850,7 @@ function Reader({ auth }: { auth: Auth }) {
       setReading({ note: state.note, saved: state.saved });
       return true;
     } catch {
-      setError("暂时无法确认结果。草稿已保留，请刷新查看最新状态。");
+      setError("暂时无法确认操作结果。如有草稿，请先复制。刷新页面后请核对结果，避免重复提交。");
       return false;
     } finally {
       setBusy(false);

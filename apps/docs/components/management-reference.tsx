@@ -1,6 +1,6 @@
 import { DocLink } from "./preferences";
 import { Fragment, type ReactNode } from "react";
-import { type Lang, url } from "@/lib/navigation";
+import { type Lang, previewVersion, url } from "@/lib/navigation";
 import { apiBase, clientsFor, fieldsOf, fieldType, operationMeta, operations, variantsOf, type Endpoint, type Field, type Schema } from "@/lib/management";
 import { app, inputs, outputs, policies, previewResult } from "@/lib/management-copy";
 import { Code } from "./code";
@@ -300,7 +300,7 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
           <div><dt>operationId</dt><dd><code>{op.id}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/sdk")}>Node.js</DocLink></dt><dd><code>client.{op.id}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/sdk") + "#python"}>Python</DocLink></dt><dd><code>client.{clients.python}</code></dd></div>
-          <div><dt><DocLink href={url(lang, "sdk") + "?version=0.4.0&package=cli#packages"}>CLI</DocLink></dt><dd><code>create-authority management {clients.cli}</code></dd></div>
+          <div><dt><DocLink href={url(lang, "sdk") + "?version=" + previewVersion + "&package=cli#packages"}>CLI</DocLink></dt><dd><code>create-authority management {clients.cli}</code></dd></div>
           <div><dt><DocLink href={url(lang, "management/mcp")}>MCP</DocLink></dt><dd><code>{clients.mcp}</code></dd></div>
         </dl>
       </details>

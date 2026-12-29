@@ -11,10 +11,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Nothing, useResource } from "@/components/workspace";
 import { EventTable } from "./audit";
-
-import { Heading, Status, Task, Tile } from "./common";
+import { Heading, RowPlaceholders, Status, TablePlaceholder, Task, Tile } from "./common";
 import { clock, type Metrics, short } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
@@ -46,7 +46,7 @@ function Trends({ daily }: { daily: Metrics["daily"] }) {
       <div className="adm-between">
         <h2>登录次数</h2>
         <a className="adm-link" href="/admin/audit?action=login">
-          访问记录
+          登录记录
         </a>
       </div>
       <div className="adm-between">
@@ -185,7 +185,7 @@ function Tasks({ data }: { data: Metrics }) {
               <Tile icon={ShieldAlert} tone="warning" />
               <div className="adm-label">
                 <strong>登录失败</strong>
-                <small>过去 24 小时内有 {data.failures} 次失败</small>
+                <small>过去 24 小时共 {data.failures} 次</small>
               </div>
               <ChevronRight />
             </a>
@@ -194,8 +194,8 @@ function Tasks({ data }: { data: Metrics }) {
             <a href="/admin/users?role=authority_admin&mfa=disabled" className="adm-row">
               <Tile icon={ShieldAlert} tone="warning" />
               <div className="adm-label">
-                <strong>管理员未开启双重验证</strong>
-                <small>{data.missingMfa} 人需要设置验证器</small>
+                <strong>管理员双重验证未就绪</strong>
+                <small>{data.missingMfa} 人需检查验证器设置</small>
               </div>
               <ChevronRight />
             </a>
@@ -217,8 +217,8 @@ function Tasks({ data }: { data: Metrics }) {
             <a href="/admin/deliveries?state=unknown" className="adm-row">
               <Tile icon={CircleHelp} />
               <div className="adm-label">
-                <strong>需要核实操作结果</strong>
-                <small>本人操作 · {data.unknown} 条</small>
+                <strong>凭据交付结果待核实</strong>
+                <small>你发起的交付中有 {data.unknown} 项待核实</small>
               </div>
               <ChevronRight />
             </a>
@@ -227,8 +227,10 @@ function Tasks({ data }: { data: Metrics }) {
             <a href="/admin/audit" className="adm-row">
               <Tile icon={MonitorSmartphone} />
               <div className="adm-label">
-                <strong>应用尚未确认退出</strong>
-                <small>{data.unconfirmed} 条待确认</small>
+                <strong>撤权通知待确认</strong>
+                <small>
+                  共 {data.unconfirmed} 条，其中 {data.failed} 条发送失败
+                </small>
               </div>
               <ChevronRight />
             </a>
@@ -248,105 +250,178 @@ export function Overview() {
   const metrics = useResource<Metrics>("admin/overview", revision);
   const [trends, show] = useState(false);
   const data = metrics.data;
+  const pendingLayout = <OverviewSkeleton />;
   if (!data)
     return (
       <Screen page="overview">
-        <Loading {...metrics} />
+        <Loading {...metrics} skeleton={pendingLayout} />
       </Screen>
     );
   const cards = [
     {
-      label: "已启用应用",
+      label: metricLabels[0],
       count: data.enabled,
       detail: data.inactive + " 个未启用",
       href: "/admin/clients?status=enabled",
     },
     {
-      label: "活跃用户",
+      label: metricLabels[1],
       count: data.activeUsers,
       detail: data.active + " 个活跃会话",
       href: "/admin/users?sessions=active",
     },
     {
-      label: "拒绝访问",
+      label: metricLabels[2],
       count: data.denials,
-      detail: "涉及 " + data.deniedApps + " 个应用",
+      detail: "近 7 天涉及 " + data.deniedApps + " 个应用",
       href:
         "/admin/audit?action=app.access&decision=denied&since=" +
         encodeURIComponent(data.weekStart),
     },
     {
-      label: "待确认退出",
+      label: metricLabels[3],
       count: data.unconfirmed,
-      detail: data.failed + " 条通知发送失败",
+      detail: data.failed + " 条发送失败",
       href: "/admin/audit",
     },
   ];
   return (
     <Screen page="overview">
+      <Loading {...metrics} skeleton={pendingLayout}>
+        <Heading
+          title="概览"
+          description={
+            <>
+              最近 7 天　·　
+              <button type="button" onClick={refresh} aria-label="刷新数据">
+                数据更新于 {clock(data.updatedAt)}
+              </button>
+            </>
+          }
+        >
+          <a className="sa-primary" href="/admin/setup">
+            添加应用
+          </a>
+        </Heading>
+        <div className="adm-metrics">
+          {cards.map(({ label, detail, count, href }) => (
+            <a key={label} href={href} className="adm-card">
+              <div className="adm-between">
+                <span>{label}</span>
+              </div>
+              <strong>{count.toLocaleString("zh-CN")}</strong>
+              <small>{detail}</small>
+            </a>
+          ))}
+        </div>
+        <div className="adm-split adm-overview">
+          <section className="adm-card adm-wide">
+            <Trends daily={data.daily} />
+          </section>
+          <Tasks data={data} />
+        </div>
+        <section className="adm-card adm-wide adm-recent-card">
+          <div className="adm-between">
+            <h2>最近访问</h2>
+            <a className="adm-link" href="/admin/audit?action=app.access">
+              全部记录
+            </a>
+          </div>
+          {data.latest.length ? (
+            <EventTable items={data.latest} recent />
+          ) : (
+            <Nothing title="还没有应用访问记录" />
+          )}
+        </section>
+        <div className="adm-narrow adm-pair">
+          <Button variant="outline" onClick={() => show(true)}>
+            <ChartNoAxesCombined data-icon="inline-start" />
+            登录趋势
+          </Button>
+          <Button variant="outline" nativeButton={false} render={<a href="/admin/audit" />}>
+            <ScrollText data-icon="inline-start" />
+            审计日志
+          </Button>
+        </div>
+        <Task
+          open={trends}
+          close={() => show(false)}
+          title="登录趋势"
+          description="按北京时间统计最近 7 天的登录次数。选择日期可查看当天的登录记录。"
+        >
+          <Trends daily={data.daily} />
+        </Task>
+      </Loading>
+    </Screen>
+  );
+}
+
+const metricLabels = ["已启用应用", "活跃用户", "拒绝访问", "撤权通知待确认"] as const;
+function OverviewSkeleton() {
+  return (
+    <>
       <Heading
         title="概览"
         description={
           <>
             最近 7 天　·　
-            <button type="button" onClick={refresh} aria-label="刷新数据">
-              数据更新于 {clock(data.updatedAt)}
-            </button>
+            <Placeholder className="sk-date" />
           </>
         }
       >
-        <a className="sa-primary" href="/admin/setup">
-          添加应用
-        </a>
+        <Placeholder className="sk-action" />
       </Heading>
       <div className="adm-metrics">
-        {cards.map(({ label, detail, count, href }) => (
-          <a key={label} href={href} className="adm-card">
-            <div className="adm-between">
-              <span>{label}</span>
-            </div>
-            <strong>{count.toLocaleString("zh-CN")}</strong>
-            <small>{detail}</small>
-          </a>
+        {metricLabels.map((label) => (
+          <div key={label} className="adm-card">
+            <div className="adm-between">{label}</div>
+            <strong>
+              <Placeholder className="sk-value" />
+            </strong>
+            <small>
+              <Placeholder />
+            </small>
+          </div>
         ))}
       </div>
       <div className="adm-split adm-overview">
         <section className="adm-card adm-wide">
-          <Trends daily={data.daily} />
+          <div className="adm-trend">
+            <div className="adm-between">
+              <h2>登录次数</h2>
+              <Placeholder className="sk-sub" />
+            </div>
+            <div className="adm-count">
+              <strong>
+                <Placeholder className="sk-value" />
+              </strong>
+            </div>
+            <div className="adm-legend">
+              <Placeholder />
+            </div>
+            <div className="adm-plot">
+              <Placeholder className="sk-chart" />
+            </div>
+          </div>
         </section>
-        <Tasks data={data} />
+        <div className="adm-between adm-narrow">
+          <h2>需要关注</h2>
+        </div>
+        <section className="adm-card adm-attention">
+          <div className="adm-wide adm-row">
+            <h2>需要处理</h2>
+          </div>
+          <RowPlaceholders count={5} />
+        </section>
       </div>
       <section className="adm-card adm-wide adm-recent-card">
-        <div className="adm-between">
-          <h2>最近访问</h2>
-          <a className="adm-link" href="/admin/audit?action=app.access">
-            全部记录
-          </a>
-        </div>
-        {data.latest.length ? (
-          <EventTable items={data.latest} recent />
-        ) : (
-          <Nothing title="还没有应用访问记录" />
-        )}
+        <h2>最近访问</h2>
+        <TablePlaceholder kind="recent" />
       </section>
       <div className="adm-narrow adm-pair">
-        <Button variant="outline" onClick={() => show(true)}>
-          <ChartNoAxesCombined data-icon="inline-start" />
-          登录趋势
-        </Button>
-        <Button variant="outline" nativeButton={false} render={<a href="/admin/audit" />}>
-          <ScrollText data-icon="inline-start" />
-          审计日志
-        </Button>
+        <Placeholder className="sk-action" />
+        <Placeholder className="sk-action" />
       </div>
-      <Task
-        open={trends}
-        close={() => show(false)}
-        title="登录趋势"
-        description="选择日期查看当天的登录审计记录。"
-      >
-        <Trends daily={data.daily} />
-      </Task>
-    </Screen>
+    </>
   );
 }

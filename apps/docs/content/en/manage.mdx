@@ -28,7 +28,9 @@ Follow the [Management API quickstart](/management) to create a personal access 
 
 ## Register a client
 
-Use independent registrations per environment. Enter values like the following in the admin interface. Supply an exact HTTPS callback without query parameters, fragments, wildcards or duplicate slashes.
+Register a separate application for each environment. Enter the exact HTTPS callback URL without query parameters, fragments, wildcards or duplicate slashes.
+
+The example below is for self-hosted deployments. On the hosted service, omit `environment` and use the approved application identifier, callback URLs and `scopes`.
 
 ```json
 {

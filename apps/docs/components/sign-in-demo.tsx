@@ -59,7 +59,7 @@ export function SignInDemo({
       >
         <div className="demo-brand">
           <BookOpen size={21} />
-          Blog
+          {zh ? "Blog · 登录演示" : "Blog · Sign-in demo"}
           {(step === "choose" || step === "consent") && (
             <button
               aria-label={zh ? "取消登录" : "Cancel sign-in"}
@@ -71,7 +71,7 @@ export function SignInDemo({
         </div>
         {step === "start" && (
           <>
-            <h2>{zh ? "登录后发表评论" : "Sign in to comment"}</h2>
+            <h2>{zh ? "登录后可发表评论" : "Sign in to comment"}</h2>
             {draft}
             <button className="sign" data-focus onClick={() => move("choose")}>
               <Asset name="flower-button" />
@@ -80,10 +80,10 @@ export function SignInDemo({
             {!guide && (
               <div className="demo-links">
                 <DocLink href={url(lang, "components") + "#preview"}>
-                  {zh ? "调整登录组件" : "Customize"}
+                  {zh ? "调整登录组件" : "Customize sign-in"}
                 </DocLink>
                 <DocLink href={url(lang, "embedded")}>
-                  {zh ? "同页登录" : "Embedded sign-in"}
+                  {zh ? "同页登录指南" : "Embedded sign-in guide"}
                 </DocLink>
               </div>
             )}
@@ -99,7 +99,7 @@ export function SignInDemo({
                 : "Switch accounts or contact the app administrator."}
             </p>
             <button className="button primary" onClick={() => move("start")}>
-              {zh ? "切换账户" : "Switch accounts"}
+              {zh ? "返回登录" : "Back to sign-in"}
             </button>
           </>
         )}
@@ -116,11 +116,11 @@ export function SignInDemo({
               <ChevronRight size={16} />
             </button>
             <button className="button primary" onClick={() => move("consent")}>
-              {zh ? "继续" : "Continue"}
+              {zh ? "选择要分享的资料" : "Choose what to share"}
             </button>
             <small className="demo-by">
               <Asset name="flower" />
-              {zh ? "由 SEER Authority 验证" : "Verified by SEER Authority"}
+              {zh ? "SEER Authority · 示例账户" : "SEER Authority · Sample account"}
             </small>
           </>
         )}
@@ -137,7 +137,7 @@ export function SignInDemo({
               <small>{zh ? "必需" : "Required"}</small>
             </div>
             <label className="demo-grant">
-              {zh ? "名称和头像" : "Name and avatar"}
+              {zh ? "名称和头像（可选）" : "Name and avatar (optional)"}
               <input
                 role="switch"
                 type="checkbox"
@@ -164,7 +164,7 @@ export function SignInDemo({
             </p>
             {draft}
             <button className="button" onClick={() => move("start")}>
-              {zh ? "重新体验" : "Try again"}
+              {zh ? "重新演示" : "Restart demo"}
             </button>
           </>
         )}

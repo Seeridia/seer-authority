@@ -89,10 +89,10 @@ export function Quickstart({ lang }: { lang: Lang }) {
   const pair = rows.find((p) => key(p) === filters.pair) ?? rows[0];
   const statuses = {
     preview: zh ? "有接入教程" : "Integration guides",
-    lab: zh ? "真实中心示例" : "Local issuer demo",
-    build: zh ? "双用户生产构建" : "Two-user build",
+    lab: zh ? "本地身份中心联调" : "Local issuer demo",
+    build: zh ? "生产构建双用户测试" : "Two-user build test",
     simulated: zh ? "模拟登录" : "Simulated login",
-    anonymous: zh ? "仅匿名访问" : "Anonymous only",
+    anonymous: zh ? "仅验证匿名访问" : "Anonymous checks only",
     protocol: zh ? "仅协议参考" : "Protocol only",
   };
   const share: Partial<Filters> = { ...filters, pair: pair ? key(pair) : "" };
@@ -113,7 +113,7 @@ export function Quickstart({ lang }: { lang: Lang }) {
   return <>
     <h1>
       <span className="wide">{!pair ? (zh ? "选择技术栈" : "Choose a stack") :
-        zh ? `使用 ${front} 与 ${back} 登录` : `Sign in with ${front} and ${back}`}</span>
+        zh ? `用 ${front} 和 ${back} 接入 SEER 登录` : `Add SEER sign-in with ${front} and ${back}`}</span>
       <span className="narrow">{zh ? "接入 SEER 登录" : "Add SEER sign-in"}</span>
     </h1>
     <p className="intro"><span className="wide">{zh ? "把登录按钮放进 Blog，登录成功后从本站获取用户信息。" : "Add a sign-in button to Blog and read the user from your site."}</span>
@@ -125,18 +125,18 @@ export function Quickstart({ lang }: { lang: Lang }) {
       </button>)}
       <a href="#matrix">{zh ? "其他框架" : "Other stacks"}</a>
     </div>
-    {!pair ? <p className="notice">{zh ? "此筛选没有已收录组合。重置筛选，或使用" : "No listed combinations match. Reset filters or use "}<DocLink href={url(lang, "oidc")}>{zh ? "标准 OIDC" : "standard OIDC"}</DocLink>{zh ? '。' : '.'}</p> :
+    {!pair ? <p className="notice">{zh ? "没有匹配的组合。请调整筛选条件，或查看" : "No listed combinations match. Change a filter or see the "}<DocLink href={url(lang, "oidc")}>{zh ? "标准 OIDC 接入指南" : "standard OIDC guide"}</DocLink>{zh ? '。' : '.'}</p> :
       <section key={key(pair)} id="selected-guide">
         <h3 className="pair-title">{frontends[pair.front]} + {backends[pair.back]}</h3>
         {pair.status !== "protocol" ? <Steps pair={pair} lang={lang} filters={filters} change={change}/> :
-          <p>{zh ? "这两个适配器共享 HTTP v1，尚无联合验证，不生成安装教程。可参考" : "These adapters target HTTP v1. This pair has no verified guide. Review the "}
-            <DocLink href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</DocLink>{zh ? "，或切换到有教程的组合。" : " or switch to a pair with a guide."}</p>}
+          <p>{zh ? "两个适配器都使用 HTTP v1，但尚未联测，暂无安装教程。请查看" : "These HTTP v1 adapters haven’t been tested together, so there’s no installation guide. See the "}
+            <DocLink href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</DocLink>{zh ? "，或改选有教程的组合。" : " or choose a pair with a guide."}</p>}
       </section>}
 
     <div className="picker" id="matrix" data-section={zh ? "其他框架" : "Other stacks"}>
       <div className="picker-head">
         <strong>{zh ? "互操作矩阵" : "Interoperability"}</strong>
-        <button type="button" onClick={reset}><RotateCcw size={14}/>{zh ? "重置" : "Reset"}</button>
+        <button type="button" onClick={reset}><RotateCcw size={14}/>{zh ? "重置筛选和接入选项" : "Reset filters and options"}</button>
       </div>
       <div className="fields">
         {labels.map(([name, label, options]) => <label key={name}>{label}
@@ -157,7 +157,7 @@ export function Quickstart({ lang }: { lang: Lang }) {
         </button>)}
       </div>
       <div className="picker-bottom">
-        <span role="status">{zh ? `匹配 ${rows.length} 个组合` : `${rows.length} matching pairs`}</span>
+        <span role="status">{zh ? `匹配 ${rows.length} 个组合` : `Matching pairs (${rows.length})`}</span>
         <CopyButton lang={lang} query={encode(share) + "&version=" + release}/>
       </div>
     </div>
@@ -263,7 +263,7 @@ SEER_CERT_FILE=/run/secrets/client.crt
 SEER_KEY_FILE=/run/secrets/client.key
 SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
       <div className="callout warn"><Asset name="warning"/>{zh ? "密钥仅保存在服务端。" : "Keep secrets on the server."}</div>
-      <div className="mobile-reading"><a href="#environment">{zh ? "继续阅读" : "Keep reading"}<Asset name="right"/></a><ThemeToggle lang={lang} text/></div>
+      <div className="mobile-reading"><a href="#environment">{zh ? "查看服务端环境变量" : "View server variables"}<Asset name="right"/></a><ThemeToggle lang={lang} text/></div>
     </div>
     <h2 id="server" className="step" data-step="03">{zh ? "启动服务端" : "Start the backend"}</h2>
     {python ? <p>{zh ? "为 SQLite 预先创建私有可写目录。Python 示例不包含增强准入，Uvicorn 只应信任已知代理。" : "Create a private writable directory for SQLite. This example omits enhanced admission. Only trust known proxies in Uvicorn."}</p> :
@@ -285,8 +285,8 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
     {pair.back === "nuxt" && <p>{zh ? "如果项目有 app/app.vue，在它的模板中加入 " : "If your project has app/app.vue, include "}<code>{"<NuxtPage />"}</code>{zh ? "，让路由页面能够渲染。" : " in its template so the route can render."}</p>}
     <Code lang={lang} title={name}>{code}</Code>
     <h2 id="verify" className="step" data-step="05">{zh ? "验证登录" : "Verify sign-in"}</h2>
-    <p>{zh ? "在 /articles 渲染组件，配置下方同源代理。登录后确认 /auth/session 的 status 为 authenticated，并访问 /api/me。退出后再次访问应返回 401。" :
-      "Render the component on /articles and set up the same-origin proxy below. Sign in, check for authenticated at /auth/session, then visit /api/me. Expect 401 after signing out."}</p>
+    <p>{zh ? "在 /articles 渲染组件。前后端分开运行时，按下方说明配置同源代理。登录后，确认 /auth/session 的 status 为 authenticated，再访问 /api/me。退出后，/api/me 应返回 401，/auth/session 应返回 200，status 为 anonymous。" :
+      "Render the component on /articles. For split deployments, set up the same-origin proxy below. Sign in, check that /auth/session reports authenticated, then visit /api/me. After sign-out, /api/me should return 401 and /auth/session should return 200 with status anonymous."}</p>
     <DocLink href={url(lang, "reference")}>{zh ? "查看会话响应" : "See the session response"} <Asset name="right"/></DocLink>
     <Evidence pair={pair} lang={lang}/>
     <div className="guide-options">
@@ -294,7 +294,7 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
       <div className="options sources" role="radiogroup" aria-label={zh ? "JavaScript 安装来源" : "JavaScript source"}>
         {packageSources.map((source) => <label key={source}>
           <input type="radio" name="source" value={source} checked={filters.packages === source} onChange={() => change({ packages: source })}/>
-          {sources[source]}{source === defaultPackageSource && <small aria-hidden="true">{zh ? "首选" : "Preferred"}</small>}
+          {sources[source]}{source === defaultPackageSource && <small aria-hidden="true">{zh ? "默认" : "Default"}</small>}
         </label>)}
       </div>
       {filters.packages === "release" && <p>
@@ -309,7 +309,7 @@ SEER_CA_FILE=/run/secrets/service.ca` : ""}`}</Code></div>
       {filters.packages === "local" && <p>{zh ? "按" : "Follow the "}<DocLink href={url(lang, "releases") + "?version=" + version + "#selected-release"}>{zh ? "归档准备步骤" : "archive instructions"}</DocLink>{zh ? "将归档放到相邻的 ../seer-sdk/dist。在应用根目录执行第 1 步。" : " to populate the adjacent ../seer-sdk/dist. Run this command from the app root."}</p>}
       <div className="options">
         <label><input type="checkbox" checked={filters.identity === "existing"} onChange={(e) => change({ identity: e.target.checked ? "existing" : "" })}/>
-          {zh ? "已有用户表" : "Existing users"}</label>
+          {zh ? "使用已有用户表" : "Use an existing user table"}</label>
         {!python && <label><input type="checkbox" checked={filters.access === "enhanced"} onChange={(e) => change({ access: e.target.checked ? "enhanced" : "" })}/>
           {zh ? "增强准入" : "Enhanced admission"}</label>}
       </div>

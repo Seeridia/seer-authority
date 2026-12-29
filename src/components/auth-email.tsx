@@ -85,16 +85,20 @@ export function EmailLogin({
     } else if (ok && data.signup === true && !existing) {
       setVerified(true);
     } else if (data.code === "username_unavailable") setTaken(true);
-    else if (data.code === "invalid_code") setError("验证码不正确，请重新输入。");
+    else if (data.code === "invalid_code") setError("验证码不正确，请输入最新邮件中的验证码。");
     else if (data.code === "expired_code") {
       setExpired(true);
-      setError(verified ? "邮箱验证已过期，请重新验证。" : "验证码已过期或已使用，请重新发送。");
+      setError(
+        verified
+          ? "邮箱验证已失效。请取消本次注册，再重新验证邮箱。"
+          : "验证码已失效，请重新获取。",
+      );
     } else if (data.code === "expired_flow") {
       setExpired(true);
       setError("本次登录已过期，请从原应用重新登录。");
     } else if (data.code === "invalid_link" || status === 401) {
       setExpired(true);
-      setError("无法使用这个邮箱继续。请返回并使用原账户的登录方式。");
+      setError("无法用这个邮箱登录。请返回并选择已有账户的登录方式。");
     } else setError(problem(status));
     setAction("");
     held.current = false;
@@ -128,7 +132,7 @@ export function EmailLogin({
           void send("create", String(new FormData(e.currentTarget).get("username")));
         }}
       >
-        <AuthHeading title="设置用户名">邮箱已验证。以后可以用邮箱验证码登录。</AuthHeading>
+        <AuthHeading title="设置用户名">邮箱已验证。创建账户后，可用邮箱验证码登录。</AuthHeading>
         <UsernameField
           disabled={disabled}
           invalid={taken}
@@ -136,7 +140,7 @@ export function EmailLogin({
           hint={
             taken ? (
               <span role="alert" className="text-destructive">
-                用户名已被使用，请换一个用户名。
+                用户名已被使用，请换一个。
               </span>
             ) : (
               "3–30 个字符，可使用英文字母、数字、点和下划线。"
@@ -156,7 +160,7 @@ export function EmailLogin({
       <Submit
         busy={action === "verify"}
         disabled={disabled || expired || code.length !== 6}
-        label="继续"
+        label="验证并继续"
       />
     );
     return (
@@ -169,11 +173,11 @@ export function EmailLogin({
         }}
       >
         <AuthHeading title={existing ? "使用已验证的邮箱登录" : "查看邮箱"}>
-          输入发到{" "}
+          请输入发至{" "}
           <bdi>
             {email.trim()[0]}•••@{email.trim().split("@")[1]}
           </bdi>{" "}
-          的 6 位验证码。
+          的 6 位验证码，有效期为 5 分钟。
         </AuthHeading>
         <AuthCode
           value={code}
@@ -217,7 +221,7 @@ export function EmailLogin({
     <Submit
       busy={action === "start"}
       disabled={disabled}
-      label={githubTicket ? "验证已有账户" : "使用邮箱继续"}
+      label={githubTicket ? "发送邮箱验证码" : "发送验证码"}
     />
   );
   return (
@@ -232,7 +236,7 @@ export function EmailLogin({
         }}
       >
         <AuthField
-          label={githubTicket ? "已有账户" : "邮箱"}
+          label={githubTicket ? "已有账户的邮箱" : "邮箱"}
           type="email"
           name="email"
           id="address"

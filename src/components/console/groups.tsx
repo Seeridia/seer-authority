@@ -17,11 +17,22 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Placeholder } from "@/components/ui/skeleton";
 import { api, explain, Loading, Nothing, Notice, useResource } from "@/components/workspace";
 import { membershipReview } from "@/lib/membership";
-import { Matrix } from "./application-pages";
+import { Matrix, MatrixSkeleton } from "./application-pages";
 import { type Snapshot, TableList, verdict } from "./blocks";
-import { AvatarName, Details, fields, Heading, Hint, Search, Task, Tile } from "./common";
+import {
+  AvatarName,
+  Details,
+  fields,
+  Heading,
+  Hint,
+  RowPlaceholders,
+  Search,
+  Task,
+  Tile,
+} from "./common";
 import { type Command, type Group, groupLabel, type Page, short, type User } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
@@ -50,7 +61,7 @@ function MembershipImpact({
             <strong className={shadowed.length ? "text-destructive" : undefined}>
               {person.name} · {app.name} · {verdict[before.verdict]} → {verdict[after.verdict]}
             </strong>
-            {gained && <p>调整后将由「{after.reason}」放行。</p>}
+            {gained && <p>按当前测试条件，「{after.reason}」将允许访问。</p>}
             {!!shadowed.length && (
               <>
                 <Notice danger message={shadowed.join(" ")} />
@@ -80,7 +91,7 @@ function MembershipImpact({
         </div>
       ))}
       <h2>各应用的访问依据</h2>
-      <small>假设已连接私网并完成本次验证。回归测试使用各自保存的条件。</small>
+      <small>下表假设用户已连接私网并通过本次验证。回归测试按各自保存的条件判断。</small>
       <TableList
         heads={["应用", "当前", "调整后", "依据"]}
         empty="暂无可判断的应用。"
@@ -146,7 +157,7 @@ function useMembershipReview() {
       open
       close={close}
       title="分组变更未通过检查"
-      description="尚未保存。请核对访问策略和测试条件后重新检查。"
+      description="更改未保存。请根据下方提示核对后再检查。"
     >
       {blocked}
       <DialogFooter>
@@ -180,7 +191,8 @@ export function EditMembership({
     );
     void check(user, selected, {
       title: "检查分组变更",
-      summary: "请核对变更前后的权限组。保存后，相关应用会重新检查这名用户的访问资格。",
+      summary:
+        "保存后，用户将只属于所选权限组。若不再满足某个应用的访问条件，该应用的授权将被撤回。",
       review: (
         <Details
           items={[
@@ -206,7 +218,7 @@ export function EditMembership({
       open
       close={close}
       title="调整权限组"
-      description="选择要加入的权限组，可多选。取消全部勾选会移除现有组归属，平台角色保持不变。"
+      description="勾选要保留或加入的权限组。全部取消后，用户将退出所有权限组，平台角色不变。"
     >
       <Details
         items={[
@@ -238,7 +250,7 @@ export function EditMembership({
         ))}
       </FieldSet>
       {selected.length >= 100 && (
-        <p role="alert">一名用户最多可选择 100 个组。请先移除其他权限组。</p>
+        <p role="alert">每位用户最多加入 100 个权限组。请取消勾选多余的组。</p>
       )}
       {unknown && <p role="alert">权限组信息已变化，请刷新后重新核对。</p>}
       <DialogFooter>
@@ -268,7 +280,7 @@ function GroupEditor({
     const { name = "", key = "" } = fields(event.currentTarget);
     confirm({
       title: group ? "更改组名称？" : "新建权限组？",
-      summary: "组标识固定，权限组不会赋予平台管理权限。",
+      summary: "组标识创建后不可更改。加入权限组不会获得平台管理权限。",
       review: (
         <Details
           items={[
@@ -291,7 +303,9 @@ function GroupEditor({
       close={close}
       title={group ? "重命名权限组" : "新建权限组"}
       description={
-        group ? `组标识 ${group.key} 保持不变。` : "创建后可添加成员。应用准入由服务端目录配置。"
+        group
+          ? `组标识 ${group.key} 保持不变。`
+          : "创建后可添加成员。成员能否访问应用取决于应用的访问策略。"
       }
     >
       <form onSubmit={submit} className="adm-form" key={group?.version}>
@@ -355,7 +369,7 @@ function MemberList({
     e.preventDefault();
     if (!editing || busy) return;
     const d = new Date(date);
-    if (limited && !(d.getTime() > Date.now())) return warn("请选择将来的时间。");
+    if (limited && !(d.getTime() > Date.now())) return warn("到期时间必须晚于当前时间。");
     const when = limited ? d.toLocaleString("zh-CN", { timeZoneName: "short" }) : "长期有效";
     void check(
       editing,
@@ -363,8 +377,8 @@ function MemberList({
       {
         title: limited ? "确认设置到期时间？" : "改为长期有效？",
         summary: limited
-          ? `${when}，${editing.name} 将移出${group.name}。应用将重新检查访问权限。`
-          : `${editing.name} 在${group.name}的成员资格将不再自动到期。`,
+          ? `${editing.name} 在「${group.name}」的成员资格将于 ${when} 到期。到期后，系统将按用户剩余的权限组重新判断访问资格。`
+          : `${editing.name} 在「${group.name}」的成员资格将不再自动到期，原到期时间和备注将清除。`,
         review: (
           <Details
             items={[
@@ -404,10 +418,10 @@ function MemberList({
       ? [...person.groups, group.key]
       : person.groups.filter((key) => key !== group.key);
     void check(person, groups, {
-      title: add ? "添加成员？" : `将${person.name}移出${group.name}？`,
+      title: add ? "添加成员？" : `将「${person.name}」移出「${group.name}」？`,
       summary: add
-        ? "用户加入后，相关应用会按访问策略判断访问资格。"
-        : "移出后，相关应用将重新核对访问资格。平台角色保持不变。",
+        ? "加入后，用户可访问的应用可能变化。若失去访问资格，系统会撤回对应授权。平台角色不变。"
+        : "移出后，用户可访问的应用可能变化。若失去访问资格，系统会撤回对应授权。平台角色不变。",
       review: (
         <Details
           items={[
@@ -499,7 +513,7 @@ function MemberList({
       >
         <Search
           label={add ? "查找用户" : "查找组内成员"}
-          placeholder="按姓名或用户名查找"
+          placeholder="姓名、用户名或邮箱"
           submit="查找"
           onChange={(e) => {
             if (!e.target.value) {
@@ -509,56 +523,57 @@ function MemberList({
           }}
         />
       </form>
-      {!data ? (
-        <Loading {...result} />
-      ) : !data.items.length ? (
-        <Nothing title={query ? "没有匹配的用户" : "暂无成员"} />
-      ) : (
-        <div className="adm-rows adm-member-rows">
-          {data.items.map((user) => {
-            const included = add && user.groups.includes(group.key);
-            const expiry = user.expirations?.[group.key];
-            return (
-              <div className="adm-row" key={user.id}>
-                <a href={`/admin/users/${user.id}`} className="adm-grow">
-                  <AvatarName name={user.name} subtitle={user.username ?? short(user.id)} />
-                </a>
-                {!add && (
-                  <button
-                    type="button"
-                    className="adm-link"
-                    disabled={busy}
-                    aria-label={user.name + " · 设置有效期"}
-                    onClick={() => editTerm(user)}
-                  >
-                    {expiry
-                      ? new Date(expiry.until).toLocaleDateString("zh-CN") + " 到期"
-                      : "有效期"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="adm-link"
-                  data-danger={!add}
-                  disabled={included || busy}
-                  onClick={() => change(user)}
-                >
-                  {included ? (
-                    "已加入"
-                  ) : add ? (
-                    "添加"
-                  ) : (
-                    <>
-                      <span className="adm-wide">移出权限组</span>
-                      <span className="adm-narrow">移除</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <Loading {...result} skeleton={<RowPlaceholders people />}>
+        {data &&
+          (!data.items.length ? (
+            <Nothing title={query ? "没有匹配的用户" : "暂无成员"} />
+          ) : (
+            <div className="adm-rows adm-member-rows">
+              {data.items.map((user) => {
+                const included = add && user.groups.includes(group.key);
+                const expiry = user.expirations?.[group.key];
+                return (
+                  <div className="adm-row" key={user.id}>
+                    <a href={`/admin/users/${user.id}`} className="adm-grow">
+                      <AvatarName name={user.name} subtitle={user.username ?? short(user.id)} />
+                    </a>
+                    {!add && (
+                      <button
+                        type="button"
+                        className="adm-link"
+                        disabled={busy}
+                        aria-label={user.name + " · 设置有效期"}
+                        onClick={() => editTerm(user)}
+                      >
+                        {expiry
+                          ? new Date(expiry.until).toLocaleDateString("zh-CN") + " 到期"
+                          : "有效期"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="adm-link"
+                      data-danger={!add}
+                      disabled={included || busy}
+                      onClick={() => change(user)}
+                    >
+                      {included ? (
+                        "已加入"
+                      ) : add ? (
+                        "添加"
+                      ) : (
+                        <>
+                          <span className="adm-wide">移出权限组</span>
+                          <span className="adm-narrow">移除</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+      </Loading>
       {preview ? (
         <div className="adm-between adm-member-more">
           <button className="adm-link adm-narrow" type="button" onClick={() => choose("all")}>
@@ -623,7 +638,7 @@ function GroupList({
     <>
       <Search
         label="搜索权限组"
-        placeholder="搜索权限组"
+        placeholder="组名称或组标识"
         value={query}
         onChange={(e) => filter(e.target.value)}
       />
@@ -682,78 +697,83 @@ export function Groups() {
           新建权限组
         </Button>
       </Heading>
-      {!groups ? (
-        <Loading {...result} />
-      ) : !current ? (
-        <Nothing title="暂无权限组" hint="新建权限组后可添加成员。" />
-      ) : (
-        <div className="adm-split adm-group-split">
-          <div className="adm-stack adm-wide">
-            <section className="adm-card">
-              <div className="adm-between">
-                <h2>全部权限组</h2>
-                <span>{groups.length} 个</span>
+      <Loading {...result} skeleton={<GroupsSkeleton />}>
+        {groups &&
+          (!current ? (
+            <Nothing title="暂无权限组" hint="新建权限组后可添加成员。" />
+          ) : (
+            <div className="adm-split adm-group-split">
+              <div className="adm-stack adm-wide">
+                <section className="adm-card">
+                  <div className="adm-between">
+                    <h2>全部权限组</h2>
+                    <span>{groups.length} 个</span>
+                  </div>
+                  <GroupList groups={groups} current={current} select={select} />
+                </section>
+                <Hint title="先检查访问影响" href="/admin/deliveries" label="查看操作与通知">
+                  调整成员可能改变用户能访问的应用。保存前请核对各应用的判断结果，保存后可跟踪撤权通知。
+                </Hint>
               </div>
-              <GroupList groups={groups} current={current} select={select} />
-            </section>
-            <Hint title="先检查访问影响" href="/admin/deliveries" label="查看操作与通知">
-              成员调整完成后，应用会按新的访问策略判断访问。可在操作与通知里跟踪撤权进度。
-            </Hint>
-          </div>
-          <div className="adm-stack">
-            <section className="adm-card adm-selected-group">
-              <div className="adm-between">
-                <div className="adm-label">
-                  <h2 title={current.key}>{current.name}</h2>
-                  <small>{current.members} 位成员</small>
-                </div>
-                <Button variant="outline" onClick={rename} className="adm-wide">
-                  <PenLine data-icon="inline-start" />
-                  重命名
-                </Button>
-                <Button variant="outline" onClick={() => setMode("switch")} className="adm-narrow">
-                  <ChevronsUpDown data-icon="inline-start" />
-                  切换权限组
-                </Button>
+              <div className="adm-stack">
+                <section className="adm-card adm-selected-group">
+                  <div className="adm-between">
+                    <div className="adm-label">
+                      <h2 title={current.key}>{current.name}</h2>
+                      <small>{current.members} 位成员</small>
+                    </div>
+                    <Button variant="outline" onClick={rename} className="adm-wide">
+                      <PenLine data-icon="inline-start" />
+                      重命名
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setMode("switch")}
+                      className="adm-narrow"
+                    >
+                      <ChevronsUpDown data-icon="inline-start" />
+                      切换权限组
+                    </Button>
+                  </div>
+                  <div className="adm-rows">
+                    <div className="adm-wide adm-row">
+                      <AppWindow />
+                      <span>关联应用</span>
+                      <strong className="adm-grow">{applications(current)}</strong>
+                      <a className="adm-link" href={link}>
+                        <ArrowRight />
+                        应用管理
+                      </a>
+                    </div>
+                    <a className="adm-row adm-narrow" href={link}>
+                      <Tile icon={AppWindow} tone="info" />
+                      <span className="adm-label">
+                        <strong>关联应用</strong>
+                        <small>{applications(current)}</small>
+                      </span>
+                      <ChevronRight />
+                    </a>
+                    <button type="button" className="adm-row adm-narrow" onClick={rename}>
+                      <Tile icon={PenLine} />
+                      <span className="adm-label">重命名权限组</span>
+                      <ChevronRight />
+                    </button>
+                  </div>
+                </section>
+                <Matrix group={current.key} />
+                <section className="adm-card adm-members">
+                  <div className="adm-between">
+                    <h2>组内成员</h2>
+                    <button type="button" className="adm-link" onClick={() => setMode("add")}>
+                      添加成员
+                    </button>
+                  </div>
+                  <MemberList key={current.key} group={current} mode="preview" choose={setMode} />
+                </section>
               </div>
-              <div className="adm-rows">
-                <div className="adm-wide adm-row">
-                  <AppWindow />
-                  <span>关联应用</span>
-                  <strong className="adm-grow">{applications(current)}</strong>
-                  <a className="adm-link" href={link}>
-                    <ArrowRight />
-                    应用管理
-                  </a>
-                </div>
-                <a className="adm-row adm-narrow" href={link}>
-                  <Tile icon={AppWindow} tone="info" />
-                  <span className="adm-label">
-                    <strong>关联应用</strong>
-                    <small>{applications(current)}</small>
-                  </span>
-                  <ChevronRight />
-                </a>
-                <button type="button" className="adm-row adm-narrow" onClick={rename}>
-                  <Tile icon={PenLine} />
-                  <span className="adm-label">重命名权限组</span>
-                  <ChevronRight />
-                </button>
-              </div>
-            </section>
-            <Matrix group={current.key} />
-            <section className="adm-card adm-members">
-              <div className="adm-between">
-                <h2>组内成员</h2>
-                <button type="button" className="adm-link" onClick={() => setMode("add")}>
-                  添加成员
-                </button>
-              </div>
-              <MemberList key={current.key} group={current} mode="preview" choose={setMode} />
-            </section>
-          </div>
-        </div>
-      )}
+            </div>
+          ))}
+      </Loading>
       {(mode === "new" || (mode === "rename" && current)) && (
         <GroupEditor group={mode === "new" ? undefined : current} close={close} done={select} />
       )}
@@ -772,5 +792,58 @@ export function Groups() {
         </Task>
       )}
     </Screen>
+  );
+}
+
+function GroupsSkeleton() {
+  return (
+    <div className="adm-split adm-group-split">
+      <section className="adm-card adm-wide">
+        <h2>全部权限组</h2>
+        <Placeholder className="sk-field" />
+        <RowPlaceholders />
+      </section>
+      <div className="adm-stack">
+        <section className="adm-card adm-selected-group">
+          <div className="adm-between">
+            <div className="adm-label">
+              <h2>
+                <Placeholder />
+              </h2>
+              <small>
+                <Placeholder className="sk-sub" />
+              </small>
+            </div>
+            <Placeholder className="sk-action" />
+          </div>
+          <div className="adm-rows">
+            <div className="adm-row adm-wide">
+              <Placeholder className="sk-icon" />
+              <span>关联应用</span>
+              <span className="adm-grow">
+                <Placeholder />
+              </span>
+              <Placeholder className="sk-tag" />
+            </div>
+            <div className="adm-row adm-narrow">
+              <Placeholder className="adm-tile" />
+              <span className="adm-label">
+                <strong>关联应用</strong>
+                <small>
+                  <Placeholder />
+                </small>
+              </span>
+              <Placeholder className="sk-icon" />
+            </div>
+            <div className="adm-row adm-narrow">
+              <Placeholder className="adm-tile" />
+              <span className="adm-label">重命名权限组</span>
+              <Placeholder className="sk-icon" />
+            </div>
+          </div>
+        </section>
+        <MatrixSkeleton />
+      </div>
+    </div>
   );
 }

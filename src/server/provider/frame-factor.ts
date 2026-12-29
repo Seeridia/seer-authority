@@ -36,7 +36,7 @@ document.addEventListener('DOMContentLoaded', () => {
     method = next;
     header.hidden = verify.hidden = !next;
     status.hidden = !!next;
-    if (!next) status.textContent = '当前环境没有可用的验证方式。请在支持安全密钥的浏览器中继续，或检查登录与安全设置。';
+    if (!next) status.textContent = '当前没有可用的验证方式。请换用支持安全密钥的浏览器，或到 SEER 的「登录与安全」检查设置。';
     const securityKey = method === 'SecurityKey';
     key.hidden = !securityKey;
     otp.hidden = field.disabled = method !== 'OTP';
@@ -68,7 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch {
       if (!controller.signal.aborted) {
         retry.hidden = false;
-        status.textContent = '暂时无法获取验证方式，请重试或重新登录。';
+        status.textContent = '无法获取验证方式。请重试或重新登录。';
       }
     } finally {
       retry.disabled = false;
@@ -82,7 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
   stop.addEventListener('click',()=>{
     reset();
     status.hidden = false;
-    status.textContent = '已取消安全密钥验证。';
+    status.textContent = '安全密钥验证已取消。';
     verify.focus();
   });
   document.addEventListener('click',event=>{
@@ -124,8 +124,8 @@ document.addEventListener('DOMContentLoaded', () => {
         available=available.filter(item=>item!=='SecurityKey');
         show(available[0]);
         if (!method) return;
-        status.textContent='当前环境无法使用安全密钥，请输入一次性密码。';
-      } else status.textContent='未能完成安全密钥验证。请重试或选择其他可用方式。';
+        status.textContent='安全密钥暂不可用，已切换到一次性密码。请输入验证器中的 6 位数字。';
+      } else status.textContent='安全密钥验证未完成，请重试或选择其他可用方式。';
       status.hidden=false;
     }
   });

@@ -14,8 +14,21 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
-import { AuditLink, Choice, Details, Heading, Hint, Status, Task, Tile, useList } from "./common";
+import {
+  AuditLink,
+  Choice,
+  Details,
+  FieldPlaceholders,
+  Heading,
+  Hint,
+  RowPlaceholders,
+  Status,
+  Task,
+  Tile,
+  useList,
+} from "./common";
 import {
   clock,
   type Delivery,
@@ -27,7 +40,7 @@ import {
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
 
-const states = { pending: "待交付", unknown: "待核实", done: "已完成", failed: "失败" };
+const states = { pending: "凭据待交付", unknown: "交付待核实", done: "已完成", failed: "失败" };
 const tones = {
   pending: "info",
   unknown: "warning",
@@ -45,48 +58,60 @@ function operationIcon(action: string) {
 export function OperationStatus({ id, full = false }: { id: string; full?: boolean }) {
   const { revision } = useAdmin();
   const result = useResource<Operation>(`admin/operations/${id}`, revision);
-  if (result.error?.status === 404) return <p className="adm-note">没有可查看的本人操作记录。</p>;
-  if (!result.data) return <Loading {...result} />;
+  if (result.error?.status === 404)
+    return <p className="adm-note">找不到这条操作记录。你只能查看自己发起的操作。</p>;
+  const pendingLayout = (
+    <FieldPlaceholders
+      labels={
+        full
+          ? ["操作", "操作编号", "操作时间", "对象", "中心操作", "撤权通知"]
+          : ["中心操作", "撤权通知"]
+      }
+    />
+  );
+  if (!result.data) return <Loading {...result} skeleton={pendingLayout} />;
   const op = result.data;
   const n = op.notifications;
   return (
-    <>
-      {full && (
+    <Loading {...result} skeleton={pendingLayout}>
+      <>
+        {full && (
+          <Details
+            items={[
+              ["操作", eventNames[op.action] ?? op.action],
+              ["操作编号", id],
+              ["操作时间", when(op.createdAt)],
+              ["对象", op.target],
+            ]}
+          />
+        )}
         <Details
           items={[
-            ["操作", eventNames[op.action] ?? op.action],
-            ["操作编号", id],
-            ["操作时间", when(op.createdAt)],
-            ["对象", op.target],
+            ["中心操作", states[op.state]],
+            [
+              "撤权通知",
+              n.total
+                ? `已送达 ${n.confirmed} · 待确认 ${n.pending} · 失败 ${n.failed}`
+                : "无关联通知",
+            ],
           ]}
         />
-      )}
-      <Details
-        items={[
-          ["中心操作", states[op.state]],
-          [
-            "撤权通知",
-            n.total
-              ? `已送达 ${n.confirmed} · 待确认 ${n.pending} · 失败 ${n.failed}`
-              : "无关联通知",
-          ],
-        ]}
-      />
-      {op.state === "unknown" && (
-        <p className="adm-note">结果尚未确认。请先核实原操作，不要重复提交。</p>
-      )}
-      <div className="adm-between">
-        {full && (
-          <a className="adm-link" href={`/admin/audit?operationId=${id}`}>
-            查看相关日志
-          </a>
+        {op.state === "unknown" && (
+          <p className="adm-note">凭据交付结果待核实。请按操作编号核对原交付文件，勿重复签发。</p>
         )}
-        <Button variant="outline" onClick={result.retry}>
-          <RefreshCw data-icon="inline-start" />
-          刷新进度
-        </Button>
-      </div>
-    </>
+        <div className="adm-between">
+          {full && (
+            <a className="adm-link" href={`/admin/audit?operationId=${id}`}>
+              查看相关日志
+            </a>
+          )}
+          <Button variant="outline" onClick={result.retry}>
+            <RefreshCw data-icon="inline-start" />
+            刷新进度
+          </Button>
+        </div>
+      </>
+    </Loading>
   );
 }
 
@@ -144,7 +169,7 @@ function FailureList({ items }: { items: Delivery[] }) {
     return (
       <>
         {!items.length ? (
-          <Nothing title="暂无投递失败" hint="达到自动重试上限后，通知会出现在这里。" />
+          <Nothing title="暂无发送失败的通知" hint="达到自动重试上限后，通知会出现在这里。" />
         ) : (
           <div className="adm-rows">
             {items.map((item) => (
@@ -195,11 +220,11 @@ function FailureList({ items }: { items: Delivery[] }) {
           onClick={() =>
             confirm({
               title: "重新投递撤权通知？",
-              summary: `仅向 ${name} 重投这条通知，清理对应的旧会话。不会重做原操作，也不会撤销新的授权。`,
+              summary: `将重新向「${name}」发送这条撤权通知。不会重复原操作，也不会撤销之后授予的权限。`,
               path: `deliveries/${selected.id}/retry`,
               method: "POST",
               version: selected.version,
-              success: "通知已重新入队。",
+              success: "通知已排队等待重新发送。",
               after: () => select(""),
             })
           }
@@ -228,57 +253,66 @@ export function Deliveries() {
       <div className="adm-split adm-operations">
         <section className="adm-card adm-operations-list">
           <div className="adm-between">
-            <h2>最近操作</h2>
+            <h2>我最近的操作</h2>
             <button type="button" className="adm-link" onClick={() => filter(true)}>
               {Object.hasOwn(states, list.value("state"))
                 ? states[list.value("state") as Operation["state"]]
                 : "筛选"}
             </button>
           </div>
-          {!result.data ? (
-            <Loading {...result} />
-          ) : !result.data.items.length ? (
-            <Nothing title="暂无操作" hint="这里仅显示你发起的管理操作。" />
-          ) : (
-            <div className="adm-rows">
-              {result.data.items.map((op) => (
-                <button type="button" className="adm-row" key={op.id} onClick={() => select(op.id)}>
-                  <span className="adm-wide">
-                    <Tile
-                      icon={operationIcon(op.action)}
-                      tone={
-                        op.state === "unknown"
-                          ? "warning"
-                          : op.state === "failed"
-                            ? "destructive"
-                            : "muted"
-                      }
-                    />
-                  </span>
-                  <span className="adm-label">
-                    <strong>{eventNames[op.action] ?? op.action}</strong>
-                    <small>
-                      {short(op.id)} · <span className="adm-wide">{admin.name} · </span>
-                      {clock(op.createdAt)}
-                    </small>
-                  </span>
-                  <Status tone={tones[op.state]}>{states[op.state]}</Status>
-                  <ChevronRight />
-                </button>
+          <Loading {...result} skeleton={<RowPlaceholders status />}>
+            {result.data &&
+              (!result.data.items.length ? (
+                <Nothing
+                  title="没有符合条件的操作"
+                  hint="这里只显示你发起的操作。其他管理员的操作可在审计日志中查看。"
+                />
+              ) : (
+                <div className="adm-rows">
+                  {result.data.items.map((op) => (
+                    <button
+                      type="button"
+                      className="adm-row"
+                      key={op.id}
+                      onClick={() => select(op.id)}
+                    >
+                      <span className="adm-wide">
+                        <Tile
+                          icon={operationIcon(op.action)}
+                          tone={
+                            op.state === "unknown"
+                              ? "warning"
+                              : op.state === "failed"
+                                ? "destructive"
+                                : "muted"
+                          }
+                        />
+                      </span>
+                      <span className="adm-label">
+                        <strong>{eventNames[op.action] ?? op.action}</strong>
+                        <small>
+                          {short(op.id)} · <span className="adm-wide">{admin.name} · </span>
+                          {clock(op.createdAt)}
+                        </small>
+                      </span>
+                      <Status tone={tones[op.state]}>{states[op.state]}</Status>
+                      <ChevronRight />
+                    </button>
+                  ))}
+                </div>
               ))}
-            </div>
-          )}
+          </Loading>
           {result.data && result.data.total > 6 && list.pager(`共 ${result.data.total} 条操作`)}
         </section>
         <div className="adm-stack">
-          {deliveries.data ? (
-            <NoticeStats stats={deliveries.data.notifications} open={() => show(true)} />
-          ) : (
-            <Loading {...deliveries} />
-          )}
+          <Loading {...deliveries} skeleton={<NotificationSkeleton />}>
+            {deliveries.data && (
+              <NoticeStats stats={deliveries.data.notifications} open={() => show(true)} />
+            )}
+          </Loading>
           {unknown && (
-            <Hint title="结果尚未确认" icon={CircleHelp}>
-              服务器未及时回复，不代表变更失败。请核实原操作结果，再决定是否继续。
+            <Hint title="凭据交付结果待核实" icon={CircleHelp}>
+              请按操作编号核对原交付文件。确认结果前，请勿重复签发凭据。
               <button className="adm-link" type="button" onClick={() => select(unknown.id)}>
                 核实 {short(unknown.id)}
               </button>
@@ -288,7 +322,7 @@ export function Deliveries() {
       </div>
       <p className="adm-note">
         <Info />
-        授权撤回生效后，应用通知会单独发送。通知失败不会恢复原来的权限。
+        撤回授权后，系统会另行通知应用。发送失败不会恢复授权，通知送达也不代表用户已在应用内退出。
       </p>
       <Task
         open={filters}
@@ -320,15 +354,43 @@ export function Deliveries() {
           }
         }}
         title="处理失败通知"
-        description="仅显示最近 100 条失败通知，不限于过去 24 小时。重投前请先核对原操作。"
+        description="最多显示全平台 100 条发送失败的通知，不限于最近 24 小时。重新投递前请核对原操作。"
       >
         {message && <p role="status">{message.text}</p>}
-        {deliveries.data ? (
-          <FailureList items={deliveries.data.items} />
-        ) : (
-          <Loading {...deliveries} />
-        )}
+        <Loading {...deliveries} skeleton={<RowPlaceholders />}>
+          {deliveries.data && <FailureList items={deliveries.data.items} />}
+        </Loading>
       </Task>
     </Screen>
+  );
+}
+
+function NotificationSkeleton() {
+  return (
+    <section className="adm-card adm-stats">
+      <div className="adm-between">
+        <h2>撤权通知</h2>
+        <small>最近 24 小时</small>
+      </div>
+      <div className="adm-wide adm-count">
+        <strong>
+          <Placeholder className="sk-value" />
+        </strong>
+      </div>
+      <div className="adm-wide adm-bar">
+        <Placeholder className="sk-chart" />
+      </div>
+      <dl>
+        {["已送达", "等待确认", "发送失败"].map((label) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <Placeholder className="sk-value" />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <Placeholder className="sk-field" />
+    </section>
   );
 }

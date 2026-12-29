@@ -5,7 +5,7 @@ import { Code } from "./code";
 import { CopyButton } from "./controls";
 
 const origin = "https://id.example.com";
-const server = "@seeridia/authority-mcp@0.4.0";
+const server = "@seeridia/authority-mcp@" + previewVersion;
 
 export function curlRequest(path: string, flags: string[] = []) {
   // -q skips ~/.curlrc (which could enable redirects). Keep the bearer value out of argv.
@@ -28,8 +28,8 @@ read -rsp 'SEER token: ' SEER_TOKEN && export SEER_TOKEN`],
     }
   }
 }`],
-  install: ["@seeridia/authority-management@0.4.0", previewInstall("management")],
-  wheel: ["seer-authority==0.4.0", previewInstall("python")],
+  install: ["@seeridia/authority-management@" + previewVersion, previewInstall("management")],
+  wheel: ["seer-authority==" + previewVersion, previewInstall("python")],
   python: ["Python 3.11+", `import asyncio
 from seer_authority import ManagementClient
 
@@ -76,12 +76,12 @@ console.log(operation.state)`],
 function prompt(lang: Lang) {
   return lang === "zh" ? `请在当前设备上为你正在使用的客户端配置 SEER Authority MCP。保留已有的 MCP 配置，只添加名为 seer-authority 的本地服务。
 
-使用 stdio 启动 npx -y ${server}。若 npm 尚未同步，请用官方 GitHub Releases v0.4.0 归档安装同版管理 SDK 和 MCP，再使用本机 authority-mcp。通过客户端安全引用本机 SEER_URL 和 SEER_TOKEN。不要索取或记录令牌、证书、私钥或路径。
+使用 stdio 启动 npx -y ${server}。若 npm 尚未同步，请用官方 GitHub Releases v${previewVersion} 归档安装同版管理 SDK 和 MCP，再使用本机 authority-mcp。通过客户端安全引用本机 SEER_URL 和 SEER_TOKEN。不要索取或记录令牌、证书、私钥或路径。
 
 如果缺少配置，请先告诉我如何在本机设置，然后等待我完成。配置后只读取当前身份和权限，告诉我是否连接成功。不要修改线上配置。` :
     `Set up SEER Authority MCP for the client you are using on this device. Keep existing MCP settings and add only a local server named seer-authority.
 
-Run npx -y ${server} over stdio. If npm is still syncing, install the management SDK and MCP from the official GitHub Releases v0.4.0 archives and use the local authority-mcp executable. Reference SEER_URL and SEER_TOKEN securely on this device. Never request or log tokens, certificates, private keys or their paths.
+Run npx -y ${server} over stdio. If npm is still syncing, install the management SDK and MCP from the official GitHub Releases v${previewVersion} archives and use the local authority-mcp executable. Reference SEER_URL and SEER_TOKEN securely on this device. Never request or log tokens, certificates, private keys or their paths.
 
 If either value is missing, tell me how to set it locally and wait for me. Then read only my current identity and permissions and tell me whether the connection worked. Do not change any remote settings.`;
 }
@@ -100,9 +100,9 @@ export function ManagementExample({ lang, name }: {
       <code>--cert "$SEER_CLIENT_CERT_FILE" --key "$SEER_CLIENT_KEY_FILE"</code>{zh ? "。仅在设置了 CA 时追加 " :
         ". Only if you set a CA file, append "}<code>--cacert "$SEER_CA_FILE"</code>{zh ? "。" : "."}</p>
   </details>;
-  if (name === "localMcp") return <p>{zh ? "下方 npx 命令固定使用 0.4.0。若 npm 无法下载指定版本，请" :
-    "The npx command pins 0.4.0. If npm cannot resolve this version, "}
-    <a href={url(lang, "sdk") + "?version=" + previewVersion + "&package=mcp#packages"}>{zh ? "从官方 GitHub Releases v0.4.0 归档安装" : "install from the official GitHub Releases v0.4.0 archives"}</a>
+  if (name === "localMcp") return <p>{zh ? `下方 npx 命令固定使用 ${previewVersion}。若 npm 无法下载指定版本，请` :
+    `The npx command pins ${previewVersion}. If npm cannot resolve this version, `}
+    <a href={url(lang, "sdk") + "?version=" + previewVersion + "&package=mcp#packages"}>{zh ? `从官方 GitHub Releases v${previewVersion} 归档安装` : `install from the official GitHub Releases v${previewVersion} archives`}</a>
     {zh ? "，把 command 设为本机 authority-mcp 的绝对路径，args 设为 []。" :
       ", set command to the absolute path of the installed authority-mcp executable and set args to []."}</p>;
   if (name === "identity") return <>

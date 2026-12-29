@@ -83,11 +83,11 @@ function Editor({
         <Panel title="要修改哪些应用？">
           <label>
             <input type="radio" checked={!shared} onChange={() => sync(false)} />
-            只改{app.name}，创建专用副本
+            只为「{app.name}」创建并修改副本
           </label>
           <label>
             <input type="radio" checked={shared} onChange={() => sync(true)} />
-            同时修改 {refs.length} 个应用 · {refs.map((x) => x.name).join("、")}
+            修改共享策略，影响 {refs.length} 个应用 · {refs.map((x) => x.name).join("、")}
           </label>
         </Panel>
       )}
@@ -127,11 +127,11 @@ function Editor({
             {b.mfa ? "本次登录需要双重验证" : "按账户设置验证"}
           </p>
           <p>
-            先检查登录条件。匹配这条策略后
+            通过登录条件检查后，若此策略最先匹配，则
             {row.effect === "allow" ? "允许" : "阻止"}
             访问，不再检查后续策略。
           </p>
-          <Notice message="排除只跳过当前策略。要禁止访问，请在允许之前添加阻止。" />
+          <Notice message="命中排除条件只会跳过这条策略。要拒绝访问，请将阻止策略排在允许策略之前。" />
           <Button
             disabled={!row.name.trim() || !row.include.length}
             onClick={() => save(copy(data.book, b, row, rule.id, shared))}
@@ -166,7 +166,9 @@ function DefaultAccess({
   return (
     <div className="sa-split">
       <Panel title="应用">
-        {edit && <p>选中应用后，未被其他策略匹配的已启用账户可以访问。登录条件仍然生效。</p>}
+        {edit && (
+          <p>勾选并发布后，已启用的账户在没有匹配策略时可访问这些应用，仍须满足登录条件。</p>
+        )}
         {data.apps.map((a) => {
           const item = effective(data.book, a);
           const restricted = item.privateNetwork || item.mfa || item.order.length > 0 || !!a.group;
@@ -183,7 +185,7 @@ function DefaultAccess({
               {a.name}
               <small>
                 {a.managed
-                  ? "由应用管理"
+                  ? "管理应用不支持默认访问"
                   : !a.enabled || a.unavailable
                     ? "应用不可用"
                     : item.fallback
@@ -217,12 +219,7 @@ function DefaultAccess({
           );
         })}
       </Panel>
-      <Panel title="判断顺序">
-        <p>01　账户与应用可用</p>
-        <p>02　按顺序匹配应用专用或共享策略</p>
-        <p>03　检查默认访问</p>
-        <Notice message="没有匹配的允许规则时拒绝访问。" />
-      </Panel>
+      <DecisionOrder />
     </div>
   );
 }
@@ -234,7 +231,7 @@ function RuleSets({ data, update }: { data: Snapshot; update: (b: Book) => void 
   const pool = options(data).filter((x) => !x.id.startsWith("set:"));
   return (
     <>
-      <Title title="条件组" sub="把常用条件放在一起。任一条件匹配时，条件组就匹配。">
+      <Title title="条件组" sub="满足组内任一条件，即匹配该条件组。">
         <Button onClick={() => set({ id: crypto.randomUUID(), members: [], name: "" })}>
           新建条件组
         </Button>
@@ -331,7 +328,7 @@ export function Security({
             disabled={app.managed}
             onChange={(e) => change({ ...b, mfa: e.target.checked })}
           />
-          每次登录都验证
+          每次登录都需要双重验证
         </label>
         <label>
           会话上限（分钟）
@@ -344,13 +341,13 @@ export function Security({
           />
         </label>
         <small>
-          最短 5 分钟，最长 {app.managed ? "30 分钟" : "7 天"}
-          。会话还受账户登录有效期限制。
+          可设置 5 分钟至 {app.managed ? "30 分钟" : "7 天"}
+          。会话不能超过账户登录有效期。应用要求私网或双重验证时，会话最长 30 分钟。
         </small>
       </Panel>
       <Panel title="撤销访问">
-        <p>要求应用后端在每次受保护的请求前检查访问权限。检查服务不可用时，应暂停显示管理数据。</p>
-        <a href={"/admin/clients/" + app.id + "?tab=members"}>查看在线用户</a>
+        <p>应用后端须在处理每次受保护的请求前复核访问权限。无法复核时，请停止显示管理数据。</p>
+        <a href={"/admin/clients/" + app.id + "?tab=members"}>查看用户与会话</a>
       </Panel>
     </div>
   );
@@ -405,7 +402,7 @@ export function Policies({
     return (
       <Panel title="策略已有新版本">
         <p>
-          草稿基于 v{version}，已发布 v{data.version}。
+          草稿基于 v{version}，当前已发布 v{data.version}。加载新版会丢弃本地更改。
         </p>
         <Button variant="outline" onClick={() => setConflict(!conflict)}>
           查看差异
@@ -488,7 +485,7 @@ export function Policies({
   const changes = dirty && (
     <div className="sa-actions">
       <span>草稿 v{version + 1}</span>
-      {!valid && <small>检查名称、条件和会话上限。</small>}
+      {!valid && <small>请检查名称、匹配条件和会话上限。</small>}
       <Button variant="outline" onClick={() => update(data.book)}>
         放弃更改
       </Button>
@@ -552,7 +549,7 @@ export function Policies({
               注册成功<small>所有注册方式</small>
             </span>
             <span>
-              默认访问<small>自动适用</small>
+              默认访问<small>未匹配策略时适用</small>
             </span>
             <span>
               {defaults.length === 1 ? defaults[0]?.name : `${defaults.length} 个应用`}
@@ -575,7 +572,7 @@ export function Policies({
                     默认访问
                   </button>,
                   "系统默认",
-                  "已注册且已启用",
+                  "账户已启用且未匹配其他策略",
                   data.apps.filter((a) => effective(book, a).fallback).length + " 个应用",
                   <Status key="allow" tone="success">
                     允许
@@ -613,7 +610,7 @@ export function Policies({
           <Task
             open
             title={"已创建 v" + (version + 1) + " 草稿"}
-            description={`基于 v${restored} 恢复，当前生效版本为 v${data.version}。`}
+            description={`已将 v${restored} 恢复为草稿。发布前仍使用 v${data.version}。`}
             close={() => restore(undefined)}
             wide
           >
@@ -763,7 +760,7 @@ export function Policies({
             >
               {view === "simple" ? (
                 complex || isMixed ? (
-                  <Notice message="当前策略包含多个条件或共享规则。请在高级策略中修改。" />
+                  <Notice message="简单配置无法完整显示当前规则。请切换到「高级策略」修改。" />
                 ) : (
                   <>
                     {["所有已注册用户", "指定用户", "指定权限组", "不允许访问"].map((label) => (
@@ -804,10 +801,10 @@ export function Policies({
               ) : (
                 <>
                   <p>
-                    首次匹配即停止。
-                    {b.fallback ? "未匹配时检查默认访问。" : "未匹配时拒绝。"}
+                    第一条匹配的策略决定访问结果。
+                    {b.fallback ? "均未匹配时，默认允许访问。" : "默认访问已关闭。"}
                   </p>
-                  {b.registeredGroup && <p>访问此应用需要属于已登记的管理权限组。</p>}
+                  {b.registeredGroup && <p>此应用按登记的管理权限组判断访问资格。</p>}
                   <span className="sr-only" aria-live="polite">
                     {announcement}
                   </span>
@@ -935,7 +932,7 @@ export function Policies({
                       checked={b.fallback}
                       onChange={(e) => change({ ...b, fallback: e.target.checked })}
                     />
-                    最后检查默认访问
+                    未匹配任何策略时，允许已启用的账户访问
                   </label>
                   {warnings(book, current, data.people).map((msg) => (
                     <Notice key={msg} danger message={msg} />
@@ -954,7 +951,7 @@ export function Policies({
                         })
                       }
                     >
-                      将阻止移到首位
+                      将全部阻止策略移到最前
                     </Button>
                   )}
                 </>
@@ -977,7 +974,7 @@ export function Policies({
                   ? "未匹配时允许已启用账户"
                   : b.registeredGroup
                     ? "按已登记的权限组判断"
-                    : "没有匹配时拒绝访问"}
+                    : "未匹配时拒绝访问"}
               </p>
               <h2>登录条件</h2>
               <p>
@@ -996,3 +993,16 @@ export function Policies({
   );
 }
 const verdictLabel = (rule: Rule) => (rule.effect === "allow" ? "允许" : "阻止");
+
+export function DecisionOrder() {
+  return (
+    <>
+      <Panel title="判断顺序">
+        <p>01　检查账户、应用和登录条件</p>
+        <p>02　按顺序检查专用和共享策略，以首条匹配结果为准</p>
+        <p>03　均未匹配时，检查默认访问</p>
+        <Notice message="普通应用未匹配任何策略时，只有开启默认访问才允许进入。" />
+      </Panel>
+    </>
+  );
+}

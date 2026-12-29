@@ -5,7 +5,7 @@ description: The management API, SDK and MCP server check the same permissions. 
 
 ## Choose permissions [#choose]
 
-For the [management SDK](/management/sdk) or [MCP](/management/mcp) 0.4.0 prerelease, use the [official GitHub Releases v0.4.0 archives](https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.0) if npm cannot resolve the package. Token permissions are the same for both installation methods.
+For the [management SDK](/management/sdk) or [MCP](/management/mcp) 0.4.1 prerelease, use the [official GitHub Releases v0.4.1 archives](https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.1) if npm cannot resolve the package. Token permissions are the same for both installation methods.
 
 In the console open **Personal access tokens → Create token**. Choose a recognizable name, expiry, applications, permissions and execution mode. Review the grant and [verify your identity](/verification#confirm). Save the token in a local secret store when it appears. You can only see it once.
 
@@ -26,7 +26,7 @@ In the console open **Personal access tokens → Create token**. Choose a recogn
 Every request checks current owner privileges, token scopes, selected applications and platform restrictions. Even full management access stays within the owner's privileges. Inspect identity, execution mode and expiry with `GET /api/management/v1/me`. Check restrictions with `GET /api/management/v1/me/permissions`.
 
 - A null `apps` means the token adds no application restriction. Array entries are client IDs. An app-limited token can have `sessions:read` and `sessions:revoke` for the selected applications only. It cannot access `/users/{id}/sessions` or manage global users, groups, audit data, platform settings or shared policies outside its scope.
-- Use an allowed private network. For IP or CIDR restrictions, check your actual egress address. Granting more scopes will not fix a blocked source.
+- Send requests from an allowed private network. For IP or CIDR restrictions, check the source IP seen by the private gateway. It may be the proxy’s address. Granting more scopes won’t bypass a source restriction.
 - Personal access tokens are for management. The API cannot issue management tokens or return existing client secrets. Keep tokens out of browsers, URLs, chats, logs and project files.
 
 ## Endpoints and scopes [#scopes]
@@ -40,7 +40,7 @@ Choose an operation to see parameters, requests and responses. All listed permis
 1. Read the latest version. Send an `Idempotency-Key` for each write, preferably a UUID. Except when creating an app or group, include a quoted `If-Match` such as `"3"`. Membership and device session changes use the user version. Application session revocation uses that session’s version. Policy test updates use `testVersion`.
 2. Validate with `?preview=true` first. Review the impact before a separate submission. Policy simulation and explanation are read-only and need no write headers.
 3. In `confirm` mode, the owner must confirm writes in the console. In `automatic` mode, only explicitly granted actions can run. Application secret rotation, administrator role changes and platform verification defaults always require owner confirmation.
-4. A `202` response with `state` set to `pending` awaits confirmation. A session revocation may also return an acknowledgement. Use the same token and the returned `operationId` to [check operation status](/management/api/getOperation). Only `done` confirms completion. Investigate `denied` or `expired` before proceeding. If the result is unclear, check activity before resubmitting.
+4. A `202` response with `state` set to `pending` awaits confirmation. A session revocation may also return an acknowledgement. Use the same token and the returned `operationId` to [check operation status](/management/api/getOperation). Only `done` confirms completion. Investigate `denied` or `expired` before proceeding. If the outcome is unclear, check the operation status and activity log. Do not resubmit while the outcome is unknown.
 
 New applications and secret rotations use a separate credential delivery process. Even after an operation completes, `delivery: "pending"` means credentials are still queued for delivery. The management API never returns the secret.
 

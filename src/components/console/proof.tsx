@@ -79,7 +79,7 @@ function CheckTokenResult({ pending }: { pending: Pending }) {
           ? "正在查询操作记录…"
           : result?.confirmed
             ? issued
-              ? "令牌已签发，但完整值无法再次显示。请在令牌详情中轮换或撤销这枚令牌。"
+              ? "令牌已签发，无法从操作记录中取回完整值。若未保存，请在令牌详情中轮换或撤销。"
               : "操作已完成。请查看最新的令牌状态。"
             : "暂时无法确认操作结果。请先核对令牌列表，避免重复提交。"}
       </p>
@@ -263,9 +263,9 @@ export function ActionProvider({
     }
     const status =
       answer.delivery === "pending"
-        ? "请通过受控命令交付凭据。"
+        ? "请按操作编号通过受控命令交付并核验应用凭据。"
         : answer.applicationLogout
-          ? "应用本地退出尚未确认。"
+          ? "暂时无法确认用户是否已在应用内退出。"
           : "";
     notify({ text: command.success + status, reference: answer.operationId });
     command.after?.(answer);
@@ -359,7 +359,7 @@ export function ActionProvider({
                   danger
                   message={
                     unknown
-                      ? "暂时无法确认结果。请先检查操作与通知，避免重复提交。"
+                      ? "暂时无法确认结果。请到「操作与通知」核对原操作，避免重复提交。"
                       : explain(error)
                   }
                 />

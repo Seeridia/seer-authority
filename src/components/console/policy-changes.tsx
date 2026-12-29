@@ -56,11 +56,11 @@ export function PolicyChanges({
       compare(b?.名称 ?? a?.名称 ?? id, key, a?.[key], b?.[key]);
   }
   return (
-    <Panel title="更改的字段">
+    <Panel title="策略变更明细">
       <TableList
-        heads={["应用或策略", "字段", "修改前", "修改后"]}
+        heads={["应用、策略或条件组", "字段", "已发布", "草稿"]}
         rows={rows}
-        empty="没有可见的字段变化。"
+        empty="此处列出的字段与已发布版本一致。"
       />
     </Panel>
   );

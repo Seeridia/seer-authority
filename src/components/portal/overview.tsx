@@ -54,7 +54,7 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
             <Panel title="添加备用登录方式" className="ac-backup">
               <p>
                 {email
-                  ? "仅绑定了 GitHub。添加邮箱后，也可以用验证码登录。"
+                  ? "目前只能用 GitHub 登录。验证邮箱后，也能用邮箱验证码登录。"
                   : "目前只能用 GitHub 登录。"}
               </p>
               <a className="ac-link ac-mobile" href={backup}>
@@ -74,7 +74,7 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
                     setJoined(false);
                   }}
                 >
-                  进入概览
+                  暂不添加
                 </button>
               ) : (
                 <a className="ac-link ac-desktop" href="/account/apps">
@@ -86,8 +86,8 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
             <Panel title="登录与安全" className="ac-desktop">
               <p>
                 {profile.mfa
-                  ? "已开启双重验证。你可以检查设备和应用的登录状态。"
-                  : "添加验证器，登录时再输入一次动态码。"}
+                  ? "已开启双重验证。你可以查看已登录的设备和关联应用。"
+                  : "设置验证器后，登录时还需输入一次性密码。"}
               </p>
               <More href={profile.mfa ? "/account/sessions" : "/account/security?edit=factor"}>
                 {profile.mfa ? "查看设备" : "开启双重验证"}

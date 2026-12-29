@@ -87,7 +87,7 @@ export function ConfirmLink({
     setError("");
     const data = new FormData(form);
     if (!github && !change && data.get("password") !== data.get("confirmPassword")) {
-      setError("两次输入的密码不一致，请重新确认。");
+      setError("两次输入的密码不一致，请重新输入。");
       document.getElementById("confirm-password")?.focus();
       return;
     }
@@ -114,7 +114,7 @@ export function ConfirmLink({
       }
       setComplete(true);
     } else if (res.data.code === "username_unavailable") {
-      setError("这个用户名暂时不可用，请换一个后再试。");
+      setError("用户名已被使用，请换一个。");
     } else if (res.data.code === "invalid_link") {
       proof.current = null;
       setKind("invalid");
@@ -131,10 +131,10 @@ export function ConfirmLink({
     return (
       <>
         <Status title={error ? "暂时无法确认链接" : "链接已失效"} warning>
-          {error || "链接已过期或已使用。请打开最新一封邮件，或重新申请。"}
+          {error || "链接可能已过期或已使用。请打开最新邮件中的完整链接，或重新申请。"}
         </Status>
         <ReturnLink
-          label={github ? "返回登录与安全" : reset ? "重新申请重置链接" : "重新申请确认邮件"}
+          label={github ? "返回登录与安全" : reset ? "重新申请重置链接" : "前往注册"}
           href={github ? "/account/security" : reset ? "/forgot-password" : "/sign-up"}
         />
         <ReturnLink />
@@ -167,11 +167,11 @@ export function ConfirmLink({
         }
       >
         {github
-          ? "仅在你本人刚刚授权 GitHub 时确认。请使用发起关联的同一浏览器。"
+          ? "仅在你本人刚刚授权 GitHub 时，用发起关联的浏览器确认。关联后其他设备需重新登录，应用需重新授权。"
           : change
-            ? "请确认这次变更由你本人发起。确认后，所有设备将退出登录。"
+            ? "仅在你本人申请更换邮箱时确认。确认后，所有设备都会退出登录。"
             : reset
-              ? "为你的 SEER 账户设置一个新的登录密码。"
+              ? "保存后，请用新密码重新登录 SEER。"
               : "确认用户名并设置密码，即可完成注册。"}
       </AuthHeading>
       {kind === "verify" && (
@@ -214,7 +214,7 @@ export function ConfirmLink({
             <div className="mail-tip">
               <Info size={18} aria-hidden="true" />
               <div>
-                所有设备会退出登录<p>设置新密码后需要重新登录，双重验证设置会保留。</p>
+                所有设备都会退出登录<p>应用需重新授权，双重验证设置会保留。</p>
               </div>
             </div>
           )}
@@ -222,7 +222,7 @@ export function ConfirmLink({
       )}
       <Issue message={error} />
       <Submit
-        label={github ? "确认关联" : change ? "确认更换" : reset ? "保存并登录" : "创建账户"}
+        label={github ? "确认关联" : change ? "确认更换邮箱" : reset ? "保存新密码" : "创建账户"}
         busy={busy}
       />
       <ReturnLink href={back} />

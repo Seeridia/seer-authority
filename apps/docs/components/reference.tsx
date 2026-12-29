@@ -2,7 +2,7 @@
 
 import { useMemo, useEffect, useState, type ReactNode } from "react";
 import { embeddedRequirement, frontend, frontends, previewInstall, previewNotice, previewPackages, pythonInstall, type Pair } from "@/lib/examples";
-import { authority, authorityVersion, prefix, previewVersion, sdk, url, type Lang } from "@/lib/navigation";
+import { authority, authorityVersion, isPreviewVersion, prefix, sdk, sdkReleases, url, type Lang, type PreviewVersion, type SdkVersion } from "@/lib/navigation";
 import { DocLink, useVersion, readPreference, savePreference } from "./preferences";
 import contracts from "@/lib/sdk-contract.json";
 import { Asset } from "./asset";
@@ -23,9 +23,9 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
   const states = {
     idle: zh ? "使用 SEER 登录" : "Sign in with SEER",
     waiting: zh ? "等待确认 · 点击取消" : "Waiting · Cancel",
-    blocked: zh ? "弹窗被阻止 · 改用整页" : "Popup blocked · Use redirect",
+    blocked: zh ? "弹窗被阻止 · 改在当前窗口登录" : "Popup blocked · Continue in this window",
     review: zh ? "等待审核 · DEMO-01" : "Pending review · DEMO-01",
-    authenticated: zh ? "River · 退出此应用" : "River · Sign out",
+    authenticated: zh ? "River · 退出此应用" : "River · Sign out of this app",
   };
   useEffect(() => {
     const requested = new URLSearchParams(location.search).get("frontend") ?? readPreference("seer-docs-component");
@@ -49,7 +49,7 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
         {Object.keys(states).map(name => <option key={name} value={name}>{name === "idle" ? (zh ? "仅预览，不登录" : "Preview only") : states[name as keyof typeof states]}</option>)}
       </select>
     </label>
-    {phase !== "idle" && <small>{zh ? "仅示意，不发起登录或读取账户。" : "Illustration only. No login or account lookup."}</small>}
+    {phase !== "idle" && <small>{zh ? "仅预览按钮状态，不会登录或读取账户。" : "This preview won’t sign you in or read your account."}</small>}
   </div>;
   const preview = <>{contract.embedded && <Playground lang={lang}/>}{buttonPreview}</>;
   return <div data-front={front}>
@@ -105,8 +105,8 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
       <div>{contract.embedded
         ? embeddedRequirement[lang] + (zh ? "设置 SEER_FRAME_ORIGIN，登记网站来源。由登录框提供验证方式，省略 method。" :
           " Set SEER_FRAME_ORIGIN and register the parent origin. Omit method so the frame can offer available sign-in methods.")
-        : (zh ? `SDK ${release} 仅支持整页和弹窗登录。使用同页登录请切换到 0.2.0。` :
-          `SDK ${release} supports redirect and popup only. Switch to 0.2.0 for embedded sign-in.`)}</div>
+        : (zh ? `SDK ${release} 仅支持整页和弹窗登录。要使用同页登录，请切换到 0.2.0 或更高版本。` :
+          `SDK ${release} supports redirect and popup only. Switch to 0.2.0 or later for embedded sign-in.`)}</div>
     </div>
     <DocLink href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "检查同页登录条件" : "Check embedded sign-in availability"} <Asset name="open"/></DocLink>
     <h2 id="brand">{zh ? "品牌资源" : "Brand assets"}</h2>
@@ -114,7 +114,7 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
       <p>{zh ? "浏览器包提供矢量标志、按钮样式与设计变量。先导入基础样式，再导入按钮样式。" : "The browser package ships a vector mark, button styles and design tokens. Load the base CSS first."}</p>
       <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/style.css'\nimport '@seeridia/authority/brand/button.css'"}</Code>
       <a href={sdk + "/tree/v" + release + "/packages/browser/brand"}>seer.svg · tokens.json <Asset name="open"/></a>
-    </> : <p>{zh ? "该版本没有品牌资源，请切换到 SDK 0.1.4 或 0.2.0。" : "Switch to SDK 0.1.4 or 0.2.0 for brand assets."}</p>}
+    </> : <p>{zh ? "此版本不含品牌资源。请切换到 SDK 0.1.4 或更高版本。" : "This version has no brand assets. Choose SDK 0.1.4 or later."}</p>}
     {contract.visuals && <VisualLibrary zh={zh}/>}
   </div>;
 }
@@ -149,7 +149,7 @@ export function SessionExample({ lang }: { lang: Lang }) {
   </>;
 }
 
-function PreviewPackages({ lang, version }: { lang: Lang; version: typeof previewVersion | "0.3.0" }) {
+function PreviewPackages({ lang, version }: { lang: Lang; version: PreviewVersion }) {
   const packages = useMemo(() => previewPackages(version), [version]);
   const zh = lang === "zh";
   const [selected, setSelected] = useState<(typeof packages)[number] | undefined>(packages[0]);
@@ -170,7 +170,7 @@ function PreviewPackages({ lang, version }: { lang: Lang; version: typeof previe
         {zh ? "下载与校验归档" : "Download and verify archives"}
       </DocLink>
     </p>
-    {!selected && <p role="status">{zh ? "此版本不包含链接指定的包。请重新选择。" : "This version does not include the requested package. Choose another package."}</p>}
+    {!selected && <p role="status">{zh ? `在 SDK ${version} 中找不到链接指定的包。请从下方列表中选择安装包。` : `The package in this link wasn’t found in SDK ${version}. Choose a package below.`}</p>}
     <label>{zh ? "选择安装包" : "Choose a package"}
       <select value={selected?.id ?? ""} onChange={event => {
         const pkg = packages.find(item => item.id === event.target.value)!;
@@ -202,7 +202,7 @@ export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python
   const zh = lang === "zh";
   const { frameworks, frontends, modes } = contracts[release];
   const [framework, setFramework] = useState("express");
-  const preview = release === previewVersion || release === "0.3.0";
+  const preview = isPreviewVersion(release);
   if (preview && name === "browser") return <PreviewPackages key={release} lang={lang} version={release}/>;
   const front = framework === "next" ? "react" : framework === "nuxt" ? "vue" : "html";
   const commands = {
@@ -210,7 +210,7 @@ export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python
     python: `${pythonInstall(release)}
 python -m pip check
 python -c "import fastapi, seer_authority; from importlib.metadata import version; print(version('seer-authority'))"`,
-    cli: `${preview ? previewInstall("cli") : "npm install -D --save-exact @seeridia/create-authority@" + release}
+    cli: `${preview ? previewInstall("cli", "npm", release) : "npm install -D --save-exact @seeridia/create-authority@" + release}
 npx create-authority init --framework ${framework}`,
     download: `gh release download v${release} --repo Seeridia/seer-sdk --dir seer-sdk/dist
 (cd seer-sdk/dist && shasum -a 256 -c SHA256SUMS)`,
@@ -250,7 +250,7 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   useEffect(() => {
     function sync() {
       if (location.hash === "#authority") setServer(true);
-      else if (["#management-release", "#embedded-release", "#brand-kit", "#preview-release"].includes(location.hash)) setServer(false);
+      else if (location.hash === "#selected-release" || Object.values(sdkReleases).some(note => location.hash === "#" + note.id)) setServer(false);
     }
     sync();
     window.addEventListener("hashchange", sync);
@@ -258,9 +258,13 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   }, []);
   function showAuthority(active: boolean) {
     const address = new URL(location.href);
-    address.hash = active ? "authority" : release === previewVersion ? "layout-release" : release === "0.3.0" ? "management-release" : release === "0.2.0" ? "embedded-release" : release === "0.1.4" ? "brand-kit" : "preview-release";
+    address.hash = active ? "authority" : sdkReleases[release].id;
     history.replaceState(history.state, "", address);
     setServer(active);
+  }
+  function releaseHeading(version: SdkVersion) {
+    const note = sdkReleases[version];
+    return <h2 id={note.id}>{version}　·　{note[lang]}</h2>;
   }
   return <>
     <div className="tabs">
@@ -274,29 +278,33 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
       <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
       <p><DocLink href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</DocLink></p>
     </> : <>
-      <h2 id="layout-release">0.4.0　·　{zh ? "登录布局与主题" : "Sign-in layout and theme"}</h2>
+      {releaseHeading("0.4.1")}
+      <p>{zh ? "仅调整前端文案。取消登录和退出当前应用的操作更明确，提示也会区分登录请求过期、访问待审核和访问被拒绝。接口和权限不变。" :
+        "This patch changes only UI text. It clarifies how to cancel sign-in or sign out of the current app. Messages distinguish expired sign-in requests from pending or denied access. APIs and permissions are unchanged."}</p>
+      <DocLink href={url(lang, "sdk") + "?version=0.4.1#packages"}>{zh ? "安装 SDK 0.4.1" : "Install SDK 0.4.1"} <Asset name="open"/></DocLink>
+      {releaseHeading("0.4.0")}
       <p>{zh ? "同页登录支持设置布局和主题。用户可以选择分享哪些个人资料。" :
         "Choose a layout and theme for embedded sign-in. Users can select which profile details to share."}</p>
-      <DocLink href={url(lang, "embedded") + "?version=" + previewVersion}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
-      <h2 id="management-release">0.3.0　·　{zh ? "管理 SDK 预发布版" : "Management SDK prerelease"}</h2>
+      <DocLink href={url(lang, "embedded") + "?version=0.4.0"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
+      {releaseHeading("0.3.0")}
       <p>{zh ? "新增 Node.js 和 Python 管理客户端、本机 MCP 服务与 CLI 管理命令。" :
         "Adds Node.js and Python management clients, a local MCP server and CLI management commands."}</p>
       <DocLink href={url(lang, "sdk") + "?version=0.3.0#packages"}>{zh ? "选择安装包" : "Choose a package"} <Asset name="open"/></DocLink>
-      <h2 id="embedded-release">0.2.0　·　{zh ? "同页登录" : "Embedded sign-in"}</h2>
+      {releaseHeading("0.2.0")}
       <p>{zh ? "浏览器和框架按钮支持同页登录，Node.js 与 Python 后端负责确认本站会话。CLI 可生成前端示例并检查登录框配置。浏览器包新增八组横竖版 SVG。" :
         "Browser and framework buttons support embedded sign-in with Node.js and Python backends. The CLI generates frontend examples and checks frame settings. The browser package adds eight pairs of portrait and landscape SVGs."}</p>
       <p>{embeddedRequirement[lang]}</p>
       {!contracts[release].embedded && <button className="inline" onClick={() => select("0.2.0")}>{zh ? "切换到 SDK 0.2.0" : "Switch to SDK 0.2.0"}</button>}
       <DocLink href={url(lang, "identity") + "?version=0.2.0#availability"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
-      <h2 id="brand-kit">0.1.4　·　{zh ? "品牌资源" : "Brand assets"}</h2>
+      {releaseHeading("0.1.4")}
       <p>{zh ? "浏览器包增加官方花标、按钮样式与设计变量。原有登录方式和权限不变。" : "The browser package adds the SEER mark, button styles and tokens. Sign-in modes and access rules are unchanged."}</p>
       {contracts[release].brand ? <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/brand/button.css'"}</Code> :
         <button className="inline" onClick={() => select("0.1.4")}>{zh ? "切换到 SDK 0.1.4" : "Switch to SDK 0.1.4"}</button>}
       <DocLink href={url(lang, "components") + "?version=0.1.4#brand"}>{zh ? "预览按钮与标志" : "Preview the button and mark"} <Asset name="open"/></DocLink>
-      <h2 id="preview-release">0.1.0　·　{zh ? "公开预览" : "Public preview"}</h2>
+      {releaseHeading("0.1.0")}
       <p>{zh ? "提供浏览器、Node.js、React、Vue、Svelte、Next.js、Nuxt 和 Python 示例。0.1.0 的 Python 包已通过全新环境安装。" : "Browser, Node.js, React, Vue, Svelte, Next.js, Nuxt and Python examples. The 0.1.0 Python package passed a clean install."}</p>
       <h2 id="selected-release">{zh ? "所选版本" : "Selected release"} · SDK {release}</h2>
-      {release === previewVersion && <p>{previewNotice[lang]}</p>}
+      {isPreviewVersion(release) && <p>{previewNotice[lang]}</p>}
       <p>
         <a href={sdk + "/releases/tag/v" + release}>GitHub Release v{release}</a> · <a href={"https://pypi.org/project/seer-authority/" + release + "/"}>PyPI {release}</a>
       </p>
@@ -311,8 +319,8 @@ export function AccessExample({ lang }: { lang: Lang }) {
   return <details className="evidence"><summary>{zh ? "查看模拟结果" : "View simulation"}</summary>
     <p>{zh ? "本地规则示例，假设维护人员已经通过私网与双重验证。" : "Local illustration. Assume a maintainer has passed network and two-factor checks."}</p>
     <label><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)}/> {zh ? "从第 1 条规则中排除示例用户" : "Exclude the sample user from rule 1"}</label>
-    <p role="status">{skip ? (zh ? "跳过第 1 条，第 2 条允许维护组。" : "Skip rule 1. Rule 2 allows maintainers.") :
-      (zh ? "第 1 条已阻止，后续规则不再执行。" : "Rule 1 blocks access. Evaluation stops.")}</p>
+    <p role="status">{skip ? (zh ? "已跳过第 1 条，第 2 条允许维护组访问。" : "Rule 1 was skipped. Rule 2 grants access to maintainers.") :
+      (zh ? "第 1 条规则拒绝访问，后续规则不再执行。" : "Rule 1 blocks access. Evaluation stops.")}</p>
   </details>;
 }
 

@@ -25,7 +25,10 @@ description: 先看请求失败在哪一步。不要复制密钥、验证码、�
 
 ## 包无法安装
 
-出现 `E404` 或 `ETARGET` 时，检查包源能否解析指定版本。若 npm 无法下载指定版本，请用[官方 GitHub Releases v0.4.0 归档](/sdk?version=0.4.0&package=mcp#packages)。其他包也可在[选择器](/quickstarts)切换到 GitHub Release。把浏览器核心、框架及所需服务端包放在**同一次安装**。运行 `npm ls @seeridia/authority` 排查跨版本解析。
+出现 `E404` 或 `ETARGET` 时，先确认 npm 包源是否提供指定版本。若无法下载，请按用途选择归档。
+
+- 安装**登录 SDK** 时，在[快速开始](/quickstarts?packages=release&status=preview#matrix)选择前后端组合。用第 1 步的 GitHub Release 命令一次安装浏览器核心、框架适配器和所需的服务端包。运行 `npm ls @seeridia/authority` 检查版本是否一致。
+- 安装**本机 MCP 服务**时，打开 [MCP 安装说明](/sdk?version=0.4.1&package=mcp#packages)，展开「从 GitHub Releases v0.4.1 安装」，按命令安装同版管理 SDK 和 MCP。
 
 FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fastapi]'` 加引号。用同一解释器执行 `python -m pip show seer-authority fastapi` 和 `python -m pip check`。若发行包存在但导入失败，核对模块名 `seer_authority` 中的下划线。参见 [Python 安装步骤](/sdk)。
 

@@ -151,11 +151,11 @@ export async function identityBrowser(
     await button(page, "进入个人中心").click();
     phase("GitHub first login, personal overview");
     await path(page, "/account/overview");
-    await button(page, "进入概览").waitFor();
+    await button(page, "暂不添加").waitFor();
     await checkPage(page, "github-overview");
-    await button(page, "进入概览").click();
+    await button(page, "暂不添加").click();
     await page.reload();
-    assert.equal(await button(page, "进入概览").count(), 0);
+    assert.equal(await button(page, "暂不添加").count(), 0);
     assert.equal(await page.locator("html").getAttribute("data-visual"), "h");
     phase("set first password after recent GitHub verification");
     await page.goto(`${lab.origin}/account/security?edit=password`);

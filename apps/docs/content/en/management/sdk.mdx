@@ -5,7 +5,7 @@ description: Read applications, preview changes and check the result from a priv
 
 ## Install [#install]
 
-The management client is available since SDK 0.3.0. Use Node.js 24+ and pin the exact version. If npm cannot resolve the package, use the [official GitHub Releases v0.4.0 archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.0/seeridia-authority-management-0.4.0.tgz) and the [archive install command](/sdk?version=0.4.0&package=management#packages).
+The management client is available since SDK 0.3.0. Use Node.js 24+ and pin the exact version. If npm cannot resolve the package, use the [official GitHub Releases v0.4.1 archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.1/seeridia-authority-management-0.4.1.tgz) and the [archive install command](/sdk?version=0.4.1&package=management#packages).
 
 <ManagementExample name="install" />
 
@@ -60,4 +60,6 @@ Install the exact version from PyPI with Python 3.11+. Use the same private envi
 
 ## Handle errors [#errors]
 
-`ManagementError` exposes `status`, `code`, `requestId` and `retryable`. The status is 0 if no HTTP status is available. Read the version again on 412. Observe the rate limit on 429. For uncertain writes, check the [operation and activity log](/management/permissions#confirm) first. Keep tokens out of logs and avoid resubmitting with a new key.
+`ManagementError` includes `status`, `code` and `retryable`. The request ID is `requestId` in Node.js and `request_id` in Python. If no HTTP status is available, `status` is `0`.
+
+For `412`, read the latest version and review the changes. For `429`, wait as directed by the rate limit response. If a write’s outcome is unclear, check the [operation status and activity log](/management/permissions#confirm). Do not resubmit while the outcome is unknown, even with a new idempotency key. Never print or log tokens.

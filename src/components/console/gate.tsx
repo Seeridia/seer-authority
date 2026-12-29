@@ -111,7 +111,7 @@ export function ManagementGate({
             </span>
           </div>
           {verify ? (
-            <p>验证后 10 分钟内，常规配置只需确认。高风险操作仍需单独验证。</p>
+            <p>验证后 10 分钟内，部分常规操作只需确认。高风险操作仍需单独验证。</p>
           ) : (
             <p className="adm-narrow">使用管理员账户登录，然后完成双重验证。</p>
           )}
@@ -242,15 +242,15 @@ export function ManagementGate({
           <DialogHeader>
             <DialogTitle>无法进入控制台</DialogTitle>
             <DialogDescription>
-              请检查网络、账户和双重验证方式。管理会话与个人中心分开管理。
+              管理控制台和个人中心使用独立会话。请检查以下登录条件。
             </DialogDescription>
           </DialogHeader>
           <ul className="grid gap-3">
-            <li>请从私有网络访问，并确认账户已获平台管理员角色。权限组只控制应用访问。</li>
+            <li>请连接私网，并确认账户具有平台管理员角色。加入权限组不会获得管理权限。</li>
             <li>
-              确认账户邮箱已验证，且已设置密码和一次性密码。可使用已绑定的安全密钥。一次性密码不可重复使用。
+              请确认邮箱已验证、没有待确认的邮箱变更，且已设置密码和验证器。可用一次性密码或已绑定的安全密钥验证。一次性密码不可重复使用。
             </li>
-            <li>长时间未操作、角色或凭据发生变化时，请重新登录管理端。</li>
+            <li>连续 30 分钟未操作，或角色、凭据发生变化后，请重新登录管理端。</li>
           </ul>
           <Button nativeButton={false} render={<AccountLink href="/account/security" />}>
             检查登录与安全

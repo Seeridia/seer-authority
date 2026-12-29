@@ -170,7 +170,7 @@ export function Preview({
           />
           <div className="sa-demo-links">
             <button type="button" onClick={() => navigate(2)}>
-              {embedded ? "配置同页登录" : "配置回调地址"}
+              {embedded ? "查看同页登录配置" : "查看回调地址"}
             </button>
             <button type="button" aria-pressed={compare} onClick={() => toggle(!compare)}>
               {compare ? "返回单个预览" : "比较三种布局"}

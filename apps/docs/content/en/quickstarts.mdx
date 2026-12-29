@@ -9,7 +9,9 @@ The matrix lists selected pairs. Each guide lists the version and scope of the t
 
 ## Route requests through one origin
 
-For split deployments, send `/auth/` and the protected `/api/` to the site backend. Keep the remaining routes on your frontend. Add this location to an existing HTTPS Nginx site and adjust the listening port. Preserve paths, the browser Origin and each Set-Cookie field. Disable shared caching and avoid logging callback queries. This example uses the default HTTPS port.
+For split deployments, the Nginx rule below forwards every request under `/auth/` and `/api/` to your site backend. If other services also use `/api/`, narrow the match so those requests still reach their original destinations.
+
+Add the rule to your existing HTTPS site and set `proxy_pass` to your backend address. Preserve the full path, the browser’s `Origin` and each `Set-Cookie` header. Disable shared caching and avoid logging callback query strings. This example uses the default HTTPS port.
 
 ```nginx
 location ~ ^/(auth|api)/ {

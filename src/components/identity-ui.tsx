@@ -24,11 +24,10 @@ export async function postIdentity(action: string, body: object) {
 
 export function problem(status: number) {
   if (status === 429) return "尝试次数过多，请稍后再试。";
-  if (status === 401 || status === 403)
-    return "无法确认你的身份，请检查密码和验证方式，或重新登录。";
-  if (status === 0) return "连接中断，无法确认操作结果，请刷新后检查。";
+  if (status === 401 || status === 403) return "身份验证未通过，请核对验证信息或重新登录。";
+  if (status === 0) return "无法确认操作结果，请先检查操作是否已生效。";
   if (status >= 500) return "服务暂时不可用，请稍后再试。";
-  return "请检查输入内容，或重新发起请求。";
+  return "请检查输入内容后重试。";
 }
 export function Issue({ message }: { message: string }) {
   return message ? (

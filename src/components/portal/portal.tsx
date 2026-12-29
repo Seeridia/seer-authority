@@ -174,7 +174,7 @@ export function AccountPortal({
         <Task
           icon="exit-dialog"
           title="退出这台设备？"
-          description="本机的 SEER 会话和关联应用的访问将结束。其他设备不受影响，应用本地可能仍保持登录。"
+          description="本机将退出 SEER 并结束对关联应用的访问。应用内可能仍保持登录。其他设备不受影响。"
           close={() => setLogout(false)}
         >
           {typeof logout === "object" && (

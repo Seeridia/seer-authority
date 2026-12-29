@@ -34,9 +34,11 @@ const actions = {
   codes: "factor/codes",
 };
 const instructions = {
-  factor: "请准备好支持动态验证码的应用。完成后，所有设备都需要重新登录。",
-  recover: "使用密码和一枚未用的恢复码。开始恢复后，旧验证器会停用，所有设备都会退出。",
-  codes: "更新后原恢复码将全部作废，其他设备需要重新登录。",
+  factor:
+    "请准备好身份验证器应用。启用后，所有设备需重新登录，应用需重新授权。更换时，原验证器和恢复码将失效。",
+  recover:
+    "需要当前密码和一枚未使用的恢复码。开始恢复后，旧验证器会停用，所有设备会退出登录，应用需重新授权。",
+  codes: "生成新恢复码后，旧恢复码全部失效，其他设备需重新登录，应用需重新授权。",
 };
 const submitLabels = {
   factor: "生成二维码",
@@ -56,7 +58,7 @@ function BackupCodes({
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState("");
   const message =
-    "每枚仅可使用一次，离开本页后无法再次查看。请保存在安全的地方，与验证器分开存放。";
+    "每枚只能用一次。请在 5 分钟内妥善保存，与验证器分开存放。超时或离开本页后将无法再次查看。";
   async function copy() {
     try {
       await navigator.clipboard.writeText(codes.join("\n"));
@@ -129,7 +131,7 @@ function BackupCodes({
   return (
     <>
       <header className="auth-heading">
-        <h1 className="text-xl font-medium">保管好新的恢复码</h1>
+        <h1 className="text-xl font-medium">保存新的恢复码</h1>
         <p className="text-sm leading-6 text-muted-foreground">{message}</p>
       </header>
       {body}
@@ -231,11 +233,14 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
       } else if (setup && res.status === 400) {
         setSetup(undefined);
         setExpired(true);
-      } else if (setup && res.status === 403) setIssue("验证码无效，请检查新验证器中的 6 位数字。");
+      } else if (setup && res.status === 403)
+        setIssue("验证未通过。请用新验证器当前显示的 6 位数字重试。");
       else if (recovery && res.status === 401)
-        setIssue("无法验证账户、密码或所用的恢复凭证，请重试。");
+        setIssue("验证未通过，请核对账户、密码和你输入的恢复码或续接码。");
       else if (preview && !res.status)
-        setIssue("连接中断。请先使用已保存的续接码，未开始恢复时可重试原恢复码。");
+        setIssue(
+          "无法确认恢复是否已开始。请先选择「使用续接码」。若恢复尚未开始，可用原恢复码重试。",
+        );
       else setIssue(problem(res.status));
     } else if (res.data.totpURI) {
       const key = new URL(res.data.totpURI).searchParams.get("secret");
@@ -243,7 +248,7 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
         if (preview) setResume(true);
         setExpired(false);
         setSetup({ id: res.data.id, key, qr: res.data.qr, expiresAt: res.data.expiresAt });
-      } else setIssue("无法开始设置，请重新发起。");
+      } else setIssue("无法开始设置，请重新设置验证器。");
     } else if (Array.isArray(res.data.backupCodes)) {
       // The server may have committed before the local timer fired.
       setExpired(false);
@@ -263,7 +268,7 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
         if (res.status === 400 || res.status === 403) {
           setSetup(undefined);
           setExpired(true);
-        } else setIssue("暂时无法取消，请稍后重试。");
+        } else setIssue("无法确认设置是否已取消，请稍后重试。");
         return;
       }
     }
@@ -289,7 +294,9 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
     return (
       <>
         <p role="status" className="text-sm text-center">
-          {busy ? "正在等待确认结果…" : "为保护账户安全，本页已关闭。请重新登录或发起恢复。"}
+          {busy
+            ? "正在等待确认结果…"
+            : "为保护账户安全，恢复信息已隐藏。请重新发起恢复或返回登录。"}
         </p>
         {!busy && recovery && (
           <Button
@@ -305,7 +312,7 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
     );
   const title = setup
     ? mfa || recovery
-      ? "验证新设备"
+      ? "确认新验证器"
       : "开启双重验证"
     : preview
       ? "保存续接码"
@@ -315,11 +322,11 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
           ? "更换验证器"
           : titles[mode];
   const description = setup
-    ? "请在 5 分钟内用验证器扫描二维码，或手动输入设置密钥。"
+    ? "用验证器扫描二维码或手动输入设置密钥，并在 5 分钟内完成验证。"
     : preview
-      ? "这是最后一枚恢复码，尚未使用。请先单独保存下方续接码。若设置中断，可用它和当前密码继续。"
+      ? "继续将用掉最后一枚恢复码。请在 5 分钟内单独保存续接码，设置中断时可用它和当前密码继续。"
       : resume
-        ? "仅限已用完全部恢复码、尚未启用新验证器的账户。"
+        ? "仅当恢复码已用完且新验证器尚未启用时，才能用续接码继续。"
         : instructions[mode];
   const label = setup
     ? "验证并启用"
@@ -372,7 +379,7 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
             </details>
             <Field>
               <FieldLabel className="sr-only" htmlFor="new-code">
-                新验证器验证码
+                新验证器的 6 位验证码
               </FieldLabel>
               <InputOTP
                 id="new-code"
@@ -400,8 +407,8 @@ export function FactorSettings({ mode, profile, back, onCodes, returnTo }: Props
             {recovery && (
               <p className="text-sm text-muted-foreground">
                 {resume
-                  ? "设置中断后，可使用已保存的续接码继续。"
-                  : "此前的恢复码已使用。取消后须使用另一枚恢复码重新开始。"}
+                  ? "取消不会恢复旧验证器。若设置中断，可用已保存的续接码继续。"
+                  : "这枚恢复码已用过。取消不会恢复旧验证器，下次需用另一枚恢复码重新开始。"}
               </p>
             )}
           </>

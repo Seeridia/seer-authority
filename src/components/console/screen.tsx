@@ -168,7 +168,7 @@ export function Screen({
         open={session}
         close={() => show(false)}
         title="管理会话"
-        description="仅限私网访问。连续 30 分钟未操作会退出管理端。"
+        description="管理端仅限私网访问。连续 30 分钟未操作或会话到期后，你需要重新登录管理端。"
       >
         <Details
           items={[

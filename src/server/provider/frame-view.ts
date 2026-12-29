@@ -58,9 +58,9 @@ const code = (label: string, deferred = false) =>
   `<div class="otp"${deferred ? " hidden" : ""}>${'<span aria-hidden="true"></span>'.repeat(6)}<input name="code"${deferred ? " disabled" : ""} aria-label="${label}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div>`;
 const grants = new Map<string, [string, string, string]>([
   ["openid", ["key", "账户标识", "用于识别你的账户。"]],
-  ["profile", ["user", "名称和头像", "可选，用于显示署名和用户名。"]],
-  ["email", ["mail", "邮箱和验证状态", "用于确认你的联系邮箱。"]],
-  ["groups", ["key", "应用权限组", "用于确认此应用的访问权限。"]],
+  ["profile", ["user", "名称和头像", "可选。开启后也会共享用户名。"]],
+  ["email", ["mail", "邮箱地址", "只共享已验证的邮箱地址及其验证状态。"]],
+  ["groups", ["key", "应用权限组", "只共享此应用要求的权限组标识。"]],
 ]);
 
 function permissions(scopes: string[]) {
@@ -75,11 +75,11 @@ function permissions(scopes: string[]) {
 }
 
 function help(app: FrameApp, blocked = false) {
-  return `${lead("暂时不能在这里使用 GitHub", "这个页面无法读取你的 GitHub 登录状态。")}
-  <div class="step"><code>01</code><div class="lead"><strong>在这个浏览器中登录 SEER</strong><p>自行打开 SEER 账户中心，用 GitHub 登录。</p></div></div>
-  <div class="step"><code>02</code><div class="lead"><strong>添加其他登录方式</strong><p>在「登录与安全」中验证邮箱，再回到这里登录。</p></div></div>
-  <div class="note">${icon("info")}请先绑定原账户，避免重复注册。</div>
-  ${blocked ? link("blocked", "返回", "outline") : app.mail ? link("bound", "已绑定，使用邮箱", "") : link("password", "使用已设置的密码", "outline")}
+  return `${lead("只用过 GitHub？", "此登录框无法读取你的 GitHub 登录状态。")}
+  <div class="step"><code>01</code><div class="lead"><strong>登录原账户</strong><p>在当前浏览器中打开 SEER 账户中心，用 GitHub 登录。</p></div></div>
+  <div class="step"><code>02</code><div class="lead"><strong>添加登录方式</strong><p>在「登录与安全」中设置密码。若支持邮箱登录，也可验证邮箱。</p></div></div>
+  <div class="note">${icon("info")}请为原账户添加登录方式，避免重复注册。</div>
+  ${blocked ? link("blocked", "返回", "outline") : app.mail ? link("bound", "用已验证的邮箱登录", "") : link("password", "使用密码登录", "outline")}
   ${blocked ? "" : cancel("保留草稿并关闭")}`;
 }
 
@@ -94,22 +94,24 @@ function panels(app: FrameApp, view: FrameView) {
     if (panel === "network")
       add(
         "network",
-        lead("请先连接私网", "连接 EasyTier 后，在此重新检查。") + reload("重新检查网络"),
+        lead("请先连接私网", "连接后，请回到这里重新检查网络。") + reload("重新检查网络"),
       );
     else if (panel === "blocked") {
       add(
         "blocked",
-        lead("此浏览器暂时无法在这里登录", "请允许此页使用隔离的登录存储，或查看登录帮助。") +
-          link("help", "查看登录帮助", "outline"),
+        lead(
+          "此浏览器暂时无法在这里登录",
+          "登录框无法读取登录状态。请换用支持分区 Cookie 的浏览器重试。",
+        ) + link("help", "查看登录帮助", "outline"),
       );
       add("help", help(app, true));
     } else if (panel === "unavailable")
       add(
         "unavailable",
-        lead("暂时无法检查权限", "请稍后重试，或关闭后重新发起登录。") +
+        lead("暂时无法完成登录", "请稍后重试，或关闭登录框后重新登录。") +
           (view.retry ? reload("重试") : ""),
       );
-    else add("expired", lead("请重新登录", "原会话已结束。请关闭此页并重新登录。"));
+    else add("expired", lead("登录请求已失效", "请关闭登录框，回到原应用重新登录。"));
   } else {
     const form = (action: string, body: string, id = "") =>
       `<form ${id ? `id="${id}"` : ""} method="post" action="/api/v1/frame" autocapitalize="none" spellcheck="false">${hidden("flow", step.id)}${hidden("action", action)}${body}</form>`;
@@ -133,7 +135,7 @@ function panels(app: FrameApp, view: FrameView) {
     if (app.privateNetwork && (primary || choose) && !panel) {
       add(
         "private",
-        lead(`登录${name}`, app.managed ? "本次登录需要双重验证。" : "") +
+        lead(`登录 ${name}`, app.managed ? "本次登录需要双重验证。" : "") +
           '<span class="tag ok">已连接私网</span>' +
           link(entry, "使用 SEER 登录", "") +
           reload("检查网络"),
@@ -144,7 +146,7 @@ function panels(app: FrameApp, view: FrameView) {
         "choose",
         lead(
           app.managed ? "选择账户" : `继续登录 ${name}`,
-          app.managed ? "仅切换这次登录使用的账户。" : "",
+          app.managed ? "选择本次登录使用的账户，不影响其他站点。" : "",
         ) +
           link(inside, person, "person") +
           link("switch", `${icon("plus")}使用其他账户`, "outline") +
@@ -156,12 +158,12 @@ function panels(app: FrameApp, view: FrameView) {
       add(
         "factor",
         label +
-          lead("双重验证", `验证后进入${name}。`) +
+          lead("双重验证", `验证身份后，继续登录 ${name}。`) +
           form(
             ticket ? "complete" : "totp",
             (ticket ? hidden("ticket", ticket) : "") +
               `<div class="factor-method" hidden><strong></strong><button type="button" class="link" hidden>切换验证方式</button></div>
-            <div class="factor-key" hidden>${icon("key")}选择下方按钮，按浏览器提示插入或轻触已绑定的安全密钥。</div>
+            <div class="factor-key" hidden>${icon("key")}开始验证后，请按浏览器提示插入或轻触已绑定的安全密钥。</div>
             ${code("一次性密码", true)}
             <p role="status">正在检查可用的验证方式…</p>
             <button data-retry type="button" class="link center" hidden>重新获取验证方式</button>
@@ -169,7 +171,7 @@ function panels(app: FrameApp, view: FrameView) {
             <button data-stop type="button" class="link center" hidden>取消验证</button>`,
             "factor-form",
           ) +
-          "<details><summary>使用恢复码</summary><p>请在 SEER Authority 登录页使用恢复码找回验证器，然后返回应用重新登录。</p></details>" +
+          "<details><summary>使用恢复码</summary><p>请在 SEER 登录页打开「帮助」，用当前密码和恢复码重新绑定验证器，再回到应用登录。</p></details>" +
           link("switch", "切换账户", "link center"),
       );
     } else if (primary) {
@@ -179,22 +181,22 @@ function panels(app: FrameApp, view: FrameView) {
           "email",
           lead(
             "查看邮箱",
-            `输入发到 <bdi>${esc(local?.[0] ?? "")}•••@${esc(domain ?? "")}</bdi> 的验证码。`,
+            `请输入发至 <bdi>${esc(local?.[0] ?? "")}•••@${esc(domain ?? "")}</bdi> 的 6 位验证码，有效期为 5 分钟。`,
           ) +
             form(
               "verify",
               hidden("ticket", ticket) +
                 code("邮箱验证码") +
-                `<div class="row"><button type="submit" class="outline" form="back">返回</button>${submit("继续")}</div>`,
+                `<div class="row"><button type="submit" class="outline" form="back">返回</button>${submit("验证并继续")}</div>`,
             ) +
-            form("resend", hidden("ticket", ticket) + submit("重新发送", "link")) +
+            form("resend", hidden("ticket", ticket) + submit("重新发送验证码", "link")) +
             form("back", hidden("ticket", ticket), "back"),
         );
       }
       if (panel === "signup" && ticket)
         add(
           "signup",
-          lead("设置用户名", "以后可以使用刚才的邮箱登录。") +
+          lead("设置用户名", "邮箱已验证。创建账户后，可用邮箱验证码登录。") +
             form(
               "create",
               hidden("ticket", ticket) +
@@ -207,8 +209,10 @@ function panels(app: FrameApp, view: FrameView) {
       if (panel === "sent")
         add(
           "sent",
-          lead("查看邮箱", "如果这个邮箱已绑定账户，你会收到重设密码的邮件。") +
-            link("password", "回到登录", "outline"),
+          lead(
+            "查看邮箱",
+            "如果这个邮箱已绑定账户并通过验证，且账户设有密码，我们会发送重置链接。请在 15 分钟内通过最新邮件中的链接重置密码。",
+          ) + link("password", "返回密码登录", "outline"),
         );
       add(
         "login",
@@ -219,10 +223,10 @@ function panels(app: FrameApp, view: FrameView) {
             "passkey-form",
           ) +
           (app.mail
-            ? form("email", mail(app.managed ? "已绑定的邮箱" : "邮箱") + submit("使用邮箱继续"))
+            ? form("email", mail(app.managed ? "已验证的邮箱" : "邮箱") + submit("使用邮箱继续"))
             : "") +
           link("password", "使用密码", app.mail ? "link" : "") +
-          link("help", `我只用过 GitHub${icon("help")}`),
+          link("help", `只用过 GitHub？${icon("help")}`),
       );
       add(
         "password",
@@ -232,23 +236,23 @@ function panels(app: FrameApp, view: FrameView) {
         <label>密码<input name="password" type="password" maxlength="128" autocomplete="current-password" required></label>${submit("登录")}`,
         ) +
           (app.mail ? link("forgot", "忘记密码？") : "") +
-          link("login", "其他方式"),
+          link("login", "其他登录方式"),
       );
       add("help", help(app));
       if (app.mail) {
         add(
           "bound",
-          lead("使用绑定的邮箱", "请输入刚在 SEER 账户中心验证的邮箱。") +
+          lead("使用已验证的邮箱登录", "仅限已有账户。请输入你在 SEER 账户中心验证过的邮箱。") +
             form("bound", mail() + submit("发送验证码")) +
             link("help", "返回登录帮助"),
         );
         add(
           "forgot",
-          lead("重设密码", "输入已绑定的邮箱。") +
+          lead("重置密码", "请输入账户已验证的邮箱。") +
             form(
               "forgot",
               mail() +
-                `<div class="row">${link("password", "返回", "outline")}${submit("发送邮件")}</div>`,
+                `<div class="row">${link("password", "返回", "outline")}${submit("发送重置链接")}</div>`,
             ),
         );
       }
@@ -269,7 +273,7 @@ function panels(app: FrameApp, view: FrameView) {
               : "") +
               permissions(step.scopes) +
               hidden("accept", "true") +
-              `<div class="row"><button type="submit" form="cancel" class="outline">取消</button>${submit(step.scopes.length ? "允许并继续" : "继续登录")}</div>`,
+              `<div class="row"><button type="submit" form="cancel" class="outline">拒绝本次授权</button>${submit(step.scopes.length ? "允许并继续" : "继续登录")}</div>`,
           ),
       );
     }
@@ -278,7 +282,7 @@ function panels(app: FrameApp, view: FrameView) {
         "switch",
         lead(
           "切换账户？",
-          `切换后不会显示${identity ? esc(identity.name) : "当前账户"}的个人资料和私人草稿。其他站点保持登录。`,
+          `切换后将隐藏「${identity ? esc(identity.name) : "当前账户"}」的个人资料和私人草稿。其他站点保持登录。`,
         ) +
           form(
             "switch",
@@ -339,7 +343,7 @@ const script = `
       }catch{
         if(signal.aborted)return;
         abort();
-        status.textContent='未能使用通行密钥。请重试或选择其他登录方式。';
+        status.textContent='通行密钥登录未完成，请重试或换一种登录方式。';
         status.hidden=false;
       }
     };
@@ -378,7 +382,7 @@ const script = `
   });
   window.addEventListener('pageshow',event => {
     document.body.removeAttribute('aria-busy');
-    if (event.persisted) document.querySelector('article').textContent='请关闭并重新登录。';
+    if (event.persisted) document.querySelector('article').textContent='请关闭登录框，回到原应用重新登录。';
   });
 `;
 

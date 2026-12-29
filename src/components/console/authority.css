@@ -68,7 +68,7 @@
 .sa-line,
 .sa-panel > header,
 .sa-tabs,
-.sa-metrics a > div,
+.sa-metrics > :is(a, .sk-metric) > div,
 .sa-code,
 .sa-primary {
   display: flex;
@@ -159,7 +159,7 @@
 .sa-title,
 .sa-panel > header,
 .sa-line,
-.sa-metrics a > div,
+.sa-metrics > :is(a, .sk-metric) > div,
 .sa-code {
   justify-content: space-between;
 }
@@ -200,6 +200,7 @@
   background: var(--primary-hover);
 }
 .sa-panel,
+.sa-metrics > .sk-metric,
 .sa-metrics > a,
 .sa-main :where(.adm-page:not([data-section="overview"])) .adm-card {
   min-width: 0;
@@ -219,7 +220,7 @@
 .sa-panel > header h2 {
   font: 600 17px / 26px var(--font-sans);
 }
-.sa-panel :where(a, button:not([data-slot="button"])),
+.sa-panel :where(a:not(.sa-primary), button:not([data-slot="button"])),
 .sa-line button,
 .sa-code button {
   color: var(--primary);
@@ -249,7 +250,8 @@
   scrollbar-width: thin;
 }
 .sa-tabs > a,
-.sa-tabs > button {
+.sa-tabs > button,
+.sa-tabs > .sk-tab {
   font-weight: 500;
   border-bottom: 2px solid transparent;
   color: var(--muted-foreground);
@@ -267,14 +269,15 @@
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 16px;
 }
-.sa-metrics > a {
+.sa-metrics > a,
+.sa-metrics > .sk-metric {
   display: grid;
   gap: 5px;
 }
 .sa-metrics > a:hover {
   border-color: var(--primary);
 }
-.sa-metrics a > div {
+.sa-metrics > :is(a, .sk-metric) > div {
   color: var(--muted-foreground);
 }
 .sa-metrics strong {
@@ -479,13 +482,13 @@
   padding: 24px 0;
   text-align: center;
 }
-.sa-grid a.adm-app-link {
+.sa-grid .adm-app-link {
   align-items: start;
   flex-direction: column;
   gap: 4px;
   color: var(--foreground);
 }
-.sa-grid a.adm-app-link small {
+.sa-grid .adm-app-link small {
   font: 400 12px / 20px var(--font-mono);
 }
 .sa-code {
@@ -499,8 +502,8 @@
 }
 
 .sa-wizard,
-.sa-wizard button,
-.sa-wizard button span,
+.sa-wizard :is(button, .sk-step),
+.sa-wizard :is(button, .sk-step) span,
 .sa-options,
 .sa-preview-header,
 .sa-demo-account {
@@ -513,16 +516,16 @@
   padding: 4px;
   scrollbar-width: thin;
 }
-.sa-wizard button {
+.sa-wizard :is(button, .sk-step) {
   white-space: nowrap;
   gap: 8px;
   min-height: 36px;
   font-size: 13px;
 }
-.sa-wizard button:not(:last-child) {
+.sa-wizard :is(button, .sk-step):not(:last-child) {
   flex: 1;
 }
-.sa-wizard button:not(:last-child)::after {
+.sa-wizard :is(button, .sk-step):not(:last-child)::after {
   content: "";
   height: 1px;
   min-width: 14px;
@@ -530,7 +533,7 @@
   background: var(--border);
   margin-inline-start: 4px;
 }
-.sa-wizard button span {
+.sa-wizard :is(button, .sk-step) span {
   justify-content: center;
   width: 24px;
   height: 24px;
@@ -538,11 +541,11 @@
   background: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.sa-wizard button[aria-current="true"] {
+.sa-wizard :is(button, .sk-step)[aria-current="true"] {
   color: var(--primary);
   font-weight: 600;
 }
-.sa-wizard button[aria-current="true"] span {
+.sa-wizard :is(button, .sk-step)[aria-current="true"] span {
   background: var(--primary);
   color: var(--primary-foreground);
 }
@@ -705,7 +708,8 @@
     grid-template-columns: minmax(0, 1.4fr) minmax(262px, 1fr);
   }
   .sa-panel,
-  .sa-metrics > a {
+  .sa-metrics > a,
+  .sa-metrics > .sk-metric {
     padding: 19px;
   }
   .sa-tabs {
@@ -780,7 +784,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .sa-metrics > a {
+  .sa-metrics > a,
+  .sa-metrics > .sk-metric {
     padding: 15px;
   }
   .sa-metrics strong {
@@ -804,7 +809,8 @@
     padding: 16px;
   }
   .sa-tabs > a,
-  .sa-tabs > button {
+  .sa-tabs > button,
+  .sa-tabs > .sk-tab {
     min-height: 44px;
   }
   .sa-grid :is(table, tbody, tr) {
@@ -831,7 +837,7 @@
     min-width: 68px;
     text-align: left;
   }
-  .sa-grid a.adm-app-link {
+  .sa-grid .adm-app-link {
     align-items: flex-end;
   }
   .sa-buttons {
@@ -963,5 +969,35 @@
   }
   .sa-bar {
     gap: 8px;
+  }
+}
+
+.sk-plot {
+  height: 142px;
+}
+.sa-grid .sk-fill {
+  height: 0.66lh;
+}
+.sa-grid .sk-tag {
+  height: 24px;
+}
+.sa-grid .adm-app-link:not(a) {
+  display: grid;
+  gap: 4px;
+  width: min(100%, 16rem);
+}
+.sa-grid .adm-app-link:not(a) small {
+  line-height: 1.5;
+}
+.sk-region .sa-title > div:first-child:has(.sk-fill) {
+  min-width: min(100%, 18rem);
+}
+@media (max-width: 760px) {
+  .sa-grid .adm-app-link:not(a) {
+    width: 60%;
+    text-align: right;
+  }
+  .sk-region .sa-title:has(+ .sa-tabs) > div:first-child {
+    min-width: 100%;
   }
 }

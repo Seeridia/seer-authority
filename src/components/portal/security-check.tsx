@@ -16,7 +16,7 @@ export function SecurityCheck({ profile, remaining }: { profile: Profile; remain
       </a>
       <h1>安全检查</h1>
       <div className="ac-stack">
-        <Panel title={recent ? "确认新设备" : "登录设备"}>
+        <Panel title={recent ? "最近登录的设备" : "登录设备"}>
           <Row
             icon={<Icon name="monitor" />}
             href="/account/sessions"
@@ -84,9 +84,11 @@ export function SecurityCheck({ profile, remaining }: { profile: Profile; remain
             {profile.mfa && (
               <Panel title="恢复码">
                 <strong>
-                  {remaining === undefined ? "暂时无法读取余量" : `还剩 ${remaining} 个`}
+                  {remaining === undefined ? "暂时无法获取剩余数量" : `还剩 ${remaining} 个`}
                 </strong>
-                <p>无法使用验证器时，可用恢复码重新绑定。每个恢复码只能使用一次。</p>
+                <p>
+                  无法使用验证器时，可用恢复码重新绑定。每个恢复码只能用一次。生成新的一组后，旧码全部失效。
+                </p>
                 <More href="/account/security?edit=codes">生成新的恢复码</More>
               </Panel>
             )}

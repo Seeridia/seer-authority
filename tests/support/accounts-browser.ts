@@ -147,7 +147,7 @@ async function confirmPassword(page: Page, value: string, submit: string) {
   await page.locator("#new-password").fill(value);
   await again.fill(`${value}X`);
   await button(page, submit).click();
-  await page.getByText("两次输入的密码不一致，请重新确认。").waitFor();
+  await page.getByText("两次输入的密码不一致，请重新输入。").waitFor();
   assert.ok(await again.evaluate((node) => node === document.activeElement));
   assert.equal(writes, 0);
   await again.fill(value);
@@ -252,13 +252,13 @@ export async function accountBrowser(
     const dispatch = page.waitForResponse(
       (r) => new URL(r.url()).pathname === "/api/v1/identity/email/start",
     );
-    await button(page, "使用邮箱继续").click();
+    await button(page, "发送验证码").click();
     const { ticket } = await (await dispatch).json();
     assert.ok(typeof ticket === "string");
     await page.getByRole("heading", { name: "查看邮箱" }).waitFor();
     const confirmation = await mail.waitFor(email, "otp", 10000);
-    await otp(page, "code", confirmation.code, "继续");
-    await button(page, "继续").click();
+    await otp(page, "code", confirmation.code, "验证并继续");
+    await button(page, "验证并继续").click();
     await page.getByRole("heading", { name: "设置用户名" }).waitFor();
     assert.equal(await page.locator("#password").count(), 0);
     await safeScreenshot(page, "register-mobile");
@@ -337,7 +337,7 @@ export async function accountBrowser(
     await page.getByRole("heading", { name: "请查看新邮箱" }).waitFor();
     const change = await mail.waitFor(email, "change", 8000);
     await openMail(page, lab.origin, change, "确认新邮箱");
-    await button(page, "确认更换").click();
+    await button(page, "确认更换邮箱").click();
     await page.getByRole("heading", { name: "邮箱已更新" }).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me/sessions")).status), 403);
     assert.equal(new URL(page.url()).hash, "");
@@ -366,12 +366,12 @@ export async function accountBrowser(
     await recovery.locator("#address").waitFor();
     await safeScreenshot(recovery, "forgot-mobile");
     await recovery.locator("#address").fill(email);
-    await button(recovery, "发送邮件").click();
+    await button(recovery, "发送重置链接").click();
     const mailReset = await mail.waitFor(email, "reset", 8000);
     await openMail(recovery, lab.origin, mailReset, "重设密码");
     await recovery.locator("#new-password").waitFor();
     assert.equal(new URL(recovery.url()).hash, "");
-    await confirmPassword(recovery, randomBytes(20).toString("hex"), "保存并登录");
+    await confirmPassword(recovery, randomBytes(20).toString("hex"), "保存新密码");
     await recovery.waitForURL(`${lab.origin}/sign-in?mode=password`);
     await recovery.locator("#password").waitFor();
     await page.reload();
@@ -410,7 +410,7 @@ async function portalSettings(page: Page, lab: Lab, username: string) {
   await button(page, "收藏 Blog").waitFor();
   assert.equal(await page.getByText(/已登录|Blog-admin|Directory/).count(), 0);
   await search.fill("missing-test-app");
-  await page.getByText("没有符合条件的应用").waitFor();
+  await page.getByText("没有匹配的应用，试试更换关键词或切换分类").waitFor();
   await search.fill("blog");
   await button(page, "收藏 Blog").click();
   await button(page, "取消收藏 Blog").waitFor();
@@ -524,7 +524,7 @@ async function credentialBrowser(
     await setManagerLock(username, true);
     await submit("使用通行密钥", "passkey/login", 202);
     await page.waitForURL((url) => url.pathname === "/sign-in/factor");
-    await page.getByText("没有可用的验证方式。").waitFor();
+    await page.getByText("当前没有可用的验证方式，请稍后再试。").waitFor();
     assert.equal(await page.locator("#code").count(), 0);
     assert.equal(await button(page, "验证").count(), 0);
     const original = page.url();
@@ -611,14 +611,14 @@ async function credentialBrowser(
     assert.ok(await proceed.isDisabled());
     await other.getByRole("checkbox", { name: "我已单独保存续接码" }).check();
     await proceed.click();
-    await other.getByRole("heading", { name: "验证新设备" }).waitFor();
+    await other.getByRole("heading", { name: "确认新验证器" }).waitFor();
     await other.route(
       "**/api/v1/identity/factor/cancel",
       (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }),
       { times: 1 },
     );
     await button(other, "取消设置").click();
-    await other.getByText("暂时无法取消，请稍后重试。").waitFor();
+    await other.getByText("无法确认设置是否已取消，请稍后重试。").waitFor();
     await button(other, "取消设置").click();
     await other.waitForURL(`${lab.origin}/sign-in`);
     phase("resume after cancellation");
@@ -629,7 +629,7 @@ async function credentialBrowser(
     await other.locator("#proof-pw").fill(phrase);
     await other.locator("#continuation-code").fill(continuation);
     await button(other, "继续恢复").click();
-    await other.getByRole("heading", { name: "验证新设备" }).waitFor();
+    await other.getByRole("heading", { name: "确认新验证器" }).waitFor();
     // Move only the page clock past the deadline while the request is in flight.
     let overBoundary = false;
     await other.route(
@@ -671,7 +671,7 @@ async function credentialBrowser(
 }
 
 async function enrollDevice(page: Page) {
-  await page.getByRole("heading", { name: /^(验证新设备|开启双重验证)$/ }).waitFor();
+  await page.getByRole("heading", { name: /^(确认新验证器|开启双重验证)$/ }).waitFor();
   await page.getByText("手动输入设置密钥", { exact: true }).click();
   const key = await page.locator("details code").innerText();
   const device = new TOTP({ secret: Secret.fromBase32(key) });
@@ -773,13 +773,13 @@ async function remoteLogout(
     await page.locator("#proof-pw").fill(phrase);
     await button(page, "验证并退出").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    await page.getByText(/本地退出状态尚未确认/).waitFor();
+    await page.getByText(/无法确认应用内是否已退出/).waitFor();
     const access = await remote.reload();
     assert.equal(access?.status(), 401);
     await remote.goto(`${lab.origin}/account/security`);
     await remote.waitForURL(`${lab.origin}/sign-in`);
 
-    await page.getByText("没有其他在线设备").waitFor();
+    await page.getByText("没有其他已登录的设备").waitFor();
     assert.equal(await page.getByRole("button", { name: /^Chrome · .*本机/ }).count(), 1);
     assert.equal(
       await page.evaluate(

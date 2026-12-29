@@ -139,10 +139,10 @@ export async function demonstrate(
       await page.waitForURL(`${lab.origin}/sign-in`);
       await command("l");
       await page.locator("#address").fill("demo@example.test");
-      await page.getByRole("button", { name: "使用邮箱继续" }).click();
+      await page.getByRole("button", { name: "发送验证码" }).click();
       await page.getByRole("heading", { name: "查看邮箱" }).waitFor();
       await command("m");
-      await page.getByRole("button", { name: "继续", exact: true }).click();
+      await page.getByRole("button", { name: "验证并继续", exact: true }).click();
       await page.locator("#username").fill("demo_member");
       await page.getByRole("button", { name: "创建账户" }).click();
       await page.getByRole("button", { name: "进入个人中心" }).click();

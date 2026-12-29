@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Placeholder } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
@@ -225,4 +226,44 @@ export function shortTime(iso: string) {
             day: "numeric",
           });
   return `${day} ${date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
+
+export function AccountRows({ count = 2, badge = false }: { count?: number; badge?: boolean }) {
+  return (
+    <div className="ac-rows">
+      {Array.from({ length: count }, (_, index) => index + 1).map((slot) => (
+        <div key={slot}>
+          <div className="ac-row">
+            <Placeholder className="ac-tile" />
+            <Detail title={<Placeholder />} detail={<Placeholder className="sk-sub" />} />
+            {badge && <Placeholder className="sk-tag" />}
+            <Placeholder className="sk-icon" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AppPlaceholders({ shortcuts }: { shortcuts: boolean }) {
+  return (
+    <div className={shortcuts ? "ac-app-grid ac-shortcuts" : "ac-app-grid"}>
+      {[1, 2, 3].map((key) => (
+        <div key={key} className="ac-card">
+          <div className="ac-app-launch">
+            <Placeholder className="ac-tile" />
+            <span className="ac-icon-go">
+              <Placeholder className="sk-icon" />
+            </span>
+            <strong>
+              <Placeholder />
+            </strong>
+            <span className="ac-app-info">
+              <Placeholder className="sk-sub" />
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }

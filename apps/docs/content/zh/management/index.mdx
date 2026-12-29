@@ -9,7 +9,7 @@ description: 用个人访问令牌发送第一个请求，确认脚本可以访�
 
 ## 设置环境变量 [#environment]
 
-在 Bash 中把示例地址换成你的私网 HTTPS 入口。输入令牌时不会回显，关闭终端后需重新设置。
+在 Bash 中将 `SEER_URL` 设为私网管理入口的 HTTPS 地址。保留非默认端口，省略 `/api/auth`、`/api/management/v1` 等路径。输入令牌时不会回显，新开终端后需重新设置。
 
 <ManagementExample name="environment" />
 
@@ -21,4 +21,8 @@ description: 用个人访问令牌发送第一个请求，确认脚本可以访�
 
 ## 请求失败 [#errors]
 
-401 请检查令牌是否有效。403 请核对来源、应用范围和[操作权限](/management/permissions#scopes)。404 请检查私网入口，不要跟随重定向。
+- `401` 检查令牌是否已过期、暂停或撤销。
+- `403` 核对请求来源、应用范围和[操作权限](/management/permissions#scopes)。
+- `404` 确认请求到达私网管理入口。自托管版的公网入口对管理 API 返回 `404`。
+
+发送管理请求时不要跟随重定向。

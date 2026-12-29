@@ -227,16 +227,16 @@ async function interaction(
     case "invalid_credentials":
       view = {
         step,
-        error: "登录信息有误，请重新验证。",
+        error: "登录失败。请核对登录信息，或换一种登录方式。",
         panel: action === "login" ? "password" : undefined,
       };
       break;
     case "invalid_challenge":
     case "invalid_code":
-      view.error = "验证码无效或已使用，请输入新验证码。";
+      view.error = "验证未通过，请重试。若使用验证码，请输入最新的 6 位数字。";
       break;
     case "expired_code":
-      view = { step, error: "验证码已失效，请重新发送。" };
+      view = { step, error: "邮箱验证已失效。请重新输入邮箱，获取新验证码。" };
       break;
     case "username_unavailable":
       view.error = "用户名已被使用，请换一个。";
@@ -411,7 +411,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
       {
         panel: "unavailable",
         retry: !post && !limited,
-        error: limited ? "尝试次数过多，请稍后重试。" : undefined,
+        error: limited ? "尝试次数过多，登录暂时受限。" : undefined,
       },
       limited ? 429 : 503,
     );

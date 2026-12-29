@@ -14,7 +14,7 @@ import { Status } from "./status";
 import { Spinner } from "./ui/spinner";
 import { VerificationForm } from "./verification";
 
-const expiredMessage = "请回到原应用重新发起登录，并在同一浏览器中完成验证。";
+const expiredMessage = "请回到原应用重新登录，并在同一浏览器中完成验证。";
 type Action = DisplayStep["stage"] | "switch" | "cancel";
 type Props = {
   last?: import("@/server/identity/portal-events").LoginMethod;
@@ -106,13 +106,11 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
             result.status === 401
               ? payload.securityKey
                 ? "安全密钥验证未通过，请重新登录。"
-                : "验证码无效或已用过，请重新登录。"
+                : "一次性密码验证未通过，请重新登录。"
               : problem(result.status),
           );
         else
-          setIssue(
-            result.status === 401 ? "登录失败，请检查邮箱、用户名和密码。" : problem(result.status),
-          );
+          setIssue(result.status === 401 ? "登录失败，请核对账户和密码。" : problem(result.status));
       } else {
         const result = await fetch("/api/v1/interaction", {
           method: "POST",
@@ -132,13 +130,13 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
         else if (action === "totp" && response.code === "invalid_challenge")
           setIssue(
             payload.securityKey
-              ? "未能验证安全密钥，请重试或选择其他可用方式。"
-              : "验证码无效或已用过，请输入新的验证码。",
+              ? "安全密钥验证未通过，请重试或换一种验证方式。"
+              : "验证码无效或已用过，请输入验证器生成的新验证码。",
           );
         else if (action === "login" && response.code === "invalid_request")
           setIssue("请输入有效的邮箱或用户名。");
         else if (action === "login" && response.code === "invalid_credentials")
-          setIssue("登录失败，请检查邮箱、用户名和密码。");
+          setIssue("登录失败，请核对账户和密码。");
         else setTerminal(expiredMessage);
       }
     } catch {
@@ -384,7 +382,9 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
     );
   const after = !emailOnly && (
     <>
-      {!known && (mail || github) && <p className="auth-hint">首次登录时将创建账户。</p>}
+      {!known && (mail || github) && (
+        <p className="auth-hint">还没有账户？验证后可设置用户名并注册。</p>
+      )}
       {known === "email" && (
         <div className="method-choices">
           {git}

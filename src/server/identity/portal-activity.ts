@@ -13,7 +13,10 @@ const summaries = {
   "session.revoke-self": ["退出设备", "已结束所选设备的登录会话"],
   "session.revoke-others": ["退出其他设备", "本机仍保持登录"],
   "app.access": ["应用访问", "应用访问检查已完成"],
-  "application.logout": ["退出应用", "仅结束所选设备上此应用的访问"],
+  "application.logout": [
+    "结束应用访问",
+    "已结束所选设备对该应用的访问。无法确认应用内是否已退出。",
+  ],
   "session.revoke-all": ["退出所有设备", "所有设备都需要重新登录"],
   "account.register": ["创建账户", "已建立 SEER 账户"],
   "account.recovery": ["恢复账户", "已开始重新设置验证器"],
@@ -41,10 +44,10 @@ const filter = z.strictObject({
   before: z.uuid().optional(),
 });
 const methods = {
-  email: { allowed: "使用邮箱验证码登录", denied: "邮箱验证未通过" },
-  github: { allowed: "使用 GitHub 登录", denied: "GitHub 验证未通过" },
-  passkey: { allowed: "使用通行密钥登录", denied: "通行密钥验证未通过" },
-  password: { allowed: "使用密码登录", denied: "密码验证未通过" },
+  email: { allowed: "使用邮箱验证码登录", denied: "邮箱验证码登录未成功" },
+  github: { allowed: "使用 GitHub 登录", denied: "GitHub 登录未成功" },
+  passkey: { allowed: "使用通行密钥登录", denied: "通行密钥登录未成功" },
+  password: { allowed: "使用密码登录", denied: "密码登录未成功" },
 };
 const kinds = Object.keys(summaries);
 const applications = [
@@ -123,7 +126,7 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
         title = method
           ? methods[method][decision === "denied" ? "denied" : "allowed"]
           : decision === "denied"
-            ? "登录验证未通过"
+            ? "登录未成功"
             : label;
       }
       if (app)
@@ -131,7 +134,7 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
           action === "app.access"
             ? `请求访问 ${app}`
             : action === "application.logout"
-              ? `退出 ${app}`
+              ? `结束对 ${app} 的访问`
               : action === "consent.withdraw"
                 ? `撤回 ${app} 的授权`
                 : action === "consent.allow"

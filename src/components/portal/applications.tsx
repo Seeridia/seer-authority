@@ -16,6 +16,8 @@ import {
   useResource,
 } from "@/components/workspace";
 import {
+  AccountRows,
+  AppPlaceholders,
   fullTime,
   Icon,
   More,
@@ -84,7 +86,7 @@ function GrantDialog({
         key,
         version: grant.version,
       });
-      refresh(`已撤销 ${grant.name} 的授权。应用本地退出尚未确认。`);
+      refresh(`已撤回 ${grant.name} 的授权。无法确认应用内是否已退出。`);
     } catch (error) {
       setIssue(explain(error));
       setStale(
@@ -101,7 +103,7 @@ function GrantDialog({
         title={`撤回 ${grant.name} 的授权？`}
         close={close}
         busy={busy}
-        description={`${grant.name} 将不能再读取你的${scopeNames(grant)}。已发表的内容不会删除。其他应用不受影响。`}
+        description={`撤回后，${grant.name} 在所有设备上都无法再从 SEER 读取你的${scopeNames(grant)}。应用内可能仍保持登录。已发表的内容不会删除，其他应用不受影响。`}
       >
         <form onSubmit={revoke} method="post">
           {issue && <Notice danger message={issue} />}
@@ -110,7 +112,7 @@ function GrantDialog({
               重新加载授权
             </Button>
           ) : (
-            <TaskActions busy={busy} label="确认撤销" cancel={close} destructive />
+            <TaskActions busy={busy} label="确认撤回" cancel={close} destructive />
           )}
         </form>
       </Task>
@@ -119,7 +121,7 @@ function GrantDialog({
     <Task
       title={grant.name}
       close={close}
-      description="你已同意此应用访问以下账户资料。再次授权仍需通过应用的访问检查。"
+      description="你已允许此应用读取以下资料。再次授权时，仍需满足应用的访问条件。"
     >
       <dl className="ac-properties">
         {grant.host && (
@@ -144,7 +146,7 @@ function GrantDialog({
           关闭
         </Button>
         <Button variant="destructive" onClick={() => setKey(crypto.randomUUID())}>
-          撤销授权
+          撤回授权
         </Button>
       </DialogFooter>
     </Task>
@@ -161,29 +163,31 @@ export function Consents() {
       {notice && <Notice message={notice} />}
       <div className="ac-columns ac-consents">
         <Panel title="已授权的应用">
-          {!resource.data || resource.error ? (
-            <Loading {...resource} />
-          ) : !resource.data.items.length ? (
-            <Nothing title="没有已授权的应用" />
-          ) : (
-            <div className="ac-rows">
-              {resource.data.items.map((grant) => (
-                <div key={grant.version} className="ac-grant">
-                  <Row
-                    label={`管理授权 ${grant.name}`}
-                    icon={<AppIcon application={grant.application} />}
-                    title={grant.name}
-                    detail={scopeNames(grant)}
-                    trailing={<StatusBadge tone="info">查看</StatusBadge>}
-                    onClick={() => select(grant)}
-                  />
+          <Loading {...resource} skeleton={<AccountRows count={3} badge />}>
+            {resource.data &&
+              !resource.error &&
+              (!resource.data.items.length ? (
+                <Nothing title="没有已授权的应用" />
+              ) : (
+                <div className="ac-rows">
+                  {resource.data.items.map((grant) => (
+                    <div key={grant.version} className="ac-grant">
+                      <Row
+                        label={`管理授权 ${grant.name}`}
+                        icon={<AppIcon application={grant.application} />}
+                        title={grant.name}
+                        detail={scopeNames(grant)}
+                        trailing={<StatusBadge tone="info">查看</StatusBadge>}
+                        onClick={() => select(grant)}
+                      />
+                    </div>
+                  ))}
                 </div>
               ))}
-            </div>
-          )}
+          </Loading>
         </Panel>
         <Panel title="撤回后会怎样？">
-          <p>应用不能再读取新资料。已提交的文章和评论仍由该应用保存。</p>
+          <p>应用无法再从 SEER 获取你的资料。已提交的文章和评论仍由应用保存。</p>
           <More href="/account/activity">查看账户活动</More>
         </Panel>
       </div>
@@ -204,7 +208,7 @@ export function Consents() {
 
 function status(app: Client) {
   if (app.status === "private") return "需要连接私网";
-  if (app.status === "verification") return "需要验证";
+  if (app.status === "verification") return "需要双重验证";
   return "可访问";
 }
 function usage(app: Client) {
@@ -264,7 +268,7 @@ function Conditions({ app, close }: { app: Client; close: () => void }) {
     >
       {app.entry && (
         <Button nativeButton={false} render={<a href={app.entry} rel="noreferrer" />}>
-          前往应用验证
+          前往应用
         </Button>
       )}
       <DialogFooter>
@@ -351,69 +355,76 @@ function Launcher({ profile }: { profile?: Profile }) {
         </div>
       )}
       {issue && <Notice message={issue} danger />}
-      {!resource.data || resource.error ? (
-        <Loading {...resource} />
-      ) : !items.length ? (
-        <Nothing
-          title={
-            profile?.changing
-              ? "邮箱变更待确认"
-              : all.length
-                ? "没有符合条件的应用"
-                : "暂无可用应用"
-          }
-        />
-      ) : (
-        <div className={profile ? "ac-app-grid" : "ac-app-grid ac-shortcuts"}>
-          {items.map((app) => (
-            <div className="ac-card" key={app.id}>
-              <Launch app={app} open={() => select(app)} />
-              {profile && (
-                <button
-                  type="button"
-                  className="ac-star"
-                  aria-pressed={app.favorite}
-                  aria-label={`${app.favorite ? "取消收藏" : "收藏"} ${app.name}`}
-                  disabled={busy}
-                  onClick={() => save(app)}
-                >
-                  <Star size={17} strokeWidth={app.favorite ? 2.6 : 1.65} />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {profile && (
-        <Panel title="最近使用">
-          {recent.length > 0 && !resource.error ? (
-            <div className="ac-rows">
-              {recent.map((app) => (
-                <Row
-                  key={app.id}
-                  icon={
-                    app.iconPixels ? (
-                      <AppMark pixels={app.iconPixels} />
-                    ) : (
-                      <AppIcon application={app.application} restricted={app.proofRequired} />
-                    )
-                  }
-                  title={app.name}
-                  detail={app.lastUsedAt && shortTime(app.lastUsedAt)}
-                  trailing={
-                    <StatusBadge tone={app.status === "available" ? "success" : "warning"}>
-                      {status(app)}
-                    </StatusBadge>
-                  }
-                  href={app.status === "available" && app.entry ? app.entry : undefined}
-                  onClick={() => select(app)}
-                />
+      <Loading {...resource} skeleton={<AppPlaceholders shortcuts={!profile} />}>
+        {resource.data &&
+          !resource.error &&
+          (!items.length ? (
+            <Nothing
+              title={
+                profile?.changing
+                  ? "新邮箱待确认，应用授权已暂停"
+                  : all.length
+                    ? "没有匹配的应用，试试更换关键词或切换分类"
+                    : "暂无可用应用"
+              }
+            />
+          ) : (
+            <div className={profile ? "ac-app-grid" : "ac-app-grid ac-shortcuts"}>
+              {items.map((app) => (
+                <div className="ac-card" key={app.id}>
+                  <Launch app={app} open={() => select(app)} />
+                  {profile && (
+                    <button
+                      type="button"
+                      className="ac-star"
+                      aria-pressed={app.favorite}
+                      aria-label={`${app.favorite ? "取消收藏" : "收藏"} ${app.name}`}
+                      disabled={busy}
+                      onClick={() => save(app)}
+                    >
+                      <Star size={17} strokeWidth={app.favorite ? 2.6 : 1.65} />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
-          ) : (
-            <p>暂无使用记录</p>
+          ))}
+      </Loading>
+      {profile && (
+        <Panel title="最近使用">
+          {!resource.error && (
+            <Loading {...resource} skeleton={<AccountRows count={1} badge />}>
+              {resource.data &&
+                (recent.length > 0 ? (
+                  <div className="ac-rows">
+                    {recent.map((app) => (
+                      <Row
+                        key={app.id}
+                        icon={
+                          app.iconPixels ? (
+                            <AppMark pixels={app.iconPixels} />
+                          ) : (
+                            <AppIcon application={app.application} restricted={app.proofRequired} />
+                          )
+                        }
+                        title={app.name}
+                        detail={app.lastUsedAt && shortTime(app.lastUsedAt)}
+                        trailing={
+                          <StatusBadge tone={app.status === "available" ? "success" : "warning"}>
+                            {status(app)}
+                          </StatusBadge>
+                        }
+                        href={app.status === "available" && app.entry ? app.entry : undefined}
+                        onClick={() => select(app)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p>暂无使用记录</p>
+                ))}
+            </Loading>
           )}
-          <More href="/account/consents">管理授权资料</More>
+          <More href="/account/consents">管理资料授权</More>
         </Panel>
       )}
       {selected && <Conditions app={selected} close={() => select(undefined)} />}

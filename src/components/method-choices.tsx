@@ -55,7 +55,7 @@ export function MethodChoices({ value, change, personal }: Options) {
         <Info aria-hidden="true" />
         {personal
           ? "首选方式不可用时，会显示当前允许的其他方式。"
-          : "此设置只影响显示顺序，不会停用其他验证方式，也不会覆盖用户的个人选择。"}
+          : "仅调整默认显示顺序，不会停用其他验证方式，也不会覆盖个人偏好。"}
       </div>
     </>
   );

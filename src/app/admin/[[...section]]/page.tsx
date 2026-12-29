@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AccountLinks } from "@/components/account-link";
 import { Console } from "@/components/console/console";
 import { type Admin, nav, type Section } from "@/components/console/model";
+import { WorkspacePreview } from "@/components/workspace-shell";
 import { getRuntime } from "@/server/runtime";
 
 export const metadata = { title: "管理控制台" };
@@ -30,9 +31,14 @@ export default async function Page({ params }: { params: Promise<{ section?: str
   );
   const initial = check.ok ? ((await check.json()) as Admin) : undefined;
   const code = check.ok ? "" : (await check.json()).code;
-  return (
+  const content = (
     <AccountLinks origin={settings.origin}>
       <Console page={section as Section} id={id} admin={initial} code={code} />
     </AccountLinks>
+  );
+  return process.env.NODE_ENV === "development" ? (
+    <WorkspacePreview>{content}</WorkspacePreview>
+  ) : (
+    content
   );
 }

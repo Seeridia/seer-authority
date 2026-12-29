@@ -187,7 +187,7 @@ export function ProfileSettings({
           <form className="ac-stack" method="post" onSubmit={submit}>
             <div className="ac-row ac-profile-heading">
               <Initial name={name} avatar={avatar} />
-              <Detail title="头像" detail="建议上传正方形图片。" />
+              <Detail title="头像" detail="图片会自动居中裁剪为正方形。" />
               <input
                 hidden
                 type="file"
@@ -204,7 +204,7 @@ export function ProfileSettings({
                   try {
                     setAvatar(await crop(file));
                   } catch {
-                    setIssue("请使用 5 MB 以内的 PNG、JPEG 或 WebP 图片。");
+                    setIssue("无法使用这张图片。请换用不超过 5 MB 的 PNG、JPEG 或 WebP 图片。");
                   } finally {
                     setBusy(false);
                   }
@@ -255,7 +255,7 @@ export function ProfileSettings({
                 disabled={busy}
                 onChange={(e) => setUsername(e.target.value)}
               />
-              <p>允许使用 3–30 个字母、数字、点和下划线。修改后账户标识不变。</p>
+              <p>限 3–30 个字符，可用英文字母、数字、点和下划线。字母会转为小写，账户标识不变。</p>
             </Field>
             <div className="ac-actions">
               <Button
@@ -278,8 +278,8 @@ export function ProfileSettings({
           <Panel title="联系邮箱">
             <p>
               {profile.changing
-                ? "新邮箱待确认。"
-                : profile.email || "尚未添加。验证后的邮箱也能用于登录。"}
+                ? "请到新邮箱查收确认邮件。"
+                : profile.email || "尚未添加邮箱。验证后可用邮箱验证码登录。"}
             </p>
             {profile.mail || profile.changing ? (
               <More href={mailPath}>{email}</More>
@@ -296,7 +296,7 @@ export function ProfileSettings({
                 detail={
                   profile.mail
                     ? profile.confirmed
-                      ? "新设备登录时通知我。"
+                      ? "在新设备或新浏览器登录时接收邮件提醒。"
                       : "验证邮箱后可开启。"
                     : "暂未启用邮件服务。"
                 }

@@ -14,7 +14,7 @@ export function permission(t: Pick<TokenView, "scopes" | "apps">) {
 export function audience(t: Pick<TokenView, "apps">, apps: TokenList["apps"]) {
   return (
     t.apps?.map((id) => apps.find((a) => a.id === id)?.name ?? "已移除的应用").join("、") ??
-    "所有应用"
+    "所有应用（含新增应用）"
   );
 }
 export function displayDate(value: string | null) {

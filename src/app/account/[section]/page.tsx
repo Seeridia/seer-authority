@@ -4,6 +4,7 @@ import { AccountPortal } from "@/components/portal/portal";
 import { type Profile, type Section, sections } from "@/components/portal/sections";
 import { loadSecurity } from "@/components/portal/security-page";
 import { Unavailable } from "@/components/status";
+import { WorkspacePreview } from "@/components/workspace-shell";
 import { getRuntime } from "@/server/runtime";
 
 export const metadata = { title: "个人中心" };
@@ -47,7 +48,7 @@ export default async function Page({
     Date.now() - Date.parse(info.createdAt) < 300_000;
   const security = active === "security" ? await loadSecurity(h, edit === "check") : undefined;
   if (security === null) return <Unavailable />;
-  return (
+  const content = (
     <AccountPortal
       key={info.context}
       section={active as Section}
@@ -56,5 +57,10 @@ export default async function Page({
       security={security}
       edit={edit}
     />
+  );
+  return process.env.NODE_ENV === "development" ? (
+    <WorkspacePreview>{content}</WorkspacePreview>
+  ) : (
+    content
   );
 }

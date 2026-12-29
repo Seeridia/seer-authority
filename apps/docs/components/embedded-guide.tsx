@@ -30,7 +30,7 @@ export function EmbeddedGuide({ lang }: { lang: Lang }) {
       {!contracts[release].embedded ? (
         <p>
           {zh
-            ? "同页登录需要 SDK 0.2.0 或更高版本。"
+            ? "要使用同页登录，请切换到 SDK 0.2.0 或更高版本。"
             : "Choose SDK 0.2.0 or later to use embedded sign-in."}
         </p>
       ) : (
@@ -113,7 +113,7 @@ if (session.status === 'authenticated') {
               ? "先核对网站来源、浏览器支持和可用的登录方式。"
               : "Check the parent origin, browser support and available sign-in methods."}{" "}
             <DocLink href={url(lang, "identity") + "#availability"}>
-              {zh ? "排查" : "Troubleshoot"}
+              {zh ? "查看同页登录条件" : "Check embedded sign-in requirements"}
             </DocLink>
           </p>
         </>
@@ -188,7 +188,7 @@ export function Playground({ lang }: { lang: Lang }) {
       </div>
       <div className="actions">
         <label>
-          {zh ? "语言" : "Language"}{" "}
+          {zh ? "预览语言" : "Preview language"}{" "}
           <select
             value={language}
             onChange={(e) => change(e.target.value as Lang)}
@@ -198,7 +198,7 @@ export function Playground({ lang }: { lang: Lang }) {
           </select>
         </label>
         <label>
-          {zh ? "状态" : "State"}{" "}
+          {zh ? "初始状态" : "Initial state"}{" "}
           <select
             value={Number(denied)}
             onChange={(e) => deny(e.target.value === "1")}
@@ -214,8 +214,8 @@ export function Playground({ lang }: { lang: Lang }) {
       <details>
         <summary>
           {zh
-            ? "复制布局设置（开发版）"
-            : "Copy layout settings (development build)"}
+            ? "查看布局代码（开发版）"
+            : "View layout code (development build)"}
         </summary>
         <Code lang={lang} compact title="React">
           {'<SignInCard mode="embedded" layout="' +

@@ -29,6 +29,15 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Placeholder } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useResource } from "@/components/workspace";
 import { cn } from "@/lib/utils";
 import type { Page } from "./model";
@@ -328,4 +337,104 @@ export function useList<T>(
 
 export function fields(form: HTMLFormElement) {
   return Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, String(value)]));
+}
+
+export function FieldPlaceholders({ labels }: { labels: string[] }) {
+  return <Details items={labels.map((label) => [label, <Placeholder key={label} />])} />;
+}
+export function RowPlaceholders({
+  count = 3,
+  people = false,
+  status = false,
+}: {
+  count?: number;
+  people?: boolean;
+  status?: boolean;
+}) {
+  return (
+    <div className="adm-rows">
+      {Array.from({ length: count }, (_, index) => index + 1).map((slot) => (
+        <div key={slot} className="adm-row">
+          <Placeholder className={people ? "sk-face" : "adm-tile"} />
+          <span className="adm-label">
+            <strong>
+              <Placeholder />
+            </strong>
+            <small>
+              <Placeholder className="sk-sub" />
+            </small>
+          </span>
+          {status && <Placeholder className="sk-tag" />}
+          <Placeholder className="sk-icon" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The loaded tables share these headings and the same column visibility rules.
+export const tableColumns = {
+  users: ["账户", "平台角色", "权限组", "双重验证", "最近登录", "账户状态"],
+  events: ["时间", "操作人", "操作", "对象", "结果", "事件编号"],
+  apps: ["应用 / 客户端 ID", "访问条件", "网络", "双重验证", "个人中心", "状态", "凭据交付"],
+};
+export function TablePlaceholder({ kind }: { kind: keyof typeof tableColumns | "recent" }) {
+  const recent = kind === "recent";
+  const columns = recent ? tableColumns.events.slice(0, 5) : tableColumns[kind];
+  const rows = recent ? 3 : kind === "apps" ? 4 : kind === "events" ? 8 : 7;
+  return (
+    <Table className={"adm-table adm-" + kind}>
+      <TableHeader className={recent ? "sr-only" : undefined}>
+        <TableRow>
+          {columns.map((label) => (
+            <TableHead key={label}>{label}</TableHead>
+          ))}
+          <TableHead />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {[1, 2, 3, 4, 5, 6, 7, 8].slice(0, rows).map((row) => (
+          <TableRow key={row}>
+            {columns.map((label, index) => (
+              <TableCell key={label}>
+                {index === 0 && (kind === "apps" || kind === "users") ? (
+                  <span className="adm-person">
+                    <Placeholder className={kind === "users" ? "sk-face" : "adm-tile"} />
+                    <span className="adm-label">
+                      <strong>
+                        <Placeholder />
+                      </strong>
+                      <small>
+                        <Placeholder className="sk-sub" />
+                      </small>
+                    </span>
+                  </span>
+                ) : (!recent && index === 0) || (index === 2 && kind === "events") ? (
+                  <span className="adm-label">
+                    <strong>
+                      <Placeholder />
+                    </strong>
+                    <small className={index === 2 ? "adm-narrow" : undefined}>
+                      <Placeholder className="sk-sub" />
+                    </small>
+                  </span>
+                ) : (
+                  <Placeholder
+                    className={
+                      ["双重验证", "账户状态", "状态", "结果"].includes(label)
+                        ? "sk-tag"
+                        : undefined
+                    }
+                  />
+                )}
+              </TableCell>
+            ))}
+            <TableCell>
+              <Placeholder className="sk-icon" />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 }

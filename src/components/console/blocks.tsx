@@ -158,7 +158,7 @@ export function CopyValue({ value }: { value: string }) {
             await navigator.clipboard.writeText(value);
             set("已复制");
           } catch {
-            set("请选中后复制");
+            set("复制失败，请手动复制");
           }
           setTimeout(() => set(""), 1800);
         }}

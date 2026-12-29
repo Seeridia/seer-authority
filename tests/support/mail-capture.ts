@@ -29,7 +29,7 @@ const titles = {
   "password-changed": "密码已更改",
   "email-changed": "邮箱已更改",
   "factor-changed": "安全验证方式已更改",
-  "new-login": "新设备登录提醒",
+  "new-login": "登录提醒",
 } satisfies Record<Kind, string>;
 
 function certificate() {

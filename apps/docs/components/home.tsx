@@ -33,7 +33,7 @@ export function Home({ lang }: { lang: Lang }) {
   ].join("\n");
   const routes = [
     ["identity","fingerprint",label(lang,"identity"),zh ? "注册和关联账户" : "Create or link an account"],
-    ["access","shield",label(lang,"access"),zh ? "设置谁可以登录" : "Choose who can sign in"],
+    ["access","shield",label(lang,"access"),zh ? "设置谁可以访问应用" : "Choose who can access the app"],
     [api.embedded?"embedded":"components","panels",api.embedded ? (zh ? "同页登录" : "Embedded sign-in") : label(lang,"components"),zh ? (api.embedded?"在当前页面完成登录":"预览登录组件") : "Preview the sign-in controls"],
     ["self-host","server",label(lang,"self-host"),zh ? "部署和升级 SEER" : "Deploy and upgrade SEER"],
   ];
@@ -51,12 +51,12 @@ export function Home({ lang }: { lang: Lang }) {
     <div className="playground">
       <div className="home-code">
         {[[zh ? "终端":"Terminal",install],["Login.jsx",snippet]].map(([name,value],index)=>
-          <figure className="code" key={name}><figcaption>{!index && <Terminal size={17}/>}{name}<CopyButton lang={lang} action={zh ? "复制" : "Copy"}/></figcaption>
+          <figure className="code" key={name}><figcaption>{!index && <Terminal size={17}/>}{name}<CopyButton lang={lang} action={zh ? (index ? "复制代码" : "复制命令") : (index ? "Copy code" : "Copy commands")}/></figcaption>
           <pre tabIndex={0}><code>{index ? value.split(/("[^"]*"|\b(?:import|from|export|function|return|SignInButton)\b)/).map((part,i)=> i%2 ?
             <span key={i} className={part.startsWith('"')?"literal":part==="SignInButton"?"component":"import"}>{part}</span> : part) : value}</code></pre></figure>)}
       </div>
       {api.embedded ? <SignInDemo lang={lang}/> : <section className="demo-stage"><div className="demo-panel">
-        <h2>SDK {release}</h2><p>{zh ? "此版本支持弹窗和整页登录。同页登录需要 0.2.0 或更高版本。" : "This release supports popup and redirect. Embedded sign-in requires 0.2.0 or later."}</p>
+        <h2>SDK {release}</h2><p>{zh ? "此版本支持弹窗和整页登录。要预览同页登录，请切换到 SDK 0.2.0 或更高版本。" : "This version supports popup and redirect sign-in. Choose SDK 0.2.0 or later to preview embedded sign-in."}</p>
         <DocLink className="button primary" href={guide}>{label(lang,"quickstarts")}<Asset name="primary-arrow"/></DocLink>
       </div></section>}
     </div>

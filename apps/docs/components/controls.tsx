@@ -36,7 +36,7 @@ export function ThemeToggle({ lang, text = false }: { lang: Lang; text?: boolean
       root.dataset.theme = theme;
       savePreference("seer-docs-theme", theme);
     }}>
-    {text ? <><span className="light">{zh ? "使用深色" : "Use dark mode"}</span><span className="dark">{zh ? "使用浅色" : "Use light mode"}</span></> : <Asset name="moon"/>}
+    {text ? <><span className="light">{zh ? "使用深色模式" : "Use dark mode"}</span><span className="dark">{zh ? "使用浅色模式" : "Use light mode"}</span></> : <Asset name="moon"/>}
   </button>;
 }
 
@@ -49,6 +49,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const [panel, setPanel] = useState<"search" | "menu" | "settings">("search");
   const [index, setIndex] = useState<SearchItem[]>();
   const [failed, setFailed] = useState(false);
+  const searchRequest = useRef(0);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [shortcuts, setShortcuts] = useState<string>();
@@ -57,7 +58,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const menu = zh ? "站点导航" : "Site navigation";
   const close = () => dialog.current?.close();
   const controller = process.env.NEXT_PUBLIC_CONSOLE_URL;
-  const consoleLink = <a href={controller || url(lang, "manage")}>{zh ? "控制台" : "Console"}<Asset name="external"/></a>;
+  const consoleLink = <a href={controller || url(lang, "manage")}>{zh ? "应用管理" : "Administration"}<Asset name="external"/></a>;
   const language = <DocLink className="language" href={url(target, path)} hrefLang={target} lang={target} aria-label={zh ? "English" : "中文"}
     onClick={e => {
       const params = new URLSearchParams(document.getElementById("route-link")?.dataset.query);
@@ -78,11 +79,16 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
       else { input.current?.focus(); input.current?.select(); }
     });
     if (next !== "search" || index) return;
+    const request = ++searchRequest.current;
     setFailed(false);
     fetch(prefix + "/search.json").then(response => {
       if (!response.ok) throw new Error();
       return response.json();
-    }).then(setIndex).catch(() => setFailed(true));
+    }).then(entries => {
+      if (request === searchRequest.current) setIndex(entries);
+    }).catch(() => {
+      if (request === searchRequest.current) setFailed(true);
+    });
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -153,7 +159,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
         </> : <>
           <div className="search-input">
             <Asset name="search"/>
-            <input ref={input} aria-label={search} placeholder={zh ? "搜索标题、包名或错误码" : "Search titles, packages or error codes"}
+            <input ref={input} aria-label={search} placeholder={zh ? "搜索标题、包名或错误码" : "Title, package name or error code"}
               role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list"
               aria-activedescendant={results.length ? "result-" + active : undefined}
               value={query} onChange={e => update(e.target.value)}
@@ -167,7 +173,7 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
                 document.getElementById("result-" + next)?.scrollIntoView({ block: "nearest" });
               }}/>
           </div>
-          <div className="result-count" role="status"><span>{String(results.length).padStart(2, "0")}</span>{zh ? "搜索结果" : "Search results"}</div>
+          {index && !failed && <div className="result-count" role="status"><span>{String(results.length).padStart(2, "0")}</span>{zh ? "搜索结果" : "Search results"}</div>}
           <div role="listbox" id="results" aria-label={zh ? "搜索结果" : "Search results"}>
             {results.map(({ entry }, i) => (
               <DocLink id={"result-" + i} key={i} role="option" aria-selected={i === active} tabIndex={-1}
@@ -182,11 +188,11 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
             ))}
           </div>
           {!results.length && <div className="empty" role="status">
-            {failed ? <button className="button" onClick={() => open("search")}>{zh ? "索引加载失败，重试" : "Index unavailable. Retry"}</button> :
+            {failed ? <button className="button" onClick={() => open("search")}>{zh ? "搜索索引加载失败，重试" : "Search failed to load. Try again"}</button> :
               index ? <>
                 <h2>{zh ? "没有找到相关内容" : "No matching pages"}</h2>
-                <p>{zh ? "试试「登录方式」或「账户关联」。" : "Try “sign-in” or “account linking”."}</p>
-                <div className="actions"><button className="button" onClick={() => open("menu")}>{zh ? "查看目录" : "Browse docs"}</button>
+                <p>{zh ? "试试更短的关键词，比如「回调地址」或「FastAPI」。" : "Try a shorter search, like “callback” or “FastAPI”."}</p>
+                <div className="actions"><button className="button" onClick={() => open("menu")}>{zh ? "打开目录" : "Browse docs"}</button>
                   <button className="button primary" onClick={() => { update(""); input.current?.focus(); }}>{zh ? "清空搜索" : "Clear search"}</button></div>
               </> : (zh ? "正在加载…" : "Loading…")}
           </div>}
@@ -205,7 +211,7 @@ export function CopyButton({ lang, query, page, value, action, icon = "code-copy
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
   const link = query !== undefined;
   const text = state === "done" ? (zh ? "已复制" : "Copied") : state === "failed" ? (zh ? "请手动复制" : "Copy manually")
-    : page ? (zh ? "复制页面链接" : "Copy page link") : link ? (zh ? "复制路径链接" : "Copy guide link") : action ?? (zh ? "复制代码" : "Copy code");
+    : page ? (zh ? "复制页面链接" : "Copy page link") : link ? (zh ? "复制指南链接" : "Copy guide link") : action ?? (zh ? "复制代码" : "Copy code");
   useEffect(() => {
     if (state === "idle") return;
     const timer = setTimeout(() => setState("idle"), 1600);
@@ -229,7 +235,7 @@ export function CopyButton({ lang, query, page, value, action, icon = "code-copy
       if (!content) return;
       try { await navigator.clipboard.writeText(content); setState("done"); }
       catch {
-        if (link || page || value) window.prompt(text, content);
+        if (link || page || value) window.prompt(zh ? "自动复制失败，请手动复制以下内容。" : "Couldn’t copy to the clipboard. Copy the text below.", content);
         else if (code) window.getSelection()?.selectAllChildren(code);
         setState("failed");
       }

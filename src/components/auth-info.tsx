@@ -125,7 +125,7 @@ export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) 
       <DialogContent className="auth-dialog">
         <DialogHeader>
           <DialogTitle>{recovery ? "无法使用原来的登录方式？" : "登录遇到问题？"}</DialogTitle>
-          <DialogDescription>请选择你为这个账户设置过的登录方式。</DialogDescription>
+          <DialogDescription>请选择你还能使用的验证方式。</DialogDescription>
         </DialogHeader>
         <div className="auth-help-list">
           {mail && recovery && (
@@ -133,7 +133,7 @@ export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) 
               href={`/sign-in${suffix}${suffix ? "&" : "?"}mode=email`}
               icon={<Mail size={18} />}
               title="邮箱已验证"
-              detail="使用已有邮箱登录。"
+              detail="用已验证的邮箱接收登录验证码。"
             />
           )}
           {github && (
@@ -141,7 +141,7 @@ export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) 
               href={`/sign-in${suffix}`}
               icon={<span className="github-mark" aria-hidden="true" />}
               title={recovery ? "使用过 GitHub" : "只用过 GitHub"}
-              detail="在登录页选择 GitHub。"
+              detail="在登录页选择 GitHub，用原来的账户登录。"
             />
           )}
           {mail && !recovery && (
@@ -149,14 +149,14 @@ export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) 
               href={`/forgot-password${suffix}`}
               icon={<Mail size={18} />}
               title="忘记密码"
-              detail="通过已验证的邮箱重设。"
+              detail="用已验证的邮箱接收密码重置链接。"
             />
           )}
           <HelpLink
             href={recover}
             icon={recovery ? <KeyRound size={18} /> : <ShieldCheck size={18} />}
             title={recovery ? "曾保存恢复码" : "无法使用验证器"}
-            detail="使用未用过的恢复码重新绑定验证器。"
+            detail="用当前密码和一枚未使用的恢复码重新绑定验证器。"
           />
         </div>
         {!recovery && (

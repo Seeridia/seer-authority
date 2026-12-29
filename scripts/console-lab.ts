@@ -322,7 +322,7 @@ async function main() {
         const failure = page.waitForResponse((r) => r.url().endsWith("/identity/sign-in"));
         await button(page, "登录").click();
         assert.equal((await failure).status(), 401);
-        await page.getByText("登录失败，请检查邮箱、用户名和密码。", { exact: true }).waitFor();
+        await page.getByText("登录失败，请核对账户和密码。", { exact: true }).waitFor();
         mark("administrator center login");
         await page.locator("#email").fill(op.email);
         await page.locator("#password").fill(op.password);
@@ -472,7 +472,7 @@ async function main() {
         const revokeStep = Math.floor(Date.now() / 30_000) + 1;
         await page.locator("#one-time").fill(otp.generate({ timestamp: revokeStep * 30_000 }));
         await button(page, "验证并确认").click();
-        await page.getByText("没有活跃设备", { exact: true }).waitFor();
+        await page.getByText("该账户没有已登录的设备", { exact: true }).waitFor();
         assert.equal(
           await authority.auth.api.getSession({ headers: new Headers({ cookie: target.cookie }) }),
           null,
@@ -670,13 +670,13 @@ async function main() {
           changedId,
         ]);
         await button(page, "核对配置").click();
-        await button(page, "确认变更").click();
+        await button(page, "更新配置").click();
         await button(page, "刷新记录").click();
         await button(page, "编辑配置").click();
         assert.notEqual(await page.locator("#app-name").inputValue(), "Blog 内容管理");
         mark("explicit application edits share recent management verification");
         await button(page, "核对配置").click();
-        await page.getByText("配置没有变化。").waitFor();
+        await page.getByText("配置没有变化，无需保存。").waitFor();
         for (const [width, name] of [
           [1280, "Blog 管理后台"],
           [390, "Blog 编辑部"],
@@ -703,7 +703,7 @@ async function main() {
             (r) =>
               r.url().endsWith(`/admin/clients/${changedId}`) && r.request().method() === "PATCH",
           );
-          await button(page, "确认变更").click();
+          await button(page, "更新配置").click();
           const updated = await change;
           assert.equal(updated.status(), 200);
           assert.deepEqual(updated.request().postDataJSON(), { name });
@@ -742,7 +742,7 @@ async function main() {
               (r) =>
                 r.url().endsWith(`/admin/clients/${changedId}`) && r.request().method() === "PATCH",
             );
-            await button(page, "确认变更").click();
+            await button(page, "更新配置").click();
             return response;
           };
           await edit("Blog 投稿管理");
@@ -852,6 +852,32 @@ async function main() {
                 await picker.getByRole("button", { name: "取消", exact: true }).click();
               }
               await page.getByRole("radio", { name: "同页登录" }).check();
+              // Old values remain visible while refreshing. A check must wait for both reads.
+              await button(page, "检查接入").click();
+              const slower = width === 360 ? "policies" : "clients";
+              const faster = slower === "clients" ? "policies" : "clients";
+              let resume!: () => void;
+              const hold = new Promise<void>((resolve) => {
+                resume = resolve;
+              });
+              await page.route(
+                `${origin}/api/v1/admin/${slower}`,
+                async (route) => {
+                  await hold;
+                  await route.continue();
+                },
+                { times: 1 },
+              );
+              const first = page.waitForResponse(`${origin}/api/v1/admin/${faster}`);
+              try {
+                await button(page, "检查配置").click();
+                assert.ok((await first).ok());
+                await page.getByRole("heading", { name: "正在检查接入配置…" }).waitFor();
+                assert.ok(await button(page, "正在检查…").isDisabled());
+              } finally {
+                resume();
+              }
+              await button(page, "重新检查").waitFor();
               await button(page, "预览登录").click();
               await button(page, "手机").click();
               await button(page, "深色").click();
@@ -929,8 +955,8 @@ async function main() {
           .getByRole("button", { name: /^管理授权/ })
           .first()
           .click();
-        await button(page, "撤销授权").click();
-        await button(page, "确认撤销").click();
+        await button(page, "撤回授权").click();
+        await button(page, "确认撤回").click();
         await page.getByText("没有已授权的应用").waitFor();
         await page.goto(`${origin}/account/profile`);
         await page.locator("#display-name").fill("林清");

@@ -1,4 +1,4 @@
-import { languages, previewVersion, sdkVersions, type SearchItem } from "@/lib/navigation";
+import { isPreviewVersion, languages, previewVersion, sdkReleases, sdkVersions, type SearchItem } from "@/lib/navigation";
 import { frontends, backends, matrix, backend, frontend, install, previewInstall, previewPackages, pythonInstall } from "@/lib/examples";
 import contracts from "@/lib/sdk-contract.json";
 import { paths, readPage } from "@/lib/source";
@@ -10,7 +10,7 @@ const managementKeywords: Record<string, string> = {
   "management#verify": "PAT Authorization Bearer SEER_URL SEER_TOKEN /api/management/v1/me",
   "management/mcp#manual": "npx @seeridia/authority-mcp stdio mcp.json mcpServers SEER_TOKEN",
   "management/sdk#list": "@seeridia/authority-management createManagement listApps ManagementError",
-  "management/sdk#python": "seer-authority==0.4.0 Python ManagementClient list_apps",
+  "management/sdk#python": `seer-authority==${previewVersion} Python ManagementClient list_apps`,
   "verification#security-keys": "WebAuthn FIDO2",
   "verification#preference": "OTP TOTP",
 };
@@ -28,23 +28,16 @@ export function GET() {
       const query = slug === "quickstarts" ? "?pair=react-express" : undefined;
       entries.push({ lang, slug, id, title, heading, body, query });
     }
-    const releases = {
-      "0.4.0": ["layout-release", zh ? "登录布局与主题" : "Sign-in layout and theme"],
-      "0.3.0": ["management-release", zh ? "管理 SDK 预发布版" : "Management SDK prerelease"],
-      "0.2.0": ["embedded-release", zh ? "同页登录" : "Embedded sign-in"],
-      "0.1.4": ["brand-kit", zh ? "品牌资源" : "Brand assets"],
-      "0.1.0": ["preview-release", zh ? "公开预览" : "Public preview"],
-    };
     for (const version of sdkVersions) {
       const api = contracts[version];
       const title = "SDK " + version;
       function add(slug: string, id: string, heading: string, body: string) {
         entries.push({ lang, slug, id, heading, body, title, version, query: "?version=" + version });
       }
-      const [id, body] = releases[version];
-      entries.push({ lang, slug: "releases", id, heading: title, title: zh ? "更新日志" : "Changelog",
-        body, version, query: "?version=" + version });
-      if (version === previewVersion || version === "0.3.0") {
+      const note = sdkReleases[version];
+      entries.push({ lang, slug: "releases", id: note.id, heading: title, title: zh ? "更新日志" : "Changelog",
+        body: note[lang], version, query: "?version=" + version });
+      if (isPreviewVersion(version)) {
         add("releases", "selected-release", zh ? "预发布版归档" : "Prerelease archives", "GitHub Releases npm @next PyPI SHA256SUMS");
         for (const pkg of previewPackages(version)) {
           const aliases = pkg.id === "python" ? ["seer-authority[fastapi]==" + version] : [];

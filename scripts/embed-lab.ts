@@ -84,7 +84,7 @@ async function decide(
   await button(page, "允许并继续").waitFor();
   const profile = page.getByRole("switch", { name: "名称和头像" });
   if (action !== "deny" && (await profile.count())) await profile.check();
-  await button(page, action === "deny" ? "取消" : "允许并继续").click();
+  await button(page, action === "deny" ? "拒绝本次授权" : "允许并继续").click();
 }
 
 async function exercise(
@@ -560,9 +560,9 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   if (process.env.P0_SCREENSHOTS === "1")
     await page.screenshot({ path: ".p0/blog-inline.png", animations: "disabled" });
   phase = "same-page keyboard help";
-  const help = frame.getByRole("button", { name: "我只用过 GitHub" });
+  const help = frame.getByRole("button", { name: "只用过 GitHub？" });
   await help.press("Enter");
-  await frame.getByText("请先绑定原账户，避免重复注册。").waitFor();
+  await frame.getByText("请为原账户添加登录方式，避免重复注册。").waitFor();
   phase = "same-page cancel";
   await clickFrameButton(frame.getByRole("button", { name: "保留草稿并关闭" }));
   await page.locator("iframe").waitFor({ state: "detached" });
@@ -634,10 +634,10 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
   await page.route("**/embed/session", (route) => route.abort(), { times: 1 });
   await approve();
-  await page.getByText("尚未确认登录").waitFor();
+  await page.getByText("无法确认本站登录状态").waitFor();
   assert.equal(await button(page, "发表评论").count(), 0);
   assert.equal(await draft.inputValue(), "");
-  await button(page, "重新检查").click();
+  await button(page, "重新检查登录状态").click();
   await page.getByText(`@${other.name}`, { exact: true }).waitFor();
   assert.equal(await draft.inputValue(), "");
   assert.deepEqual(calls, ["comment"]);

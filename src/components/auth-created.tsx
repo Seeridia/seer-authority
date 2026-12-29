@@ -23,7 +23,7 @@ export function CreatedAccount({
         {denied
           ? "当前账户无法访问此应用。你可以切换账户，或联系应用管理员。"
           : appName && consent
-            ? `你可以登录 ${appName}。其他应用可能需要管理员开通。`
+            ? `你可以访问 ${appName}，请先确认授权。其他应用可能需要管理员开通。`
             : "你可以在个人中心管理登录方式和应用。"}
       </Status>
       {appName && (
@@ -33,7 +33,7 @@ export function CreatedAccount({
           </span>
           <span className="account-row-content">
             <bdi>{appName}</bdi>
-            <small>{denied ? "当前账户无法访问" : consent ? "可访问" : "继续验证"}</small>
+            <small>{denied ? "当前账户无法访问" : consent ? "待确认授权" : "继续验证"}</small>
           </span>
           {consent && <CircleCheck size={18} className="text-success" aria-hidden="true" />}
           <ChevronRight size={16} aria-hidden="true" />

@@ -22,7 +22,7 @@ const templates: Record<Mail["kind"], { title: string; body: string; path?: stri
   },
   github: {
     title: "确认绑定 GitHub",
-    body: "请在 5 分钟内用发起关联的浏览器确认。若非本人操作，请立即检查账户安全设置。",
+    body: "请在 5 分钟内用发起关联的浏览器确认。若非本人操作，请立即从常用入口登录 SEER，检查账户安全设置。",
     path: "/account/confirm-github",
   },
   change: {
@@ -38,8 +38,8 @@ const templates: Record<Mail["kind"], { title: string; body: string; path?: stri
   "password-changed": { title: "密码已更改", body: "你的账户已设置新密码。" },
   "email-changed": { title: "邮箱已更改", body: "你的账户已更换登录邮箱。" },
   "new-login": {
-    title: "新设备登录提醒",
-    body: "你的 SEER 账户刚刚在新的浏览器或设备上登录。你可以在个人中心的「设备与会话」中查看并退出陌生设备。",
+    title: "登录提醒",
+    body: "请核对本次登录的时间和设备。你可以在个人中心的「设备与会话」中退出陌生设备。",
   },
   "factor-changed": { title: "安全验证方式已更改", body: "你的账户已更新安全验证方式。" },
 };
@@ -63,7 +63,7 @@ function render(message: Mail, origin: string) {
   } = otp
     ? {
         title: "验证你的邮箱",
-        body: "请在 5 分钟内回到发起验证的页面输入验证码。",
+        body: "请回到发起验证的页面输入最新验证码。验证码有效期最长为 5 分钟。绑定邮箱时，重发不会延长有效期。",
         path: undefined,
       }
     : templates[message.kind];
@@ -99,7 +99,7 @@ function render(message: Mail, origin: string) {
   const note = otp
     ? "验证码仅供本人使用，请勿转发。没有申请验证码？请忽略这封邮件。"
     : url
-      ? "链接仅供本人使用，请勿转发。若非本人操作，请忽略这封邮件。"
+      ? "链接仅供本人使用，请勿转发。若非本人操作，请勿打开链接。"
       : "若非本人操作，请立即从常用入口登录 SEER Authority，检查账户安全设置并联系管理员。";
   const subject = `SEER Authority · ${title}`;
   const text = [subject, otp && `验证码为 ${message.code}。`, body, url, note]

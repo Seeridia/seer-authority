@@ -1,4 +1,5 @@
 "use client";
+
 import {
   ArrowRight,
   Boxes,
@@ -12,7 +13,7 @@ import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Loading, useResource, when } from "@/components/workspace";
 import { useSnapshot } from "./blocks";
-import { Task } from "./common";
+import { RowPlaceholders, Task } from "./common";
 import { decisions, type Event, type Page } from "./model";
 
 function Results() {
@@ -78,40 +79,40 @@ function Results() {
             document.querySelector<HTMLAnchorElement>(".sa-hits a")?.click();
         }}
       />
-      {!data ? (
-        <Loading {...snapshot} />
-      ) : (
-        <div className="sa-hits">
-          {entries.map(({ title, hint, href, kind, icon: Icon }) => (
-            <a href={href} key={href}>
-              <Icon />
-              <span>
-                {title}
-                <small>
-                  {kind}　{hint}
-                </small>
-              </span>
-              <ArrowRight />
-            </a>
-          ))}
-          {records?.map((row) => (
-            <a href={"/admin/audit?requestId=" + encodeURIComponent(row.requestId)} key={row.id}>
-              <History />
-              <span>
-                {row.requestId}
-                <small>
-                  {when(row.at)} · {row.targetName ?? row.target ?? "访问记录"}
-                </small>
-              </span>
-              {decisions[row.decision]}
-            </a>
-          ))}
-          {term && audit.error && <small>暂时无法搜索活动记录。</small>}
-          {records && !records.length && !entries.length && (
-            <p role="status">没有匹配的结果。请换个关键词。</p>
-          )}
-        </div>
-      )}
+      <Loading {...snapshot} skeleton={<RowPlaceholders count={2} />}>
+        {data && (
+          <div className="sa-hits">
+            {entries.map(({ title, hint, href, kind, icon: Icon }) => (
+              <a href={href} key={href}>
+                <Icon />
+                <span>
+                  {title}
+                  <small>
+                    {kind}　{hint}
+                  </small>
+                </span>
+                <ArrowRight />
+              </a>
+            ))}
+            {records?.map((row) => (
+              <a href={"/admin/audit?requestId=" + encodeURIComponent(row.requestId)} key={row.id}>
+                <History />
+                <span>
+                  {row.requestId}
+                  <small>
+                    {when(row.at)} · {row.targetName ?? row.target ?? "审计事件"}
+                  </small>
+                </span>
+                {decisions[row.decision]}
+              </a>
+            ))}
+            {term && audit.error && <small>暂时无法搜索审计日志，请稍后重试。</small>}
+            {records && !records.length && !entries.length && (
+              <p role="status">没有匹配的结果。请换个关键词。</p>
+            )}
+          </div>
+        )}
+      </Loading>
     </>
   );
 }
