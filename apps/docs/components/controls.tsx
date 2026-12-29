@@ -47,13 +47,14 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<"search" | "menu" | "settings">("search");
-  const [index, setIndex] = useState<SearchItem[]>();
-  const [failed, setFailed] = useState(false);
+  const [index, setIndex] = useState<SearchItem[] | "loading" | "failed">();
+  const ready = Array.isArray(index);
+  const pending = index === "loading";
   const searchRequest = useRef(0);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [shortcuts, setShortcuts] = useState<string>();
-  const results = match(index ?? [], query, lang, release);
+  const results = ready ? match(index, query, lang, release) : [];
   const search = zh ? "搜索文档" : "Search docs";
   const menu = zh ? "站点导航" : "Site navigation";
   const close = () => dialog.current?.close();
@@ -78,16 +79,16 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
       if (next !== "search") dialog.current?.querySelector<HTMLButtonElement>(".close")?.focus();
       else { input.current?.focus(); input.current?.select(); }
     });
-    if (next !== "search" || index) return;
+    if (next !== "search" || ready) return;
     const request = ++searchRequest.current;
-    setFailed(false);
+    setIndex("loading");
     fetch(prefix + "/search.json").then(response => {
       if (!response.ok) throw new Error();
       return response.json();
     }).then(entries => {
-      if (request === searchRequest.current) setIndex(entries);
+      if (request === searchRequest.current) setIndex(Array.isArray(entries) ? entries : "failed");
     }).catch(() => {
-      if (request === searchRequest.current) setFailed(true);
+      if (request === searchRequest.current) setIndex("failed");
     });
   }
   useEffect(() => {
@@ -173,8 +174,17 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
                 document.getElementById("result-" + next)?.scrollIntoView({ block: "nearest" });
               }}/>
           </div>
-          {index && !failed && <div className="result-count" role="status"><span>{String(results.length).padStart(2, "0")}</span>{zh ? "搜索结果" : "Search results"}</div>}
-          <div role="listbox" id="results" aria-label={zh ? "搜索结果" : "Search results"}>
+          {(ready || pending) && <div className="result-count" role="status">
+            {pending ? (zh ? "正在加载搜索结果…" : "Loading search results…") :
+              <><span>{String(results.length).padStart(2, "0")}</span>{zh ? "搜索结果" : "Search results"}</>}
+          </div>}
+          <div role="listbox" id="results" aria-label={zh ? "搜索结果" : "Search results"} aria-busy={pending}>
+            {pending && Array.from({length: 9}, (_, i) => (
+              <div key={i} className="result-placeholder" aria-hidden="true" inert>
+                <span className="tile"/>
+                <div><span/><small/></div>
+              </div>
+            ))}
             {results.map(({ entry }, i) => (
               <DocLink id={"result-" + i} key={i} role="option" aria-selected={i === active} tabIndex={-1}
                 href={url(entry.lang, entry.slug) + (entry.query ?? "") + (entry.id ? "#" + entry.id : "")}
@@ -187,14 +197,15 @@ export function Controls({ lang, path, children }: { lang: Lang; path: string; c
               </DocLink>
             ))}
           </div>
-          {!results.length && <div className="empty" role="status">
-            {failed ? <button className="button" onClick={() => open("search")}>{zh ? "搜索索引加载失败，重试" : "Search failed to load. Try again"}</button> :
-              index ? <>
-                <h2>{zh ? "没有找到相关内容" : "No matching pages"}</h2>
-                <p>{zh ? "试试更短的关键词，比如「回调地址」或「FastAPI」。" : "Try a shorter search, like “callback” or “FastAPI”."}</p>
-                <div className="actions"><button className="button" onClick={() => open("menu")}>{zh ? "打开目录" : "Browse docs"}</button>
-                  <button className="button primary" onClick={() => { update(""); input.current?.focus(); }}>{zh ? "清空搜索" : "Clear search"}</button></div>
-              </> : (zh ? "正在加载…" : "Loading…")}
+          {index === "failed" && <div className="empty">
+            <p role="alert">{zh ? "暂时无法加载搜索结果。请检查网络连接后重试。" : "Couldn’t load search results. Check your connection and try again."}</p>
+            <button type="button" className="button" onClick={() => open("search")}>{zh ? "重新加载" : "Try again"}</button>
+          </div>}
+          {ready && !results.length && <div className="empty" role="status">
+            <h2>{zh ? "没有找到相关内容" : "No matching pages"}</h2>
+            <p>{zh ? "试试更短的关键词，比如「回调地址」或「FastAPI」。" : "Try a shorter search, like “callback” or “FastAPI”."}</p>
+            <div className="actions"><button className="button" onClick={() => open("menu")}>{zh ? "打开目录" : "Browse docs"}</button>
+              <button className="button primary" onClick={() => { update(""); input.current?.focus(); }}>{zh ? "清空搜索" : "Clear search"}</button></div>
           </div>}
           <button type="button" className="close" onClick={close}>{zh ? "关闭搜索" : "Close search"}</button>
         </>}

@@ -30,6 +30,10 @@ function mark(name: string) {
   phase = name;
 }
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+// Placeholders share the layout classes. Wait for real content before checking links or capturing a view.
+function waitForContent(page: Page, selector: string) {
+  return page.locator(`${selector}:not(.sk-region *)`).filter({ visible: true }).first().waitFor();
+}
 async function capture(page: Page, name: string) {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -349,8 +353,8 @@ async function main() {
         assert.equal(apps.status(), 200);
         const consoleEntry = page.locator('a[href="/admin"]');
         await consoleEntry.waitFor();
-        await page.locator(".ac-recent .ac-rows").first().waitFor();
-        await page.locator(".ac-hero").first().waitFor();
+        await waitForContent(page, ".ac-recent .ac-rows");
+        await waitForContent(page, ".ac-hero");
         const shortcuts = page.locator(".ac-app-grid a");
         await shortcuts.first().waitFor();
         assert.equal(await shortcuts.first().getAttribute("href"), "https://blog.example.test/");
@@ -817,7 +821,7 @@ async function main() {
           ] as const) {
             mark(`viewport ${width} ${route}`);
             await page.goto(origin + route);
-            await page.locator(selector).filter({ visible: true }).first().waitFor();
+            await waitForContent(page, selector);
             if (route === "/admin/policies") {
               await button(page, "管理默认策略").click();
               await button(page, "修改默认访问").waitFor();
@@ -831,7 +835,7 @@ async function main() {
               await button(page, "放弃更改").click();
               assert.equal(await option.isChecked(), original);
               await button(page, "返回目录").click();
-              await page.locator(".sa-graph").waitFor();
+              await waitForContent(page, ".sa-graph");
             }
             if (route === "/admin/setup") {
               const apps = page.locator(".sa-split select").first();
@@ -933,7 +937,7 @@ async function main() {
             }
             if (route === "/admin/clients") {
               await page.locator(".adm-app-link").filter({ hasText: examples.board.name }).click();
-              await page.locator(".sa-graph").waitFor();
+              await waitForContent(page, ".sa-graph");
               await capture(page, `application-${width}`);
               for (const name of ["访问控制", "登录与安全", "用户与会话", "日志", "接入配置"]) {
                 await page
@@ -941,7 +945,7 @@ async function main() {
                   .first()
                   .getByRole("link", { name, exact: true })
                   .click();
-                await page.locator(".sa-panel").first().waitFor();
+                await waitForContent(page, ".sa-panel");
                 await capture(page, `app-${name}-${width}`);
               }
               await button(page, "编辑配置").click();
@@ -963,7 +967,7 @@ async function main() {
         await button(page, "保存").click();
         await page.getByText("个人资料已更新。").waitFor();
         await page.goto(`${origin}/admin`);
-        await page.locator(".adm-metrics").waitFor();
+        await waitForContent(page, ".adm-metrics");
         await page.evaluate(() => {
           document.documentElement.style.fontSize = "200%";
         });
@@ -991,7 +995,7 @@ async function main() {
         const verified = page.waitForResponse((r) => r.url().endsWith("/admin/session/verify"));
         await button(page, "进入管理控制台").click();
         assert.equal((await verified).status(), 200);
-        await page.locator(".adm-metrics").waitFor();
+        await waitForContent(page, ".adm-metrics");
         mark("default method draft and keyboard cancellation");
         await page.goto(`${origin}/admin/settings`);
         await button(page, "设置默认方式").click();

@@ -340,6 +340,41 @@ test("MCP configuration and agent prompt copy only synthetic, offline instructio
   expect(unexpected).toEqual([]);
 });
 
+test("search reserves space, keeps focus and recovers from an unavailable index", async ({ page }) => {
+  await page.route("**/search.json", route => route.abort("failed"), { times: 1 });
+  await page.goto("./");
+  await page.getByRole("button", { name: "搜索文档" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("暂时无法加载搜索结果");
+
+  const hold = Promise.withResolvers();
+  await page.route("**/search.json", async route => {
+    await hold.promise;
+    await route.continue();
+  }, { times: 1 });
+  const input = dialog.getByRole("combobox");
+  const list = dialog.getByRole("listbox");
+  await input.fill("Vue FastAPI");
+  let top;
+  try {
+    await dialog.getByRole("button", { name: "重新加载" }).click();
+    await expect(input).toBeFocused();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(list.getByRole("option")).toHaveCount(0);
+    await expect(dialog.getByRole("status")).toHaveText("正在加载搜索结果…");
+    await expect(input).toHaveValue("Vue FastAPI");
+    await input.clear();
+    await page.evaluate(() => document.fonts.ready);
+    top = (await input.boundingBox()).y;
+  } finally {
+    hold.resolve();
+  }
+  await expect(list.getByRole("option").first()).toBeVisible();
+  await expect(list).toHaveAttribute("aria-busy", "false");
+  await expect(input).toBeFocused();
+  expect(Math.abs((await input.boundingBox()).y - top)).toBeLessThanOrEqual(1);
+});
+
 test("bilingual offline index handles keyboard, error codes, package names and framework pairs", async ({ page }) => {
   await page.goto("./");
   await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
