@@ -39,7 +39,7 @@ jobs:
           [[ "$code" == 404 ]] || { echo 'Expected an unpublished version.' >&2; exit 1; }
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
           echo "BUILD_ID=${GITHUB_SHA:0:24}" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ghcr.io
