@@ -15,7 +15,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { appKey, exactCallback } from "@/server/admin/client-input";
 import { Choice, Details, Task } from "./common";
-import { type AppConfig, type Client, type Group, groupLabel, scopeNames } from "./model";
+import {
+  type AppConfig,
+  type Apps,
+  type Client,
+  type Group,
+  groupLabel,
+  scopeNames,
+} from "./model";
 import { useAdmin } from "./proof";
 
 type Conditions = Pick<AppConfig, "purpose" | "private" | "group" | "listed">;
@@ -33,18 +40,19 @@ export function Policy({ item, groups }: { item: Conditions; groups?: Group[] })
   );
 }
 
-function defaults(client?: Client, preset?: AppConfig) {
+function defaults(limits: Apps["registrationLimits"], client?: Client, preset?: AppConfig) {
   const source = client ?? preset;
+  const policy = source ?? limits?.policy;
   return {
     application: source?.application ?? "",
-    environment: client?.environment ?? "production",
+    environment: client?.environment ?? limits?.environment ?? "production",
     name: source?.name ?? "",
     uri: client?.redirectUris[0] ?? preset?.callbacks[0] ?? "",
     scopes: source?.scopes ?? ["openid"],
-    purpose: source?.purpose ?? "reader",
-    group: source?.group ?? null,
-    private: source?.private ?? false,
-    listed: source?.listed ?? false,
+    purpose: policy?.purpose ?? "reader",
+    group: policy?.group ?? null,
+    private: policy?.private ?? false,
+    listed: policy?.listed ?? false,
   };
 }
 
@@ -52,6 +60,7 @@ export function ClientEditor({
   registered,
   available,
   clients,
+  limits,
   groups,
   client,
   close,
@@ -59,6 +68,7 @@ export function ClientEditor({
   registered?: (id: string) => void;
   available: AppConfig[];
   clients: Client[];
+  limits: Apps["registrationLimits"];
   groups?: Group[];
   client?: Client;
   close: () => void;
@@ -67,7 +77,7 @@ export function ClientEditor({
   const [review, setReview] = useState(false);
   const [error, setError] = useState("");
   const [presetKey, selectPreset] = useState(client?.managed ? "" : (client?.application ?? ""));
-  const [draft, save] = useState(() => defaults(client));
+  const [draft, save] = useState(() => defaults(limits, client));
   const { application, environment, name, uri, scopes, group, purpose, listed } = draft;
   const preset = available.find((item) => item.application === presetKey);
   const strict = purpose === "admin";
@@ -85,7 +95,10 @@ export function ClientEditor({
   );
   const inUse = (url: string) =>
     clients.some((item) => item.id !== client?.id && item.redirectUris.includes(url));
-  const presets = available.filter((item) => item.callbacks.some((url) => !inUse(url)));
+  const taken = (key: string) => clients.some((item) => item.application === key);
+  const presets = available.filter(
+    (item) => (!limits || !taken(item.application)) && item.callbacks.some((url) => !inUse(url)),
+  );
   const reserved = (url: string) => available.some((item) => item.callbacks.includes(url));
   const patch = (value: Partial<typeof draft>) => save({ ...draft, ...value });
 
@@ -93,6 +106,8 @@ export function ClientEditor({
     e.preventDefault();
     if (!appKey.test(application) || !appKey.test(environment))
       return setError("应用标识和环境都须以小写字母开头，只能用小写字母、数字和连字符。");
+    if (limits && !client && taken(application))
+      return setError("此应用标识已登记，请换一个标识。");
     if (!preset && available.some((item) => item.application === application))
       return setError("该标识已为预设应用保留。请选择有可用回调地址的预设应用，或换一个标识。");
     if (!name.trim()) return setError("请输入显示名称。");
@@ -111,7 +126,7 @@ export function ClientEditor({
       ...(client?.name !== name.trim() && { name: name.trim() }),
       ...(client?.redirectUris[0] !== uri && { redirectUris: [uri] }),
       ...(changedScopes && { scopes }),
-      ...(!preset && policyChanged && { policy }),
+      ...(!limits && !preset && policyChanged && { policy }),
     };
     if (!Object.keys(body).length) return setError("配置没有变化，无需保存。");
     confirm({
@@ -156,13 +171,17 @@ export function ClientEditor({
     <Task
       open
       close={close}
-      title={client ? "编辑配置" : review ? "设置访问策略" : "登记应用"}
+      title={client ? "编辑配置" : review ? (limits ? "核对准入条件" : "设置访问策略") : "登记应用"}
       description={
         client
-          ? `${application} / ${environment} · 修改回调地址、授权范围、准入条件或入口显示设置需重新验证身份。`
+          ? limits
+            ? `${application} / ${environment} · 修改回调地址或授权范围需重新验证身份。`
+            : `${application} / ${environment} · 修改回调地址、授权范围、准入条件或入口显示设置需重新验证身份。`
           : review
             ? `${name} · ${environment}`
-            : "自定义应用可用同一标识登记多个环境。每个客户端都需独立的回调地址和凭据。"
+            : limits
+              ? "每个应用标识只能登记一次。自定义应用使用固定的准入条件，登记时需重新验证身份。"
+              : "自定义应用可用同一标识登记多个环境。每个客户端都需独立的回调地址和凭据。"
       }
     >
       <form onSubmit={submit} className="adm-form" onChange={() => setError("")}>
@@ -186,7 +205,7 @@ export function ClientEditor({
                           (row) => row.application === e.target.value,
                         );
                         selectPreset(e.target.value);
-                        const next = defaults(undefined, selected);
+                        const next = defaults(limits, undefined, selected);
                         save({
                           ...next,
                           uri: selected?.callbacks.find((url) => !inUse(url)) ?? "",
@@ -201,7 +220,7 @@ export function ClientEditor({
                     <Input
                       required
                       id="app-key"
-                      list="known-apps"
+                      list={limits ? undefined : "known-apps"}
                       maxLength={63}
                       value={application}
                       placeholder="project"
@@ -213,7 +232,9 @@ export function ClientEditor({
                       ))}
                     </datalist>
                     <FieldDescription>
-                      为已有应用添加客户端时，请复用该应用的标识。
+                      {limits
+                        ? "请输入未登记的应用标识。"
+                        : "为已有应用添加客户端时，请复用该应用的标识。"}
                     </FieldDescription>
                   </Field>
                 )}
@@ -222,6 +243,7 @@ export function ClientEditor({
                   <Input
                     required
                     id="app-environment"
+                    disabled={!!limits}
                     list="app-environments"
                     maxLength={63}
                     value={environment}
@@ -291,7 +313,7 @@ export function ClientEditor({
                   label="访问策略"
                   id="app-policy"
                   value={purpose}
-                  disabled={client?.purpose === "admin"}
+                  disabled={!!limits || client?.purpose === "admin"}
                   items={{ reader: "普通登录", admin: "严格登录" }}
                   onChange={(e) => {
                     const admin = e.target.value === "admin";
@@ -314,6 +336,7 @@ export function ClientEditor({
                   <FieldLabel htmlFor="app-group">指定权限组</FieldLabel>
                   <Choice
                     id="app-group"
+                    disabled={!!limits}
                     label="指定权限组"
                     value={group ?? ""}
                     required
@@ -336,16 +359,17 @@ export function ClientEditor({
                 <Checkbox
                   id="app-private"
                   checked={draft.private}
-                  disabled={client?.private}
+                  disabled={!!limits || client?.private}
                   onCheckedChange={(checked) => patch({ private: checked })}
                 />
                 <FieldLabel htmlFor="app-private">
-                  仅限私有网络访问（保存此限制后无法取消）
+                  仅限私有网络访问{!limits && "（保存此限制后无法取消）"}
                 </FieldLabel>
               </Field>
               <Field orientation="horizontal">
                 <Checkbox
                   id="app-listed"
+                  disabled={!!limits}
                   checked={listed}
                   onCheckedChange={(checked) => patch({ listed: checked })}
                 />
@@ -357,7 +381,7 @@ export function ClientEditor({
                   openid 必选，只共享账户标识。需要姓名时选 profile，需要已验证邮箱时选 email。
                 </FieldDescription>
                 {Object.entries(scopeNames)
-                  .filter(([key]) => key !== "groups" || strict)
+                  .filter(([key]) => key !== "groups" || (!limits && strict))
                   .map(([key, label]) => (
                     <Field key={key} orientation="horizontal">
                       <Checkbox

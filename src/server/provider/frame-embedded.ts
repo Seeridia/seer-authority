@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { privateRequired, registeredFrame } from "../access/rules";
+import { registeredFrame } from "../access/rules";
 import type { createAuthority, Settings } from "../authority";
 import { readBody } from "../body";
 import { pending } from "../db/schema";
@@ -9,6 +9,7 @@ import { pendingFactor } from "../identity/login";
 import { frameVerification, securityKeyProof } from "../identity/verification";
 import { closeStep, flowId, readStep, saveStep } from "./browser-step";
 import { newFlow } from "./flow";
+import { requestFrameOrigin } from "./frame-origin";
 import { embeddedPage, type FrameApp, type FrameView } from "./frame-view";
 import { type DisplayStep, describeStep } from "./presentation";
 import { type Authorization, signedFields, validateRequest } from "./request";
@@ -271,22 +272,12 @@ function safeCallback(target: URL, query: Authorization, origin: string) {
 }
 
 export async function embeddedFrame(server: Authority, settings: Settings, req: Request) {
-  const { origin, frameOrigin } = settings;
+  const { origin } = settings;
+  const frameOrigin = requestFrameOrigin(settings, req.headers);
   const url = new URL(req.url);
   const dest = req.headers.get("sec-fetch-dest");
   const factorRead = req.method === "POST" && dest === "empty";
-  if (
-    !frameOrigin?.startsWith("https://") ||
-    !URL.canParse(frameOrigin) ||
-    new URL(frameOrigin).origin !== frameOrigin ||
-    new URL(frameOrigin).hostname === new URL(origin).hostname ||
-    (settings.serviceOrigin &&
-      new URL(frameOrigin).hostname === new URL(settings.serviceOrigin).hostname) ||
-    req.headers.get("host") !== new URL(frameOrigin).host ||
-    url.pathname !== path ||
-    (dest !== "iframe" && !factorRead)
-  )
-    return reject();
+  if (!frameOrigin || url.pathname !== path || (dest !== "iframe" && !factorRead)) return reject();
   const post = req.method === "POST";
   if (
     post &&
@@ -318,10 +309,14 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
   const id = (post ? form : params).get("flow") ?? "";
   if (continuing && !flowId.safeParse(id).success) return reject(400);
   const headers = new Headers({ host: new URL(origin).host });
-  for (const key of ["user-agent", "x-seer-private-ingress", "x-seer-client-ip"]) {
+  for (const key of ["user-agent", "x-seer-client-ip"]) {
     const value = req.headers.get(key);
     if (value) headers.set(key, value);
   }
+  // A public frame stays public even when reached through the private listener.
+  const ingress = req.headers.get("x-seer-private-ingress");
+  if (frameOrigin === settings.privateFrameOrigin && ingress)
+    headers.set("x-seer-private-ingress", ingress);
   headers.set("cookie", credentials(req.headers, id));
   const proof = continuing ? await readStep(server.db, settings.secret, headers, id) : undefined;
   if (continuing && !proof) {
@@ -354,7 +349,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
   const authorization = proof
     ? new URLSearchParams(signedFields(new URLSearchParams(proof.flow.query)))
     : params;
-  const network = server.privateRequest(req.headers);
+  const network = server.privateRequest(headers);
   const client = await validateRequest(server.db, authorization, network, server.catalog);
   if (!client) {
     // Check the entire request again without the network constraint solely
@@ -368,12 +363,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
         if (await registeredFrame(server.db, client_id, parent))
           return embeddedPage(
             { callback, name: "SEER", managed: true, privateNetwork: true, mail: false },
-            {
-              panel: "network",
-              recheck: post
-                ? new URLSearchParams({ flow: id, client_id, parent }).toString()
-                : undefined,
-            },
+            { panel: "network" },
             403,
           );
       }
@@ -398,10 +388,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
     name: client.name,
     mail: !!settings.mailer,
     managed: client.purpose !== "reader",
-    privateNetwork:
-      Object.values(server.catalog ?? {}).some(
-        (entry) => entry.private && entry.callbacks.includes(callback),
-      ) || (await privateRequired(server.db, query.client_id)),
+    privateNetwork: network,
   };
   const expired = () => embeddedPage(app, { panel: "expired" }, 403);
   function unavailable(response?: Response) {

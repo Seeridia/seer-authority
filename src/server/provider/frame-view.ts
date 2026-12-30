@@ -38,7 +38,6 @@ export type FrameView = {
   address?: string;
   error?: string;
   retry?: boolean;
-  recheck?: string;
 };
 
 const icon = (name: string) => `<img alt="" src="/api/v1/frame/assets/${name}">`;
@@ -88,14 +87,10 @@ function panels(app: FrameApp, view: FrameView) {
   const name = esc(app.name);
   const screens = new Map<string, string>();
   const add = (id: string, body: string) => screens.set(id, body);
-  const reload = (label: string) =>
-    `<button type="button" data-reload="${esc(view.recheck ?? "")}">${label}</button>`;
+  const reload = (label: string) => `<button type="button" data-reload>${label}</button>`;
   if (!step) {
     if (panel === "network")
-      add(
-        "network",
-        lead("请先连接私网", "连接后，请回到这里重新检查网络。") + reload("重新检查网络"),
-      );
+      add("network", lead("请使用私网登录入口", "请连接私网后，从应用的私网入口重新登录。"));
     else if (panel === "blocked") {
       add(
         "blocked",
@@ -369,12 +364,7 @@ const script = `
     });
   }
   for (const btn of document.querySelectorAll('[data-reload]')) {
-    btn.addEventListener('click', () => {
-      // After a disconnected POST, re-open the original GET instead of
-      // asking the browser to resubmit the password or verification code.
-      if (btn.dataset.reload) location.replace('/api/v1/frame?' + btn.dataset.reload);
-      else location.reload();
-    });
+    btn.addEventListener('click', () => location.reload());
   }
   document.addEventListener('submit', event => {
     if (document.body.hasAttribute('aria-busy')) event.preventDefault();

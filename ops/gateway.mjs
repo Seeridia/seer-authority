@@ -129,7 +129,10 @@ export function upstream(edge, host, client, headers, proof, route) {
     "x-forwarded-for": client,
     "x-seer-client-ip": client,
   };
-  if (edge === "private") result["x-seer-private-ingress"] = proof;
+  const requested = "https://" + host;
+  const privateFrame = requested === process.env.SEER_PRIVATE_FRAME_ORIGIN;
+  const frame = route === "frame" || (route === "image" && requested === process.env.SEER_FRAME_ORIGIN);
+  if (edge === "private" && (!frame || privateFrame)) result["x-seer-private-ingress"] = proof;
   const confirmation = headers["x-seer-confirm"];
   if (
     edge === "private" && route === "admin" && typeof confirmation === "string" &&
@@ -213,6 +216,7 @@ function proxy(req, res, headers, body, route, port) {
         "content-encoding",
         "content-disposition",
         "content-security-policy",
+        "cross-origin-resource-policy",
         "x-content-type-options",
         "referrer-policy",
         "vary",
@@ -276,13 +280,26 @@ export function proxyClient(ranges) {
 
 // The outer proxy keeps the issuer SNI, and passes the exact frame Host.
 // The alias serves the isolated document only, never console or account routes.
-export function frameRoute(edge, issuer, host, method, url, configured = process.env.SEER_FRAME_ORIGIN) {
+export function frameRoute(
+  edge, issuer, host, method, url,
+  configured = process.env.SEER_FRAME_ORIGIN,
+  privateConfigured = process.env.SEER_PRIVATE_FRAME_ORIGIN,
+  adminConfigured = process.env.SEER_ADMIN_ORIGIN,
+) {
   if (!host || host === issuer || url.length > 8192 || url.includes("#") ||
     !((method === "GET" && (url.startsWith("/api/v1/frame?") || /^\/api\/v1\/frame\/assets\/[a-z-]{1,32}$/.test(url))) ||
     (method === "POST" && url === "/api/v1/frame"))) return false;
+  const requested = "https://" + host;
+  if (requested !== configured && requested !== privateConfigured) return false;
+  const frame = URL.parse(requested);
+  if (frame?.origin !== requested || frame.hostname.endsWith(".") || frame.hostname.includes("*") ||
+      ["https://" + issuer, process.env.SEER_SERVICE_ORIGIN, adminConfigured].some(
+        other => URL.parse(other ?? "")?.hostname === frame.hostname,
+      )) return false;
+  // A private hostname is never public, even if the configured ports differ.
+  if (requested === privateConfigured) return edge === "private";
   return (edge === "public" || edge === "private") &&
-    configured === "https://" + host && URL.canParse(configured) &&
-    new URL(configured).origin === configured && new URL(configured).hostname !== new URL("https://" + issuer).hostname;
+    frame.hostname !== URL.parse(privateConfigured ?? "")?.hostname;
 }
 
 // A console alias serves only the management UI and its API on the private
@@ -306,15 +323,13 @@ export function adminAlias(
 // related origins. Application callback URLs are never signing origins.
 export function webauthnOrigins(
   edge, issuer, configured = process.env.SEER_FRAME_ORIGIN,
-  privateConfigured = undefined,
+  privateConfigured = process.env.SEER_PRIVATE_FRAME_ORIGIN,
   adminConfigured = process.env.SEER_ADMIN_ORIGIN,
 ) {
-  const origins = [...new Set([configured])].filter(value => {
+  const origins = [...new Set([configured, privateConfigured])].filter(value => {
     const url = URL.parse(value ?? "");
     return url?.protocol === "https:" && url.origin === value &&
-      !url.hostname.endsWith(".") &&
-      url.hostname !== URL.parse(process.env.SEER_SERVICE_ORIGIN ?? "")?.hostname &&
-      frameRoute(edge, issuer, url.host, "POST", "/api/v1/frame", configured);
+      frameRoute(edge, issuer, url.host, "POST", "/api/v1/frame", configured, privateConfigured, adminConfigured);
   });
   const admin = URL.parse(adminConfigured ?? "");
   if (admin && adminAlias(edge, issuer, admin.host, "admin", adminConfigured, configured, privateConfigured))

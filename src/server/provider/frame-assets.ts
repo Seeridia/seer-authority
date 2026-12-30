@@ -17,12 +17,13 @@ const assets = new Set([
 ]);
 
 export async function frameAsset(name: string) {
-  if (!assets.has(name)) return new Response(null, { status: 404 });
+  if (!assets.has(name))
+    return new Response(null, { status: 404, headers: { "cache-control": "private, no-store" } });
   const bytes = await readFile(join(process.cwd(), "src/app/api/v1/frame/assets", `${name}.svg`));
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": "image/svg+xml",
-      "cache-control": "public, max-age=86400",
+      "cache-control": "private, no-store",
       "cross-origin-resource-policy": "same-origin",
       "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
       "x-content-type-options": "nosniff",

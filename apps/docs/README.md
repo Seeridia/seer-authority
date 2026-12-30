@@ -27,7 +27,7 @@ Open `http://127.0.0.1:4360/`. Publish the **contents of `out/`** at the configu
 
 Use `npm run build` for each export. After Next.js builds the site, `node ../../scripts/licenses.mjs docs` copies the repository `LICENSE` and `NOTICE` and assembles `out/licenses/THIRD-PARTY.txt` from this directory’s lockfile and installed packages, including both local fonts.
 
-For a project subpath such as GitHub Pages, run `export NEXT_PUBLIC_BASE_PATH=/seer-authority-oss` **before** the build and keep it set for preview and tests. Open `http://127.0.0.1:4360/seer-authority-oss/`. Rebuild when the path changes. Do not add the prefix again under `out/`.
+For a project subpath such as GitHub Pages, run `export NEXT_PUBLIC_BASE_PATH=/seer-authority` **before** the build and keep it set for preview and tests. Open `http://127.0.0.1:4360/seer-authority/`. Rebuild when the path changes. Do not add the prefix again under `out/`.
 
 See [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports), [basePath](https://nextjs.org/docs/app/api-reference/config/next-config-js/basePath) and [Fumadocs MDX for Next.js](https://www.fumadocs.dev/docs/mdx/next).
 
@@ -71,7 +71,7 @@ Open `/sdk/?version=0.4.1&package=management#packages` or search for an exact pa
 | 0.1.4 | Redirect and popup | Button kit | Backend examples |
 | 0.1.0 | Redirect and popup | None | Backend examples |
 
-Quickstarts use popup until you opt into embedded sign-in. Embedded sign-in requires SDK 0.2.0 or later and an issuer built from the current Authority `main` source with a registered parent origin and matching backend configuration. The prebuilt Authority v0.1.0 images lack the frame endpoint. Button, session and policy previews are local illustrations. They make no authentication calls.
+Quickstarts use popup until you opt into embedded sign-in. Authority v0.2.0 images support embedded sign-in with SDK 0.2.0 or later, a registered parent origin and one matching frame origin on the app backend. The historical Authority v0.1.0 images support redirect and popup only. Button, session and policy previews are local illustrations. They make no authentication calls.
 
 The static build reads `lib/sdk-contract.json`. The reference check reads released versions from exact tags in `../../../seer-sdk` or `SEER_SDK_DIR`, including the v0.4.1 prerelease tag. Review the types, exports, CLI flags, package dependencies and management routes before regenerating the snapshot. The check compares SDK methods, paths and scopes with the management OpenAPI file.
 

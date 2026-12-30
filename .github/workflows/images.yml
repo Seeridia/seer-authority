@@ -19,15 +19,24 @@ jobs:
     permissions:
       packages: write
       contents: read
-    outputs:
-      web: ${{ steps.web.outputs.digest }}
-      jobs: ${{ steps.jobs.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify product version
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify product version and refuse to overwrite a release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REPOSITORY_ID" = 1512247766 ]]
+          code=$(curl --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -o /dev/null -w '%{http_code}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME")
+          [[ "$code" == 404 ]] || { echo 'Expected an unpublished version.' >&2; exit 1; }
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
           echo "BUILD_ID=${GITHUB_SHA:0:24}" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
@@ -48,7 +57,7 @@ jobs:
           provenance: mode=max
           sbom: true
           labels: |
-            org.opencontainers.image.source=https://github.com/Seeridia/seer-authority-oss
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
           tags: ghcr.io/seeridia/seer-authority-oss:${{ github.ref_name }}
@@ -64,7 +73,7 @@ jobs:
           provenance: mode=max
           sbom: true
           labels: |
-            org.opencontainers.image.source=https://github.com/Seeridia/seer-authority-oss
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
           tags: ghcr.io/seeridia/seer-authority-oss-jobs:${{ github.ref_name }}
@@ -74,7 +83,14 @@ jobs:
           JOBS: ${{ steps.jobs.outputs.digest }}
         run: |
           set -euo pipefail
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
           mkdir bundle
+          skopeo inspect --raw "docker://ghcr.io/seeridia/seer-authority-oss@$WEB" > web.index.json
+          skopeo inspect --raw "docker://ghcr.io/seeridia/seer-authority-oss-jobs@$JOBS" > jobs.index.json
+          node ops/images.mjs
           cd bundle
           export_image() {
             local image="ghcr.io/seeridia/seer-authority-oss$1" digest=$2
@@ -83,8 +99,8 @@ jobs:
             docker tag "$image@$digest" "$image:$GITHUB_REF_NAME"
             test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image:$GITHUB_REF_NAME")" = "$GITHUB_SHA"
           }
-          export_image "" "$WEB"
-          export_image "-jobs" "$JOBS"
+          export_image "" "$(jq -r .images.web.manifest release.json)"
+          export_image "-jobs" "$(jq -r .images.jobs.manifest release.json)"
           web="ghcr.io/seeridia/seer-authority-oss:$GITHUB_REF_NAME"
           jobs="ghcr.io/seeridia/seer-authority-oss-jobs:$GITHUB_REF_NAME"
           docker save "$web" "$jobs" | gzip -1 > seer-authority-linux-amd64.tar.gz
@@ -101,6 +117,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -113,15 +132,20 @@ jobs:
             image="ghcr.io/seeridia/seer-authority-oss$suffix:$GITHUB_REF_NAME"
             docker run --rm --network=none --entrypoint node "$image" -e 'if (process.getuid() === 0) process.exit(1); console.log(process.version)'
           done
-      - name: Record immutable image references
+      - name: Compute release checksums
+        run: sha256sum release.json images.env offline.env seer-authority-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            release.json
+            SHA256SUMS
+      - name: Publish the verified bundle
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WEB: ${{ needs.build.outputs.web }}
-          JOBS: ${{ needs.build.outputs.jobs }}
         run: |
           set -euo pipefail
-          [[ "$WEB" =~ ^sha256:[0-9a-f]{64}$ && "$JOBS" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'SEER_IMAGE=ghcr.io/seeridia/seer-authority-oss@%s\nSEER_JOBS_IMAGE=ghcr.io/seeridia/seer-authority-oss-jobs@%s\n' "$WEB" "$JOBS" > images.env
-          sha256sum images.env offline.env seer-authority-linux-amd64.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "SEER Authority $GITHUB_REF_NAME" --notes "Public preview for linux/amd64. Download the archive and both env files, verify SHA256SUMS, then use docker load and offline.env. Registry digests are in images.env. See docs/self-host.md before deploying." images.env offline.env seer-authority-linux-amd64.tar.gz SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+            --title "SEER Authority $GITHUB_REF_NAME" \
+            --notes "Linux amd64 preview. Verify the attestation for release.json or SHA256SUMS before use. See docs/images.md for verification and docs/self-host.md for setup." \
+            release.json images.env offline.env seer-authority-linux-amd64.tar.gz SHA256SUMS

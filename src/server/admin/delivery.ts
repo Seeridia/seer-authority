@@ -11,6 +11,8 @@ import { oauthClient } from "../db/auth-schema";
 import { authorityAdmin, clientPolicy, operation, principal, serviceBinding } from "../db/schema";
 import { digest } from "../provider/request";
 import { record } from "./audit";
+import { type Catalog, registeredPolicy, restrictedCatalog } from "./catalog";
+import { clientFields } from "./client-record";
 
 const format = z.strictObject({
   operationId: z.uuid(),
@@ -55,7 +57,7 @@ async function readPair(path: string) {
 }
 
 type Approval = typeof operation.$inferSelect;
-async function approved(tx: Tx, op: Approval, target: string) {
+async function approved(tx: Tx, op: Approval, target: string, apps: Catalog | undefined) {
   if (!op.approvalRole || op.expiresAt <= new Date()) throw new Error("Approval expired");
   const [grant] = await tx
     .select({ id: authorityAdmin.userId })
@@ -71,15 +73,17 @@ async function approved(tx: Tx, op: Approval, target: string) {
     )
     .for("share");
   const [row] = await tx
-    .select()
+    .select({ ...clientFields, policyVersion: clientPolicy.version })
     .from(clientPolicy)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, clientPolicy.clientId))
     .where(eq(clientPolicy.clientId, target))
     .for("update");
   if (
     !grant ||
     !row ||
     row.delivery !== "pending" ||
-    row.revision !== op.result?.version ||
+    row.version !== op.result?.version ||
+    (apps && !registeredPolicy(apps, row)) ||
     (op.action === "client.create" ? op.target !== row.application : op.target !== target) ||
     op.expiresAt <= new Date()
   )
@@ -97,6 +101,7 @@ export async function deliverCredentials(
 ) {
   await verifyParent(path);
   const where = eq(operation.id, z.uuid().parse(id));
+  const apps = mode === "abandon" ? undefined : restrictedCatalog();
   if (mode === "issue") {
     const f = await open(
       path,
@@ -119,7 +124,7 @@ export async function deliverCredentials(
           clientSecret: random(),
           serviceToken: random(),
         });
-        await approved(tx, op, pair.clientId);
+        await approved(tx, op, pair.clientId, apps);
         const scope = JSON.stringify(manifest(pair));
         await tx.update(operation).set({ state: "unknown", scope }).where(where);
         await record(tx, {
@@ -186,7 +191,7 @@ export async function deliverCredentials(
       op.expiresAt <= new Date()
     )
       throw new Error("Unconfirmed delivery");
-    const client = await approved(tx, op, target);
+    const client = await approved(tx, op, target, apps);
     const { clientHash, serviceHash } = manifest(pair);
     await tx
       .update(serviceBinding)
@@ -203,7 +208,7 @@ export async function deliverCredentials(
       .where(eq(oauthClient.clientId, target));
     await tx
       .update(clientPolicy)
-      .set({ delivery: "ready", version: client.version + 1 })
+      .set({ delivery: "ready", version: client.policyVersion + 1 })
       .where(eq(clientPolicy.clientId, target));
     const [readBack] = await tx
       .select({ id: oauthClient.clientId })

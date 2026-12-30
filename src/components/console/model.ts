@@ -131,7 +131,15 @@ export type Client = {
   scopes: string[] | null;
   redirectUris: string[];
 };
-export type Apps = { issuer: string; items: Client[]; catalog: AppConfig[] };
+export type Apps = {
+  issuer: string;
+  items: Client[];
+  catalog: AppConfig[];
+  registrationLimits?: {
+    environment: string;
+    policy: Pick<AppConfig, "purpose" | "private" | "group" | "listed">;
+  };
+};
 export type Command = {
   title: string;
   summary: string;

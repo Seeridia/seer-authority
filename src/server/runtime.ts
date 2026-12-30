@@ -21,6 +21,7 @@ function initialize() {
     secret,
     adminOrigin: process.env.SEER_ADMIN_ORIGIN || undefined,
     frameOrigin: process.env.SEER_FRAME_ORIGIN || undefined,
+    privateFrameOrigin: process.env.SEER_PRIVATE_FRAME_ORIGIN || undefined,
     privateIngressKey: process.env.SEER_PRIVATE_INGRESS_KEY || undefined,
     serviceIngressKey: process.env.SEER_SERVICE_INGRESS_KEY || undefined,
     catalog: catalog(process.env.SEER_ALLOWED_CALLBACKS),

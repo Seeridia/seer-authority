@@ -1,9 +1,9 @@
 import { and, eq, inArray, max, sql } from "drizzle-orm";
 import { eligible, type Tx } from "../access/eligibility";
-import { registeredPolicy } from "../admin/catalog";
+import { registeredPolicy, restrictedRegistration } from "../admin/catalog";
 import { clientFields } from "../admin/client-record";
 import { isPrivate } from "../admin/ingress";
-import { oauthClient, oauthConsent } from "../db/auth-schema";
+import { oauthAccessToken, oauthClient, oauthConsent } from "../db/auth-schema";
 import { portalFavorite } from "../db/portal-schema";
 import { clientPolicy, pending } from "../db/schema";
 import type { Device, Identity } from "./common";
@@ -19,14 +19,21 @@ export async function portalAccess(
 ) {
   const userId = actor.member.id;
   const apps = app.settings.catalog ?? {};
+  // Restricted installations count issuance, even after logout retires the flow.
+  const usage = restrictedRegistration() ? oauthAccessToken : pending;
   const recent = tx
     .select({
-      clientId: pending.clientId,
-      used: max(pending.createdAt).as("last_used"),
+      clientId: usage.clientId,
+      used: max(usage.createdAt).as("last_used"),
     })
-    .from(pending)
-    .where(and(eq(pending.userId, userId), inArray(pending.state, ["redeemed", "admitted"])))
-    .groupBy(pending.clientId)
+    .from(usage)
+    .where(
+      and(
+        eq(usage.userId, userId),
+        usage === pending ? inArray(pending.state, ["redeemed", "admitted"]) : undefined,
+      ),
+    )
+    .groupBy(usage.clientId)
     .as("recent");
   const consent = tx
     .select({
@@ -78,6 +85,8 @@ export async function portalAccess(
     );
     if (!access) continue;
     const blocked = access.privateRequired && !isPrivate(app.settings, headers);
+    const entry = new URL(row.redirectUris[0]);
+    entry.pathname = config.entryPath ?? "/";
     items.push({
       id: row.id,
       application: row.application,
@@ -89,7 +98,7 @@ export async function portalAccess(
       privateRequired: access.privateRequired,
       proofRequired: access.proofRequired,
       status: blocked ? "private" : access.proofRequired ? "verification" : "available",
-      entry: blocked ? null : new URL("/", row.redirectUris[0]).href,
+      entry: blocked ? null : entry.href,
     });
   }
   return items;

@@ -32,7 +32,7 @@ import { listDevices } from "../identity/devices";
 import { hasCredential } from "../identity/security";
 import type { ManagementContext as Acting } from "../management/context";
 import { fault, result } from "./audit";
-import { registeredPolicy } from "./catalog";
+import { registeredPolicy, registrationLimits, restrictedRegistration } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
 import { contactAddress, factorReady } from "./directory";
 import {
@@ -360,6 +360,7 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     return result(200, {
       items,
       issuer: `${app.settings.origin}/api/auth`,
+      ...(!("token" in ctx) && ctx.device && restrictedRegistration() && { registrationLimits }),
       catalog: Object.entries(policies).map(([application, config]) => ({
         application,
         ...config,

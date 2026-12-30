@@ -2,7 +2,7 @@
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useResource } from "@/components/workspace";
-import type { Application, Book, Subject, TestCase } from "@/lib/policy";
+import { type Application, type Book, effective, type Subject, type TestCase } from "@/lib/policy";
 import { useAdmin } from "./proof";
 
 export type UserRow = Subject & { username: string | null; version: number };
@@ -29,8 +29,14 @@ export type Snapshot = {
   github: boolean;
   email: boolean;
   frameOrigin?: string;
+  privateFrameOrigin?: string;
   issuer: string;
 };
+export function frameFor(data: Snapshot, app: Application) {
+  return app.private || effective(data.book, app).privateNetwork
+    ? { label: "私网同页登录入口", origin: data.privateFrameOrigin }
+    : { label: "公网同页登录入口", origin: data.frameOrigin };
+}
 export function useSnapshot() {
   const { revision } = useAdmin();
   return useResource<Snapshot>("admin/policies", revision);

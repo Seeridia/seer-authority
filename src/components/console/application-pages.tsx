@@ -12,6 +12,7 @@ import {
   Chart,
   CopyValue,
   duration,
+  frameFor,
   Metrics,
   Panel,
   Picker,
@@ -46,6 +47,7 @@ const style = (a: Application, data: Snapshot) =>
   effective(data.book, a).origins.length ? "同页登录" : "托管登录";
 function checks(data: Snapshot, a: Application, item: Client) {
   const b = effective(data.book, a);
+  const frame = frameFor(data, a);
   const urls = a.redirects.map((x) => new URL(x).origin);
   const wait = data.notices
     .filter((n) => n.clientId === a.id && n.state !== "sent")
@@ -56,8 +58,8 @@ function checks(data: Snapshot, a: Application, item: Client) {
       "嵌入来源",
       !b.origins.length
         ? "未启用"
-        : !data.frameOrigin
-          ? "未配置同页登录入口"
+        : !frame.origin
+          ? "未配置" + frame.label
           : b.origins.every((o) => urls.includes(o))
             ? "与回调地址匹配"
             : "与回调地址不匹配",
@@ -112,7 +114,7 @@ function Summary({ data, app: a, item }: { data: Snapshot; app: Application; ite
       <Panel title="访问路径" action={<a href={url(a, "access")}>配置</a>}>
         <div className="sa-graph">
           {[
-            [b.privateNetwork ? "私网" : "网络", "检查来源", "security"],
+            [a.private || b.privateNetwork ? "私网" : "网络", "检查来源", "security"],
             ["双重验证", b.mfa ? "每次登录" : "按账户设置", "security"],
             ["匹配策略", "首条匹配生效", "access"],
             ["进入应用", "配置上限 " + duration(b.minutes), "members"],
@@ -139,6 +141,7 @@ function Connections({
   children: ReactNode;
 }) {
   const b = effective(data.book, a);
+  const frame = frameFor(data, a);
   const [origins, pick] = useState(b.origins);
   const [review, show] = useState(false);
   const pool = Array.from(new Set([...b.origins, ...a.redirects.map((x) => new URL(x).origin)]));
@@ -162,6 +165,10 @@ function Connections({
           <div>
             签发方
             <CopyValue value={data.issuer} />
+          </div>
+          <div>
+            {frame.label}
+            {frame.origin ? <CopyValue value={frame.origin} /> : <p>尚未配置同页登录入口</p>}
           </div>
           {a.redirects.map((uri) => (
             <div key={uri}>

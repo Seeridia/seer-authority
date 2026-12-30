@@ -1,6 +1,8 @@
 # SEER Authority 单机自托管
 
-适用于当前主分支。此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
+以下镜像安装步骤使用 [v0.2.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
+
+此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
 
 以下命令从仓库根目录在同一个 Bash 会话执行。使用非 root 用户，安装 Node.js 24、OpenSSL 3 或更高版本、带 BuildKit 的 Docker Engine 25+ 和 Compose 2.24+。使用常规 Linux Docker UID 映射。运行用户需要能访问 Docker，同时应当独占部署目录。Docker 管理权也意味着可以读取部署秘密。
 
@@ -15,6 +17,11 @@ authority_compose() {
   docker compose --env-file deploy/.env -f deploy/compose.yaml "$@"
 }
 authority_compose config --quiet
+```
+
+从源码构建时执行以下命令。使用发行镜像时先按下文验证并载入镜像，跳过 `build`，再从 `up` 开始执行。
+
+```bash
 authority_compose build web migrate
 authority_compose up -d --no-build --wait --wait-timeout 180
 authority_compose ps -a
@@ -22,12 +29,13 @@ authority_compose ps -a
 
 初始化生成 `deploy/.env` 和 `deploy/.state/`，再次运行会拒绝覆盖。前者包含随机 Compose 项目名、公开配置与运行 UID/GID，后者保存每个角色的独立凭据和实验 PKI。目录权限为 `0700`，私有文件为 `0600`。保留项目名以便重用正确的 PostgreSQL 卷。不要把这两处内容提交、打进镜像或复制到公共日志。执行前清除同名 shell 环境覆盖项。
 
-**使用预构建镜像时**，请先核对该次发布的 `images.env` 和主机架构。预览工作流面向 `linux/amd64`。将其中的 `SEER_IMAGE`（release）和 `SEER_JOBS_IMAGE`（jobs）两条完整摘要引用写入 `deploy/.env`。使用对应版本的部署文件，分别对这两个 `@sha256` 引用执行 `docker pull`，跳过构建命令，再执行上述 `up --no-build`。默认采用本地镜像，启动不会自动更新应用镜像。
+**使用发行镜像时**，在 `linux/amd64` 主机上按[镜像校验指南](images.md)下载同一版本的 `release.json`、`SHA256SUMS`、`images.env`、`offline.env` 和 `seer-authority-linux-amd64.tar.gz`。用 GitHub CLI 验证 `release.json` 和 `SHA256SUMS` 的来源证明，再执行 `sha256sum -c SHA256SUMS`。任一校验失败都应停止。以下两种方式任选其一。
 
-**离线载入应用镜像**。在 [GitHub Releases](https://github.com/Seeridia/seer-authority-oss/releases) 选择同一标签的四个附件，保存到独立目录。执行以下命令，确认四个文件同属一个可信版本。
+**从 GHCR 拉取**。对 `images.env` 中的 `SEER_IMAGE`（Web 和网关）及 `SEER_JOBS_IMAGE`（任务）分别执行 `docker pull`，将两条完整的 `@sha256` 引用写入 `deploy/.env`。镜像路径仍是 `ghcr.io/seeridia/seer-authority-oss` 和 `ghcr.io/seeridia/seer-authority-oss-jobs`。启动时不会自动更新应用镜像。
+
+**离线载入**。将校验过的归档和 `offline.env` 带到离线主机，在归档目录执行以下命令。
 
 ```bash
-sha256sum -c SHA256SUMS
 docker load --input seer-authority-linux-amd64.tar.gz
 cat offline.env
 ```
@@ -86,15 +94,22 @@ curl --noproxy '*' -fsS --cacert "$state/authority/tls.ca" \
 
 ### 同页登录（可选）
 
-使用当前主分支构建的身份中心。要在同页登录中使用安全密钥，请同时更新前端和后端 SDK 至 0.3.0。
+使用 Authority v0.2.0，前后端 SDK 使用相同版本，至少 0.2.0。同页使用安全密钥需要 SDK 0.3.0 或更高版本。
 
-在 Compose 的环境文件设置 `SEER_FRAME_ORIGIN=https://login.example.org`。登录框必须使用独立的 HTTPS 主机，不能与身份中心、服务接口或接入网站共用。未设置时不开放该入口。
+在 `deploy/.env` 按需设置以下来源。Web（`web`）和网关（`edge`）必须读取相同的配置。更改后重新创建这两个服务。未配置的入口保持关闭。
 
-为该域名配置有效证书。反向代理只转发 `GET /api/v1/frame?…`、`POST /api/v1/frame` 和 `GET /api/v1/frame/assets/<name>`。保留原 Host、Origin 和浏览器请求头，上游 TLS 仍使用身份中心域名验证证书。私网应用继续使用私网入口，保留原有网络和客户端证书限制。禁止缓存响应或记录查询参数、表单和 Cookie。
+| 用途 | Web 和网关 | 应用后端 SDK |
+| --- | --- | --- |
+| 公网 | `SEER_FRAME_ORIGIN=https://login.example.org` | `SEER_FRAME_ORIGIN=https://login.example.org` |
+| 私网 | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.org` | `SEER_FRAME_ORIGIN=https://login-private.example.org` |
 
-在应用中登记完整回调地址和允许嵌入的网站来源。接入应用后端使用相同的 `SEER_FRAME_ORIGIN`。网站的 CSP 中 `frame-src` 允许 `'self'` 和登录框域名。发起登录的页面使用 `Referrer-Policy: same-origin`。如果遇到 `invalid_origin`，检查表单请求是否携带准确的 Origin。不要允许空来源。
+两个登录框各用独立的 HTTPS 主机名，也不能与身份中心、管理入口、服务接口或接入网站共用。仅改端口不算隔离。每个应用后端只设置一个 `SEER_FRAME_ORIGIN`，不接收来源列表或浏览器指定的地址。
 
-同页使用安全密钥时，身份中心域名上的 `GET /.well-known/webauthn` 必须返回登录框的完整来源。Web 和 edge 两个服务读取相同的 `SEER_FRAME_ORIGIN`。改动后重新创建两个服务并逐一核对。SDK 只将读取凭据的权限授给该登录框。若网站设置了 `Permissions-Policy`，一并允许该来源使用 `publickey-credentials-get`。浏览器不支持跨来源验证时，可在原位置切换到一次性密码。
+公网登录框即使经私网代理转发也不能获得私网证明。私网应用必须选用私网登录框，仅经受限的私网入口和双向 TLS 访问。为各入口配置有效证书，只转发 `GET /api/v1/frame?…`、`POST /api/v1/frame` 和 `GET /api/v1/frame/assets/<name>`。保留原始 Host、Origin 和浏览器请求头，上游 TLS 仍使用身份中心域名验证证书。禁止缓存响应或记录查询参数、表单和 Cookie。
+
+登记完整回调地址和允许嵌入的网站来源。网站的 CSP `frame-src` 允许 `'self'` 和所选登录框来源。发起登录的页面使用 `Referrer-Policy: same-origin`。遇到 `invalid_origin` 时核对表单的 Origin，不要放行空来源。
+
+从接入设备按实际网络路径请求身份中心的 `GET /.well-known/webauthn`。私网应用须通过私网访问身份中心，确认 `origins` 包含私网登录框来源。公网响应只列公开来源，不能泄漏私网登录框和管理域名。网站若设置了 `Permissions-Policy`，只向所选登录框开放 `publickey-credentials-get`。浏览器不支持跨来源验证时，可在原位置切换到一次性密码。
 
 ## 3. 邮件和外部登录
 
@@ -188,3 +203,13 @@ authority_compose run --rm --no-deps -T keys ops:keys status
 ## CI 验收
 
 在带 Docker 的非 root Ubuntu runner 上安装 Node.js 24、OpenSSL、curl 和 jq，从仓库根目录运行 `bash deploy/smoke.sh`。它构建 [Dockerfile](../ops/Dockerfile) 的 `release` 和 `jobs` 目标，用两个随机 Compose 项目和动态回环端口验证发现、JWKS、mTLS、访问隔离和备份恢复。退出时仅回收本次创建的项目、卷、镜像标签和临时目录。该测试不发布镜像，也不会验证真实 SMTP 投递或公网代理。
+
+## 限制管理令牌可登记的应用
+
+默认情况下，管理员可按环境登记应用。如果管理令牌只能操作预设应用，在 Web 和交付凭据的作业中同时设置 `SEER_REGISTRATION_MODE=restricted` 和 `SEER_ALLOWED_CALLBACKS`。后者必须是非空 JSON 对象。示例只允许预设的 Blog 回调。
+
+```json
+{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```
+
+受限模式下每个标识只对应一个 production 应用。私网控制台仍可登记普通应用，管理令牌不能替它登记或修改自定义应用。可选的 `entryPath` 指向回调同一来源下的路径。切换前逐项核对已有应用的回调、范围、权限组和私网限制。配置不匹配会阻止授权。

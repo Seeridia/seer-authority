@@ -19,15 +19,15 @@ description: 用户先验证身份。首次通过 GitHub 注册时，按身份�
 
 ## 同页登录条件 [#availability]
 
-<Embedded fallback="仅支持整页和弹窗登录。同页登录需要 SDK 0.2.0 或更高版本与 Authority 当前 main 源码，不能使用 v0.1.0 预建镜像。">
+<Embedded fallback="所选 SDK 仅支持整页和弹窗登录。同页登录需要 SDK 0.2.0 或更高版本及 Authority v0.2.0。历史版 v0.1.0 镜像不支持同页登录。">
 
-请从 [SEER Authority 当前 `main` 源码](/self-host#embedded-host)构建身份中心，并将[浏览器与后端 SDK](/sdk)统一到 SDK 0.2.0 或更高版本。v0.1.0 预建镜像没有通用同页登录入口 `/api/v1/frame`，请使用整页或弹窗登录。
+[Authority v0.2.0 镜像](/self-host#embedded-host)支持同页登录。[浏览器和后端](/sdk)使用相同版本的 SDK 0.2.0 或更高版本。历史版 v0.1.0 镜像没有通用入口 `/api/v1/frame`，请使用整页或弹窗登录。
 
 同页登录保留当前页面和草稿。密码、验证码和通行密钥由身份中心处理。
 
-使用通行密钥时，请确认身份中心的 `/.well-known/webauthn` 包含登录框来源。如果网站设置了 `Permissions-Policy`，允许该来源使用 `publickey-credentials-get`。浏览器不支持时，选择其他已绑定的验证方式。
+同页使用通行密钥需要 SDK 0.3.0 或更高版本。从设备实际使用的网络访问身份中心的 `/.well-known/webauthn`，确认包含所选登录框来源。私网应用走私网核对，公网响应不得暴露私网域名。网站若设置 `Permissions-Policy`，允许该来源使用 `publickey-credentials-get`。浏览器不支持时，选择其他已绑定的验证方式。
 
-1. 为登录框使用独立 HTTPS 主机，例如 `https://login.example.com`。它必须与身份中心和业务网站使用不同的主机名。中心、网关和业务后端使用相同的 `SEER_FRAME_ORIGIN`，不带路径、通配符或末尾斜杠。后端也可通过 Node.js 的 `frameOrigin` 或 Python 的 `frame_origin` 配置。
+1. 应用后端只将 `SEER_FRAME_ORIGIN` 设为一个独立 HTTPS 来源，例如 `https://login.example.com`。不要加路径、通配符或末尾斜杠。也可使用 Node.js 的 `frameOrigin` 或 Python 的 `frame_origin`。私网应用必须使用私网登录框。公网登录框即使经私网代理也不能获得私网证明。
 2. 在应用的登录与安全设置中登记网站来源，例如 `https://blog.example.com`，含协议及非默认端口。另行登记完整回调 `https://blog.example.com/auth/callback`。将 `/auth` 路由挂在业务网站同源后端。
 3. 业务页面使用 `Referrer-Policy: same-origin`。CSP 的 `frame-src` 允许 `'self'` 和登录框的确切来源。遇到 `invalid_origin` 时检查表单的 Origin。页面使用 `no-referrer` 时可能发送 `null`，服务端仍应拒绝空来源。
 4. 在页面放置 `<button type="button" id="sign-in">登录</button>`。加载样式后，在点击时发起登录。由登录框选择验证方式，省略 `method`。

@@ -31,7 +31,9 @@ The SDK quotes `version` for `If-Match` and generates a UUID per write. To track
 
 ## Choose the correct version [#versions]
 
-Hosted deployments accept only pre-approved application identifiers, callbacks and scopes. Creation requires `scopes` and rejects `environment` and `policy`. Updates also reject `policy`. Self-hosted deployments support both fields on creation and allow policy updates.
+The new management clients target SEER Authority v0.2.0 or later. If you use the legacy hosted management API, keep your existing SDK, CLI and MCP versions pinned until the server is upgraded. Sign-in calls are unchanged.
+
+[Create an application](/management/api/createApp) with one exact HTTPS callback. The fields `scopes`, `environment` and `policy` are optional. You can change `policy` when [updating the app](/management/api/updateApp). A replacement callback must also be a single URL.
 
 | SDK method | Version and input |
 | --- | --- |

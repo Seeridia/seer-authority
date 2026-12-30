@@ -30,7 +30,7 @@ Follow the [Management API quickstart](/management) to create a personal access 
 
 Register a separate application for each environment. Enter the exact HTTPS callback URL without query parameters, fragments, wildcards or duplicate slashes.
 
-The example below is for self-hosted deployments. On the hosted service, omit `environment` and use the approved application identifier, callback URLs and `scopes`.
+Put the single callback URL in the `redirectUris` array. The fields `environment`, `scopes` and `policy` are optional. See [Create an application](/management/api/createApp).
 
 ```json
 {

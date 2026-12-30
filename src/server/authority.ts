@@ -51,6 +51,7 @@ export type Settings = {
   portal?: "overview" | "security" | "apps";
   adminOrigin?: string;
   frameOrigin?: string;
+  privateFrameOrigin?: string;
   privateIngressKey?: string;
   serviceIngressKey?: string;
   catalog?: Catalog;
@@ -139,7 +140,7 @@ export function createAuthority(pool: Pool, settings: Settings) {
       alias.origin !== settings.adminOrigin ||
       alias.hostname.endsWith(".") ||
       isIP(alias.hostname.replace(/^\[|\]$/g, "")) ||
-      [origin, service, settings.frameOrigin].some(
+      [origin, service, settings.frameOrigin, settings.privateFrameOrigin].some(
         (value) => value && URL.parse(value)?.hostname === alias.hostname,
       )
     )

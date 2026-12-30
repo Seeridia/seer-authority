@@ -50,6 +50,22 @@ test("verification gateway · issuer RP only trusts configured isolated frame or
   }
   assert.deepEqual(webauthnOrigins("public", issuer, frame), [frame]);
   assert.deepEqual(webauthnOrigins("service", issuer, frame), []);
+  const privateFrame = "https://frame.private.test:8443";
+  const admin = "https://console.private.test";
+  assert.deepEqual(webauthnOrigins("public", issuer, frame, privateFrame, admin), [frame]);
+  assert.deepEqual(webauthnOrigins("private", issuer, frame, privateFrame, admin), [
+    frame,
+    privateFrame,
+    admin,
+  ]);
+  assert.deepEqual(webauthnOrigins("public", issuer, "", privateFrame), []);
+  assert.deepEqual(webauthnOrigins("private", issuer, "", privateFrame), [privateFrame]);
+  for (const edge of ["service", "ops"])
+    assert.deepEqual(webauthnOrigins(edge, issuer, frame, privateFrame, admin), []);
+  for (const collision of [frame, `${frame}:8443`]) {
+    assert.deepEqual(webauthnOrigins("public", issuer, frame, collision), []);
+    assert.deepEqual(webauthnOrigins("private", issuer, frame, collision), [collision]);
+  }
 });
 
 test("private management alias checks the listener, route and dedicated hostname", () => {
@@ -86,11 +102,17 @@ test("private management alias checks the listener, route and dedicated hostname
     alias + ".",
     "https://user@" + host,
     "https://" + issuer,
-    frame,
-    frame + ":8443",
   ]) {
     assert.equal(adminAlias("private", issuer, host, "admin", value), false);
     assert.deepEqual(webauthnOrigins("private", issuer, frame, undefined, value), [frame]);
+  }
+  for (const collision of [frame, frame + ":8443"]) {
+    assert.equal(
+      adminAlias("private", issuer, new URL(collision).host, "admin", collision, frame),
+      false,
+    );
+    for (const edge of ["public", "private"])
+      assert.deepEqual(webauthnOrigins(edge, issuer, frame, "", collision), []);
   }
   const forged = upstream(
     "private",

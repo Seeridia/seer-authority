@@ -1,6 +1,6 @@
 export type Lang = "zh" | "en";
 export const languages: Lang[] = ["zh", "en"];
-export const authorityVersion = "0.1.0";
+export const authorityVersion = "0.2.0";
 export const previewVersion = "0.4.1";
 const previewVersions = [previewVersion, "0.4.0", "0.3.0"] as const;
 export const sdkVersions = [...previewVersions, "0.2.0", "0.1.4", "0.1.0"] as const;
@@ -18,7 +18,7 @@ export const sdkReleases: Record<SdkVersion, { id: string; zh: string; en: strin
   "0.1.4": { id: "brand-kit", zh: "品牌资源", en: "Brand assets" },
   "0.1.0": { id: "preview-release", zh: "公开预览", en: "Public preview" },
 };
-export const authority = "https://github.com/Seeridia/seer-authority-oss";
+export const authority = "https://github.com/Seeridia/seer-authority";
 export const sdk = "https://github.com/Seeridia/seer-sdk";
 export const prefix = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 export function url(lang: Lang, path = "") {

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { type Catalog, registeredPolicy } from "../admin/catalog";
+import { type Catalog, registeredPolicy, restrictedCatalog } from "../admin/catalog";
 import { clientFields, protocolFields, validProtocol } from "../admin/client-record";
 import type { Database } from "../db";
 import { oauthClient, session, twoFactor, user } from "../db/auth-schema";
@@ -23,9 +23,10 @@ async function policy(tx: Tx, userId: string, clientId: string, apps?: Catalog) 
     .where(eq(clientPolicy.clientId, clientId))
     .for("share");
   if (!app?.enabled || app.disabled !== false || !validProtocol(app)) return;
-  // Inner login hooks already run behind validateRequest. Token, UserInfo
-  // and admission entry points always provide the current manifest, even {}.
-  if ((apps || app.registration !== null) && !registeredPolicy(apps ?? {}, app)) return;
+  // Inner login hooks do not receive settings. Recheck the deployment manifest
+  // there as well when it is required, including reserved names and callbacks.
+  const manifest = apps ?? restrictedCatalog();
+  if ((manifest || app.registration !== null) && !registeredPolicy(manifest ?? {}, app)) return;
   const [version] = await tx
     .select()
     .from(grantVersion)

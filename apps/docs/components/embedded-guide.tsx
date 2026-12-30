@@ -79,8 +79,11 @@ export function EmbeddedGuide({ lang }: { lang: Lang }) {
           </Code>
           <p>
             {zh
-              ? "登录框使用独立的 HTTPS 来源。只在服务端设置应用密钥。"
-              : "Use a dedicated HTTPS origin for the frame. Keep the client secret on the server."}
+              ? "只在服务端设置应用密钥。每个应用后端只填一个登录框来源，私网应用必须选私网登录框。"
+              : "Keep the client secret on the server. Set one frame origin per app backend. Private apps require the private frame."}{" "}
+            <DocLink href={url(lang, "self-host") + "#embedded-host"}>
+              {zh ? "配置公网和私网登录框" : "Configure public and private frames"}
+            </DocLink>
           </p>
           <h2 id="button" className="step" data-step="02">
             {zh ? "添加按钮" : "Add the button"}

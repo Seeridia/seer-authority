@@ -7,7 +7,7 @@ import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Notice, useResource } from "@/components/workspace";
 import { effective } from "@/lib/policy";
 import { AppIconEditor } from "./app-icon-editor";
-import { CopyValue, Panel, type Snapshot, Tabs, Title } from "./blocks";
+import { CopyValue, frameFor, Panel, type Snapshot, Tabs, Title } from "./blocks";
 import { ClientEditor } from "./client-editor";
 import { Details, FieldPlaceholders } from "./common";
 import type { Apps, Group } from "./model";
@@ -52,12 +52,13 @@ export function Setup({
   const embedded = mode === "同页登录";
   const b = app && effective(data.book, app);
   const origin = app?.redirects[0] ? new URL(app.redirects[0]).origin : "";
-  const frame = b?.origins.includes(origin) && !!data.frameOrigin;
+  const frame = app && frameFor(data, app);
+  const frameReady = b?.origins.includes(origin) && !!frame?.origin;
   const ready =
     !!app?.enabled &&
     !!item &&
     !!origin &&
-    (!embedded || frame) &&
+    (!embedded || frameReady) &&
     item?.delivery !== "pending" &&
     !!(
       b?.order.some((id) =>
@@ -237,7 +238,7 @@ export function Setup({
                       "SEER_APP_URL=" + origin,
                       "SEER_CLIENT_ID=" + app.id,
                       "SEER_CLIENT_SECRET=",
-                      ...(embedded ? ["SEER_FRAME_ORIGIN=" + (data.frameOrigin ?? "")] : []),
+                      ...(embedded && frame?.origin ? ["SEER_FRAME_ORIGIN=" + frame.origin] : []),
                     ].join("\n")}
                   />
                   <p>仅在应用服务端填写 SEER_CLIENT_SECRET，切勿将密钥提交到仓库。</p>
@@ -327,7 +328,16 @@ export function Setup({
                   <Details
                     items={[
                       ["回调地址", app.redirects.join("、") || "待登记"],
-                      ["嵌入来源", embedded ? (frame ? "已登记" : "待配置") : "未使用"],
+                      [
+                        "嵌入来源",
+                        !embedded
+                          ? "未使用"
+                          : frame && !frame.origin
+                            ? "未配置" + frame.label
+                            : frameReady
+                              ? "已登记"
+                              : "待配置",
+                      ],
                       ["密钥", item?.delivery === "pending" ? "待交付" : "请核对服务端配置"],
                       [
                         "访问策略",
@@ -389,8 +399,14 @@ export function Setup({
                 </Button>
               )}
               <a href="https://authority-docs.seeridia.top/quickstarts/">接入文档</a>
-              {embedded && !frame && (
-                <Notice message="同页登录需要独立的登录域名。请在「接入配置」中登记回调地址对应的来源。" />
+              {embedded && frame && !frameReady && (
+                <Notice
+                  message={
+                    frame.origin
+                      ? "请在「接入配置」中登记回调地址对应的来源。"
+                      : `尚未配置${frame.label}。请联系管理员配置后再使用同页登录。`
+                  }
+                />
               )}
             </div>
           </div>
@@ -398,8 +414,9 @@ export function Setup({
         {show && (
           <ClientEditor
             clients={apps.items}
+            limits={apps.registrationLimits}
             groups={groups.data?.items}
-            available={available}
+            available={apps.registrationLimits ? apps.catalog : available}
             close={() => form(false)}
             registered={(newId) => {
               select(newId);

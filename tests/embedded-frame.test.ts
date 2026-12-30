@@ -100,7 +100,14 @@ test("registered frame binds origins, handles email and password, and retires sw
   await register(["https://reader.test"]);
   assert.equal((await request(url)).status, 403);
   await register([site], true);
-  assert.match(await (await request(url)).text(), /请先连接私网/);
+  for (const proof of ["", settings.privateIngressKey]) {
+    const refused = await request(url, undefined, { "x-seer-private-ingress": proof });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.headers.has("set-cookie"), false);
+    const help = await refused.text();
+    assert.match(help, /私网/);
+    assert.doesNotMatch(help, /<form|name="password"/);
+  }
   const invalid = new URL(url);
   invalid.searchParams.set("redirect_uri", `${site}/callback/other`);
   assert.equal(

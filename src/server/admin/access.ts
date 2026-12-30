@@ -29,6 +29,7 @@ import {
 } from "../db/schema";
 import { keyed } from "../identity/common";
 import type { ManagementContext as Acting } from "../management/context";
+import { frameOrigins } from "../provider/frame-origin";
 import { fault, result } from "./audit";
 import { registeredPolicy } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
@@ -183,7 +184,7 @@ export async function accessRead(ctx: Acting) {
     at,
     github: !!ctx.app.settings.github,
     email: !!ctx.app.settings.mailer,
-    frameOrigin: ctx.app.settings.frameOrigin,
+    ...frameOrigins(ctx.app.settings),
     issuer: ctx.app.settings.origin + "/api/auth",
   });
 }

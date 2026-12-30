@@ -31,16 +31,46 @@ const policy = z
   })
   .refine((value) => (value.purpose === "admin") === (value.group !== null));
 export type ClientPolicy = z.infer<typeof policy>;
+const entryPath = z
+  .string()
+  .max(512)
+  .regex(/^\/[a-zA-Z0-9._~/-]*$/)
+  .refine((path) => !path.includes("//") && !path.split("/").some((s) => s === "." || s === ".."));
 const preset = policy
-  .safeExtend({ name, callbacks, scopes })
+  .safeExtend({ name, callbacks, scopes, entryPath: entryPath.optional() })
   .refine((row) => row.purpose === "admin" || !row.scopes.includes("groups"));
 export type Catalog = Record<string, z.infer<typeof preset>>;
+
+export function restrictedRegistration() {
+  const mode = process.env.SEER_REGISTRATION_MODE;
+  if (!mode) return false;
+  if (mode !== "restricted") throw new Error("Unknown registration mode");
+  return true;
+}
+
+// Only the private console may register an ordinary application outside a
+// restricted manifest. Its fixed policy is also checked when reading approvals.
+export const registrationLimits = {
+  environment: "production",
+  policy: { purpose: "reader", group: null, private: false, listed: true },
+} as const satisfies { environment: string; policy: ClientPolicy };
+
+// Login hooks and the credential job run without a request's settings.
+export function restrictedCatalog() {
+  return restrictedRegistration() ? catalog(process.env.SEER_ALLOWED_CALLBACKS) : undefined;
+}
 
 // Optional deployment manifests reserve their keys and callbacks. The short
 // array form describes an ordinary lab client. No key implies a privilege.
 export function catalog(override?: string): Catalog {
-  if (!override) return {};
+  const restricted = restrictedRegistration();
+  if (!override) {
+    if (restricted) throw new Error("Missing registration manifest");
+    return {};
+  }
   const input = z.record(catalogApp, z.union([callbacks, preset])).parse(JSON.parse(override));
+  if (restricted && (!Object.keys(input).length || Object.values(input).some(Array.isArray)))
+    throw new Error("Restricted registration requires a complete manifest");
   const seen = new Set<string>();
   const rows: Catalog = {};
   for (const [key, value] of Object.entries(input)) {
@@ -140,11 +170,16 @@ type StoredClient = {
   listed: boolean | null;
   registration: string | null;
 };
-export function registeredPolicy(apps: Catalog, row: StoredClient): ClientPolicy | undefined {
+export function registeredPolicy(
+  apps: Catalog,
+  row: StoredClient,
+): (ClientPolicy & { entryPath?: string }) | undefined {
   const { application, environment, redirectUris, scopes: allowed, registration } = row;
+  const restricted = restrictedRegistration();
   if (
     !application ||
     !environment ||
+    (restricted && (environment !== registrationLimits.environment || !Object.keys(apps).length)) ||
     !allowed ||
     !catalogApp.safeParse(application).success ||
     !catalogApp.safeParse(environment).success ||
@@ -172,6 +207,11 @@ export function registeredPolicy(apps: Catalog, row: StoredClient): ClientPolicy
     return rule;
   }
   if (
+    (restricted &&
+      (row.purpose !== registrationLimits.policy.purpose ||
+        row.group !== registrationLimits.policy.group ||
+        row.private !== registrationLimits.policy.private ||
+        row.listed !== registrationLimits.policy.listed)) ||
     Object.hasOwn(apps, application) ||
     Object.values(apps).some((a) => a.callbacks.includes(redirectUris[0] ?? ""))
   )

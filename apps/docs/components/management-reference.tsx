@@ -47,12 +47,12 @@ const help: Record<string, [string, string]> = {
   until: ["结束时间，使用 ISO 8601。", "ISO 8601 end time."],
   name: ["显示名称。", "Display name."],
   application: ["应用标识。", "Application key."],
-  redirectUris: ["完整的回调地址列表。", "Complete callback URLs."],
+  redirectUris: ["仅含一个精确 HTTPS 回调地址的数组。", "An array with one exact HTTPS callback URL."],
   origins: ["完整来源列表，含协议和主机，省略路径。", "Complete list of origins with scheme and host, without paths."],
   scopes: ["应用申请的 OIDC 范围。", "OIDC scopes for the application."],
-  policy: ["自托管可配置应用用途、权限组、私网和展示设置。reader 的 group 为 null。", "Self-hosted only. Set app purpose, group, private access and visibility. For reader, group is null."],
+  policy: ["应用用途、权限组、私网和展示设置。reader 的 group 为 null。", "Set app purpose, group, private access and visibility. For reader, group is null."],
   enabled: ["应用是否启用。", "Whether the application is enabled."],
-  environment: ["部署环境，仅自托管可用。", "Deployment environment. Self-hosted only."],
+  environment: ["应用的部署环境。", "Deployment environment for the application."],
   granted: ["是否授予管理员角色。", "Whether to grant the administrator role."],
   groups: ["完整的目标权限组键列表。", "Complete list of desired group keys."],
   book: ["完整策略，含 rules、sets 和 apps。", "Complete policy book with rules, sets and apps."],
@@ -205,11 +205,11 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
     {body?.properties && <>
       <Section id="body">{zh ? "请求体" : "Request body"}</Section>
       {op.id === "createApp" && <p>{zh ?
-        "下表为自托管契约。托管版只接受预先批准的 application、回调地址（1 至 8 个）和 scopes。创建时必须提供 scopes，提交 environment 或 policy 会被拒绝。自托管可配置这两个字段。" :
-        "The table shows the self-hosted schema. Hosted deployments accept only pre-approved application identifiers, callback URLs (1 to 8) and scopes. Creation requires scopes and rejects environment and policy. Self-hosted deployments support both fields."}</p>}
+        "在 redirectUris 中登记一个精确的 HTTPS 回调地址。scopes、environment 和 policy 均为可选字段。" :
+        "Register one exact HTTPS callback in redirectUris. The fields scopes, environment and policy are optional."}</p>}
       {op.id === "updateApp" && <p>{zh ?
-        "下表为自托管契约。托管版仅允许已批准的回调地址（1 至 8 个）与 scopes，不支持更新 policy。自托管可更新 policy。" :
-        "The table shows the self-hosted schema. Hosted deployments accept only approved callback URLs (1 to 8) and scopes. Only self-hosted deployments support policy updates."}</p>}
+        "可更新 policy。更换回调地址时，redirectUris 中只能填一个精确的 HTTPS 地址。" :
+        "You can update policy. To replace the callback, supply one exact HTTPS URL in redirectUris."}</p>}
       {body.minProperties && <p>{zh ? "至少提交一个需要修改的字段。" : "Supply at least one changed field."}</p>}
       <FieldTable lang={lang} operation={op} fields={fieldsOf(body).filter(field => !field.name.includes("."))}/>
       <SchemaDetails lang={lang} label={zh ? "JSON 字段与约束" : "JSON fields and constraints"} schema={body}/>
@@ -266,8 +266,8 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
 }` : JSON.stringify(response, null, 2)}
     </Code>}
     {op.id === "getApp" && <p>{zh ?
-      "示例为自托管响应。托管版不返回 environment。用途为 reader 时，group 为 null。" :
-      "The example shows a self-hosted response. Hosted deployments omit environment. For reader applications, group is null."}</p>}
+      "响应包含 environment。用途为 reader 时，group 为 null。" :
+      "The response includes environment. For reader applications, group is null."}</p>}
     {op.parameters.some(p => p.name === "cursor") && <p>{zh ?
       "当 nextCursor 为 null 时，已读取最后一页。没有可见结果时，items 为空数组。" :
       "A null nextCursor marks the last page. The items array is empty if there are no visible results."}</p>}

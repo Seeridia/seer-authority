@@ -117,6 +117,54 @@ test("registration, device scope, policy boundary and dedicated embedded origin"
     assert.equal(route("public","GET",path),false);
 });
 
+test("frame documents and SVGs respect the exact host, listener and private proof", (t) => {
+  const issuer = "id.example.test";
+  const pub = "login.example.test";
+  const priv = "login.private.test:8443";
+  const path = "/api/v1/frame";
+  const config = {
+    SEER_FRAME_ORIGIN: "https://" + pub,
+    SEER_PRIVATE_FRAME_ORIGIN: "https://" + priv,
+    SEER_SERVICE_ORIGIN: "https://access.example.test",
+    SEER_ADMIN_ORIGIN: "https://console.private.test",
+  };
+  for (const [key, value] of Object.entries(config)) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+    process.env[key] = value;
+  }
+  for (const [method, url] of [["GET", path + "?flow=abc"], ["POST", path], ["GET", path + "/assets/flower"]]) {
+    const route = (edge, host, publicOrigin, privateOrigin) =>
+      frameRoute(edge, issuer, host, method, url, publicOrigin, privateOrigin);
+    assert.ok(route("public", pub));
+    assert.ok(route("private", pub));
+    assert.ok(route("private", priv));
+    assert.equal(route("private", priv, "", ""), false);
+    assert.equal(route("private", priv, "", "https://" + priv + "/"), false);
+    for (const edge of ["public", "service", "ops"]) {
+      assert.equal(route(edge, priv), false);
+      assert.equal(route(edge, priv, "https://" + priv), false);
+      assert.equal(route(edge, pub, "https://" + pub, "https://" + pub + ":8443"), false);
+    }
+    for (const host of [issuer + ":8443", "access.example.test", "console.private.test", "*.example.test", pub + "."])
+      assert.equal(route("private", host, "", "https://" + host), false);
+  }
+  for (const url of ["/admin", "/sign-in", path + "/assets/../admin", path + "/assets/flower?x"])
+    assert.equal(frameRoute("private", issuer, priv, "GET", url), false);
+  assert.equal(frameRoute("private", issuer, priv, "POST", path + "?flow=abc"), false);
+  for (const route of ["frame", "image"]) {
+    const headers = { "x-seer-private-ingress": "forged", cookie: "example=value" };
+    const forward = (edge, host) => upstream(edge, host, "192.0.2.1", headers, "trusted", route);
+    assert.equal(forward("public", pub)["x-seer-private-ingress"], undefined);
+    assert.equal(forward("private", pub)["x-seer-private-ingress"], undefined);
+    assert.equal(forward("private", priv)["x-seer-private-ingress"], "trusted");
+    if (route === "image") assert.equal(forward("private", priv).cookie, undefined);
+  }
+});
+
 test("personal token UI, approval and management routes stay on the private entry", () => {
   const calls = [
     ["GET", "/admin/tokens", "admin"],

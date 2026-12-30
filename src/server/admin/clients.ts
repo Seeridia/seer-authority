@@ -13,6 +13,8 @@ import {
   createClient,
   registeredPolicy,
   registrationHash,
+  registrationLimits,
+  restrictedRegistration,
   updateClient,
 } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
@@ -25,6 +27,8 @@ export async function clientChange(
 ): Promise<Plan | Response> {
   const { tx, req, requestId } = ctx;
   const apps = ctx.app.settings.catalog ?? {};
+  const restricted = restrictedRegistration();
+  const consoleRequest = !!ctx.device && !("token" in ctx);
   // Management writes are serialized by withAdmin's transaction lock.
   const occupied = async (uri: string, id?: string) => {
     const [other] = await tx
@@ -55,19 +59,32 @@ export async function clientChange(
     if (!input.success) return invalid();
     const { name, application, environment, redirectUris, scopes } = input.data;
     const pinned = Object.hasOwn(apps, application);
+    if (
+      restricted &&
+      (environment !== registrationLimits.environment ||
+        !Object.keys(apps).length ||
+        (!pinned && !consoleRequest))
+    )
+      return invalid();
     const policy: ClientPolicy | undefined = pinned
       ? approvedClient(apps, application, redirectUris, scopes)
-      : (input.data.policy ?? { purpose: "reader", group: null, private: false, listed: false });
+      : restricted
+        ? registrationLimits.policy
+        : (input.data.policy ?? { purpose: "reader", group: null, private: false, listed: false });
     if (
       !policy ||
-      (pinned && input.data.policy) ||
+      ((pinned || restricted) && input.data.policy) ||
       (policy.purpose === "reader" && scopes.includes("groups")) ||
       (!pinned && Object.values(apps).some((a) => a.callbacks.includes(redirectUris[0]))) ||
       !(await groupExists(policy.group))
     )
       return invalid();
     const uri = `${new URL(redirectUris[0]).origin}/`;
-    if (await occupied(redirectUris[0])) return fault(409, "client_exists", requestId);
+    if (
+      (restricted && (await tx.$count(clientPolicy, eq(clientPolicy.application, application)))) ||
+      (await occupied(redirectUris[0]))
+    )
+      return fault(409, "client_exists", requestId);
     const clientId = `seer_${randomUUID().replaceAll("-", "")}`;
     const { version, book } = await published(tx);
     book.apps.push({
@@ -83,6 +100,7 @@ export async function clientChange(
     return {
       action: "client.create",
       target: application,
+      requireNewCode: restricted && !pinned,
       perform: async () => {
         await tx.insert(oauthClient).values({
           id: randomUUID(),
@@ -148,7 +166,7 @@ export async function clientChange(
   if (!current?.application) return hidden();
   const { version } = current;
   if (!rotate && body && typeof body === "object" && "iconPixels" in body) {
-    if (!ctx.device || "token" in ctx) return hidden();
+    if (!consoleRequest) return hidden();
     const pixels = body.iconPixels;
     if (
       Object.keys(body).length !== 1 ||
@@ -223,7 +241,11 @@ export async function clientChange(
     // Manifest clients cannot be converted into self-managed ones. A strict
     // client must never be repurposed as a less privileged login channel.
     if (
-      (pinned && input.data.policy) ||
+      ((pinned || restricted) && input.data.policy) ||
+      (restricted &&
+        !pinned &&
+        !consoleRequest &&
+        (input.data.redirectUris || input.data.scopes)) ||
       (existing.purpose === "admin" && policy.purpose !== "admin") ||
       (existing.private && !policy.private) ||
       !(await groupExists(policy.group))

@@ -273,10 +273,12 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
     </div>
     {server ? <>
       <h2 id="authority">SEER Authority {authorityVersion}</h2>
-      <p>{zh ? "提供 Linux AMD64 的 Web 与任务镜像、摘要及校验文件。" : "Linux AMD64 web and jobs images with digests and checksums."}</p>
+      <p>{zh ? "Linux AMD64 发行包包含 Web 和任务镜像。安装前请验证 release.json 和 SHA256SUMS 的来源证明。" :
+        "The Linux AMD64 release includes web and jobs images. Verify the attestations for release.json and SHA256SUMS before installation."}</p>
       <p>{embeddedRequirement[lang]}</p>
       <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
-      <p><DocLink href={url(lang, "self-host")}>{zh ? "自托管与恢复" : "Self-hosting and recovery"}</DocLink></p>
+      <p><DocLink href={url(lang, "self-host") + "#verify-images"}>{zh ? "验证和安装镜像" : "Verify and install images"}</DocLink></p>
+      <a href={authority + "/releases/tag/v0.1.0"}>{zh ? "历史版 v0.1.0" : "Historical release v0.1.0"} <Asset name="open"/></a>
     </> : <>
       {releaseHeading("0.4.1")}
       <p>{zh ? "仅调整前端文案。取消登录和退出当前应用的操作更明确，提示也会区分登录请求过期、访问待审核和访问被拒绝。接口和权限不变。" :

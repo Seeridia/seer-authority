@@ -26,56 +26,95 @@ Open the printed address, sign in and comment on the article. See the [two-app d
 
 ## Separate admin domain (optional) [#admin-origin]
 
-Administration defaults to the identity center’s private entry point. With the current source, set `SEER_ADMIN_ORIGIN=https://admin.example.org` in `deploy/.env` and recreate the Web and edge services to use a dedicated host over private mTLS. Before using a [security key](/verification#security-keys), request `GET /.well-known/webauthn` from the identity center over the private route on the admin device. Check that `origins` includes the admin origin. The public endpoint omits it. If the browser lacks related origin support, use a one-time password.
+Administration defaults to the identity center’s private entry point. Set `SEER_ADMIN_ORIGIN=https://admin.example.org` in `deploy/.env` and recreate the Web and edge services to use a dedicated host over private mTLS. Before using a [security key](/verification#security-keys), request `GET /.well-known/webauthn` from the identity center over the private route on the admin device. Check that `origins` includes the admin origin. The public endpoint omits it. If the browser lacks related origin support, use a one-time password.
 
-## Embedded sign-in versions [#embedded-host]
+## Public and private sign-in frames [#embedded-host]
 
-<Notice caution>Embedded sign-in requires SDK 0.2.0 or later and a build from the current SEER Authority `main` source. The prebuilt v0.1.0 images below lack the general embedded flow. Upgrading the SDK or setting an environment variable alone cannot enable it.</Notice>
+<Notice caution>SEER Authority v0.2.0 images support embedded sign-in with SDK 0.2.0 or later on both the browser and backend. The historical [v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) supports redirect and popup only. Use its [matching deployment files](https://github.com/Seeridia/seer-authority/tree/v0.1.0). An SDK upgrade alone cannot add embedded sign-in to those images.</Notice>
 
-For embedded sign-in, skip the v0.1.0 installation commands below. Follow the [Authority main self-hosting guide](https://github.com/Seeridia/seer-authority-oss/blob/main/docs/self-host.md) and record the commit you build. Use a dedicated HTTPS frame host and set the same `SEER_FRAME_ORIGIN` on the issuer, gateway and application backend. Register the parent origin and full callback, then [verify the frame configuration](/identity#availability).
+Configure the origins you need in `deploy/.env`. Recreate Web (`web`) and the gateway (`edge`) with identical values. Unconfigured endpoints stay closed.
+
+| Entry | Web and gateway | Application backend SDK |
+| --- | --- | --- |
+| Public | `SEER_FRAME_ORIGIN=https://login.example.com` | `SEER_FRAME_ORIGIN=https://login.example.com` |
+| Private | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com` | `SEER_FRAME_ORIGIN=https://login-private.example.com` |
+
+Give each frame its own HTTPS hostname, separate from the issuer, admin console, service and application. Changing only the port does not isolate cookies. The public frame cannot receive proof of private access, even through a private proxy.
+
+Private apps must use the private frame through the restricted private listener with mutual TLS. Request `GET /.well-known/webauthn` on the issuer over the private route and confirm that `origins` includes the private frame origin. Public responses must never disclose private frame or admin hostnames.
+
+Each application backend sets only `SEER_FRAME_ORIGIN` to the one selected origin. Register the parent origin and full callback, then [check the browser configuration](/identity#availability).
 
 ## Upgrade and recovery
 
 Read the [changelog](/releases). Back up configuration and data, rehearse migration in isolation and restore compatible app and data versions together.
 
-For the v0.1.0 preview, use an unprivileged Unix account, Node.js 24, OpenSSL 3, Docker and Compose v2. Replace the synthetic domains with HTTPS origins you control. Check [release status](/releases) and choose a reviewed revision.
+## Initialize a new instance
 
-## Initialize and start
+These commands target the [v0.2.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) on Linux AMD64. Wait until the tag and assets are available. To build a reviewed source revision in the meantime, follow the [repository guide](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md).
 
-Start in a clean directory. Supply a canonical HTTPS origin without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
+Use an unprivileged account with Node.js 24, OpenSSL 3, Docker Engine 25+ and Compose 2.24+. Start in an empty directory. Replace the example with an HTTPS origin you control, without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
 
 ```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/Seeridia/seer-authority-oss.git
-cd seer-authority-oss
+git clone --branch v0.2.0 --depth 1 https://github.com/Seeridia/seer-authority.git
+cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
 ```
 
-Confirm a healthy `db`, successful exits for `migrate`, `grants` and `keys` in order, and healthy `web` and `edge` services. Preserve volumes and diagnose failed migrations before retrying. Never reinitialize an existing database to fix a failed migration.
+## Download and verify images [#verify-images]
 
-## Start from the release archive
-
-On Linux AMD64 you can use both [prebuilt v0.1.0 images](https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0). For a fresh instance, run the clone and setup steps above, then use these commands in place of the build and startup commands. Start in the repository root with `SEER_IMAGE` and `SEER_JOBS_IMAGE` unset in your shell. Use `curl` and `sha256sum`. If you download all four listed files manually into `dist/authority/`, skip the download loop. Stop if verification fails.
+Run from the repository root with `curl`, `sha256sum` and an authenticated, read-only GitHub CLI session. Start with an empty `dist/authority/`. Verify the attestations for the release manifest and checksums before checking the files. Stop on any failure. See the [image verification guide](https://github.com/Seeridia/seer-authority/blob/main/docs/images.md). Historical v0.1.0 images predate these attestations.
 
 ```bash
 (
   set -eu
-  base=https://github.com/Seeridia/seer-authority-oss/releases/download/v0.1.0
+  base=https://github.com/Seeridia/seer-authority/releases/download/v0.2.0
   mkdir -p dist/authority
-  for file in SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
-    curl -fLsS "$base/$file" -o "dist/authority/$file"
+  cd dist/authority
+  for file in release.json SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
+    curl -fLsS "$base/$file" -o "$file"
   done
-  (cd dist/authority && sha256sum -c SHA256SUMS)
-  docker load --input dist/authority/seer-authority-linux-amd64.tar.gz
-  cat dist/authority/offline.env >> deploy/.env
-  docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
+  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
+  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
+  sha256sum -c SHA256SUMS
 )
 ```
 
-The archive contains the web and jobs images. Offline hosts also need the PostgreSQL image pinned in the Compose file. Run the installation block once. It appends both image references to the newly created `deploy/.env` for subsequent maintenance commands. Keep the database volume, `deploy/.state/` and a record of the deployed version.
+## Choose one image source
 
-For direct, anonymous pulls from GitHub Container Registry, use the [web and gateway image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss) and [jobs image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss-jobs). Verify the release’s `images.env`, then run `docker pull` for each digest reference in that file. Add those two lines to your new `deploy/.env` and run the `up` command above with `--no-build`. Skip the archive import and the `offline.env` step for this method.
+**Pull from GHCR**. The verified `images.env` pins both the [web and gateway image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss) and the [jobs image](https://github.com/users/Seeridia/packages/container/package/seer-authority-oss-jobs) by digest. The package names remain `ghcr.io/seeridia/seer-authority-oss` and `ghcr.io/seeridia/seer-authority-oss-jobs`. Use only the verified file.
+
+```bash
+(
+  set -eu
+  . ./dist/authority/images.env
+  docker pull "$SEER_IMAGE"
+  docker pull "$SEER_JOBS_IMAGE"
+  cat dist/authority/images.env >> deploy/.env
+)
+```
+
+**Or load the offline archive**. Copy the verified archive and `offline.env` to `dist/authority/` on the target host. Offline hosts also need the PostgreSQL image pinned in the Compose file.
+
+```bash
+(
+  set -eu
+  docker load --input dist/authority/seer-authority-linux-amd64.tar.gz
+  cat dist/authority/offline.env >> deploy/.env
+)
+```
+
+## Start and check the services
+
+Append the selected image settings only once on a fresh install. Keep the database volume, `deploy/.state/` and a record of the deployed version.
+
+```bash
+unset SEER_IMAGE SEER_JOBS_IMAGE
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --wait --wait-timeout 180
+docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
+```
+
+Confirm a healthy `db`, successful exits for `migrate`, `grants` and `keys` in order, and healthy `web` and `edge` services. Preserve volumes and diagnose failed migrations before retrying. Never reinitialize an existing database to fix a failed migration.
 
 ## Verify the gateway
 
@@ -148,3 +187,13 @@ Check migration history, permissions and test data, then readiness, signing and 
 ## Before serving users
 
 Back up the database, key material and configuration with encryption. Rehearse recovery, login, API access, sign-out and certificate renewal in isolation. Multi-replica operation needs separate testing of shared storage, concurrent consumption, migration locking and revocation. See [upgrades and rollback](/releases).
+
+## Limit registration with management tokens
+
+By default, administrators can register apps per environment. To restrict management tokens to a preset list, set `SEER_REGISTRATION_MODE=restricted` and `SEER_ALLOWED_CALLBACKS` on both the web service and the credential delivery job. Supply a nonempty JSON object. This example reserves one callback for Blog.
+
+```json
+{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```
+
+Restricted mode allows one production app per identifier. Only the private console can register or edit custom reader apps. The optional `entryPath` opens a path on the callback origin. Before enabling this mode, compare existing callbacks, scopes, group requirements and network restrictions with the manifest. Mismatches block authorization.

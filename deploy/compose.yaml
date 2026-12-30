@@ -109,8 +109,10 @@ services:
       <<: [*origins, *mail]
       SEER_ADMIN_ORIGIN: &admin-origin ${SEER_ADMIN_ORIGIN:-}
       SEER_FRAME_ORIGIN: &frame-origin ${SEER_FRAME_ORIGIN:-}
+      SEER_PRIVATE_FRAME_ORIGIN: &private-frame-origin ${SEER_PRIVATE_FRAME_ORIGIN:-}
       SEER_ALLOW_PERMANENT_TOKENS: "${SEER_ALLOW_PERMANENT_TOKENS:-false}"
-      SEER_ALLOWED_CALLBACKS: ${SEER_ALLOWED_CALLBACKS:-}
+      SEER_ALLOWED_CALLBACKS: &callbacks ${SEER_ALLOWED_CALLBACKS:-}
+      SEER_REGISTRATION_MODE: &registration-mode ${SEER_REGISTRATION_MODE:-}
     volumes:
       - ./.state/web:/run/secrets:ro
     tmpfs:
@@ -138,6 +140,7 @@ services:
       <<: *origins
       SEER_ADMIN_ORIGIN: *admin-origin
       SEER_FRAME_ORIGIN: *frame-origin
+      SEER_PRIVATE_FRAME_ORIGIN: *private-frame-origin
     network_mode: service:web
     depends_on:
       web:
@@ -155,6 +158,8 @@ services:
     profiles: [tools]
     environment:
       <<: *origins
+      SEER_ALLOWED_CALLBACKS: *callbacks
+      SEER_REGISTRATION_MODE: *registration-mode
       SEER_BOOTSTRAP_FILE: /bootstrap/first-admin
     volumes:
       - ./.state/operator/DATABASE_URL:/run/secrets/DATABASE_URL:ro

@@ -246,14 +246,14 @@ test("application changes reference the right version and keep credential delive
   }
 });
 
-test("policy, group, hosted application and session examples match the current contract", async ({ page }) => {
+test("policy, group, application and session examples match the public contract", async ({ page }) => {
   for (const lang of ["", "en/"]) {
     const sample = async id => {
       await page.goto(lang + "management/api/" + id + "/?version=0.4.1");
       return JSON.parse(await page.locator("#response + figure pre").textContent());
     };
     const app = await sample("getApp");
-    expect(app).toMatchObject({ purpose: "reader", group: null });
+    expect(app).toMatchObject({ environment: "production", purpose: "reader", group: null });
     const group = await sample("getGroup");
     expect(group.clients[0]).toEqual({ id: expect.any(String), name: expect.any(String), enabled: expect.any(Boolean) });
     expect((await sample("listGroups")).items[0]).toEqual(group);
@@ -268,11 +268,11 @@ test("policy, group, hosted application and session examples match the current c
     await expect(page.locator(".response-schemas")).toContainText("allow / deny / verify / unknown");
     await sample("createApp");
     await expect(page.locator("#body + p")).toContainText(/scopes.*environment.*policy/);
-    await expect(page.locator("#body + p")).toContainText(/1 (至|to) 8/);
+    await expect(page.locator("#body + p")).toContainText(/一个精确的 HTTPS|one exact HTTPS/);
     await expect(page.locator("main")).toContainText('delivery: "pending"');
     await sample("updateApp");
-    await expect(page.locator("#body + p")).toContainText(/托管版.*policy|Hosted.*policy/);
-    await expect(page.locator("#body + p")).toContainText(/1 (至|to) 8/);
+    await expect(page.locator("#body + p")).toContainText(/policy.*redirectUris/);
+    await expect(page.locator("#body + p")).toContainText(/一个精确的 HTTPS|one exact HTTPS/);
     for (const id of ["updateUser", "revokeSessions", "revokeSession"]) {
       await sample(id);
       await expect(page.locator("main")).toContainText('applicationLogout: "unconfirmed"');
@@ -535,7 +535,9 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
     await expect(main.locator('a[href="https://github.com/Seeridia/seer-sdk/releases/tag/v0.4.1"]')).toHaveCount(1);
     await expect(main.locator('a[href="https://pypi.org/project/seer-authority/0.4.1/"]')).toHaveCount(1);
     await main.getByRole("button", { name: "SEER Authority" }).click();
-    await expect(main.locator('a[href="https://github.com/Seeridia/seer-authority-oss/releases/tag/v0.1.0"]')).toHaveCount(1);
+    for (const tag of ["v0.2.0", "v0.1.0"]) {
+      await expect(main.locator(`a[href="https://github.com/Seeridia/seer-authority/releases/tag/${tag}"]`)).toHaveCount(1);
+    }
     await page.goto(lang + "manage/");
     await main.locator('a[href$="/self-host/#admin-origin"]').click();
     await expect(main.locator("#admin-origin")).toBeInViewport();
@@ -544,9 +546,16 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
       await expect(admin).toContainText(term);
     }
     await expect(admin.locator('a[href$="/verification/#security-keys"]')).toHaveCount(1);
-    await expect(main).toContainText("git clone --branch v0.1.0");
-    await expect(main.locator("#embedded-host + .callout")).toContainText(/SDK 0\.2\.0.*main.*v0\.1\.0|main.*SDK 0\.2\.0.*v0\.1\.0/);
-    await expect(main).toContainText("releases/download/v0.1.0");
+    await expect(main).toContainText("git clone --branch v0.2.0 --depth 1 https://github.com/Seeridia/seer-authority.git");
+    await expect(main.locator("#embedded-host + .callout")).toContainText(/v0\.2\.0.*SDK 0\.2\.0.*v0\.1\.0/);
+    await expect(main.locator('a[href$="/seer-authority/tree/v0.1.0"]')).toHaveCount(1);
+    await expect(main).toContainText("SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com");
+    await expect(main).toContainText("SEER_FRAME_ORIGIN=https://login-private.example.com");
+    await expect(main).toContainText("releases/download/v0.2.0");
+    await expect(main).toContainText("ghcr.io/seeridia/seer-authority-oss-jobs");
+    for (const asset of ["release.json", "SHA256SUMS"]) {
+      await expect(main).toContainText("gh attestation verify " + asset + " --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners");
+    }
     await expect(main).toContainText("docker load --input dist/authority/seer-authority-linux-amd64.tar.gz");
     await expect(main).toContainText("cat dist/authority/offline.env >> deploy/.env");
     await expect(main).toContainText("up -d --no-build --wait");
@@ -902,7 +911,7 @@ test("SDK declarations, frame configuration and CLI options follow the selected 
       await page.goto(lang + "identity/" + query + "#availability");
       await expect(main.locator("#availability")).toBeVisible();
       await expect(main).toContainText("SDK 0.2.0");
-      await expect(main).toContainText("main");
+      await expect(main).toContainText("v0.2.0");
       await expect(main).toContainText("v0.1.0");
       await expect(main.locator("pre").filter({ hasText: "mode: 'embedded'" })).toHaveCount(embedded ? 1 : 0);
       await page.goto(lang + "reference/" + query);

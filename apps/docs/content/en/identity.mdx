@@ -19,15 +19,15 @@ Open **Account → Sign-in and security** to [choose a preferred method or regis
 
 ## Embedded sign-in requirements [#availability]
 
-<Embedded fallback="Only redirect and popup are supported. Embedded sign-in requires SDK 0.2.0 or later and the current Authority main source. The prebuilt v0.1.0 images lack this flow.">
+<Embedded fallback="The selected SDK supports redirect and popup only. Embedded sign-in requires SDK 0.2.0 or later and Authority v0.2.0. Historical v0.1.0 images lack this flow.">
 
-Build the issuer from the [current SEER Authority `main` source](/self-host#embedded-host) and use SDK 0.2.0 or later for [both the browser and backend](/sdk). The prebuilt v0.1.0 images lack the general frame endpoint `/api/v1/frame`. Use redirect or popup with those images.
+[Authority v0.2.0 images](/self-host#embedded-host) support embedded sign-in. Use matching versions of SDK 0.2.0 or later for [the browser and backend](/sdk). Historical v0.1.0 images lack the general frame endpoint `/api/v1/frame`. Use redirect or popup with those images.
 
 Keep the page and draft open while the identity center handles passwords, verification codes and passkeys.
 
-For passkeys, check that `/.well-known/webauthn` on the issuer lists the frame origin. If the site sets a `Permissions-Policy`, allow `publickey-credentials-get` for that origin. In unsupported browsers, choose another enrolled method.
+For passkeys, use SDK 0.3.0 or later. Confirm that `/.well-known/webauthn` on the issuer lists the selected frame origin over the device’s actual network route. Check a private app over the private route. Public responses must omit private hostnames. If the site sets a `Permissions-Policy`, allow `publickey-credentials-get` for that origin. In unsupported browsers, choose another enrolled method.
 
-1. Use a dedicated HTTPS host such as `https://login.example.com`, separate from the issuer and website hosts. Set the same `SEER_FRAME_ORIGIN` in the center, gateway and application backend. Omit paths, wildcards and trailing slashes. Backend options are `frameOrigin` in Node.js and `frame_origin` in Python.
+1. Set `SEER_FRAME_ORIGIN` on the application backend to one dedicated HTTPS origin such as `https://login.example.com`. Omit paths, wildcards and trailing slashes. Backend options are `frameOrigin` in Node.js and `frame_origin` in Python. Private apps require the private frame. The public frame cannot receive proof of private access, even through a private proxy.
 2. In the app’s sign-in settings, register the parent origin, for example `https://blog.example.com`, including any non-default port. Separately register the complete callback `https://blog.example.com/auth/callback`. Mount `/auth` on the same origin as your website.
 3. Serve the host page with `Referrer-Policy: same-origin`. Include `'self'` and the exact frame origin in CSP `frame-src`. On `invalid_origin`, inspect the form’s Origin. A page-wide `no-referrer` policy can send a null Origin. Keep rejecting missing or opaque origins.
 4. Add `<button type="button" id="sign-in">Sign in</button>` to the page. Import the stylesheet and start sign-in on click. Omit `method` so the frame can offer available methods.

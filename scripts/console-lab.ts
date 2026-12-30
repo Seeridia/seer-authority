@@ -275,6 +275,8 @@ async function main() {
       await lab.start(test.url, secret, {
         SEER_PRIVATE_INGRESS_KEY: ingress,
         SEER_ALLOWED_CALLBACKS: callbacks,
+        SEER_FRAME_ORIGIN: lab.reader,
+        SEER_PRIVATE_FRAME_ORIGIN: lab.manager,
       });
       const publicAdmin = await lab.request(`${origin}/api/v1/admin/session`, "GET", {
         "x-seer-private-ingress": ingress,
@@ -658,6 +660,25 @@ async function main() {
           await button(page, "启用应用").click();
           await button(page, "确认变更").click();
           await button(page, "停用应用").waitFor();
+          mark(`check the embedded login origin at ${width}px`);
+          const expected = strict ? lab.manager : lab.reader;
+          const other = strict ? lab.reader : lab.manager;
+          await page.getByText(expected, { exact: true }).waitFor();
+          assert.equal(await page.getByText(other, { exact: true }).count(), 0);
+          await page.getByRole("link", { name: "安装 SDK 与检查接入配置" }).click();
+          await button(page, "应用信息").click();
+          await page.getByRole("radio", { name: "同页登录" }).check();
+          await button(page, "域名与回调").click();
+          const snippet = await page
+            .locator("code")
+            .filter({ hasText: "SEER_FRAME_ORIGIN=" })
+            .innerText();
+          assert.deepEqual(
+            snippet.split("\n").filter((line) => line.includes("FRAME_ORIGIN=")),
+            ["SEER_FRAME_ORIGIN=" + expected],
+          );
+          assert.ok(!snippet.includes(other));
+          await capture(page, `frame-setup-${width}`);
         }
         console.log(
           "PASS custom OIDC registration, two environments, strict group, handoff and enable",

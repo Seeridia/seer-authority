@@ -439,6 +439,7 @@ function ClientView({
         <ClientEditor
           client={item}
           clients={apps.items}
+          limits={apps.registrationLimits}
           available={apps.catalog}
           groups={groups}
           close={close}
@@ -659,7 +660,13 @@ function ClientDirectory({
         新登记的客户端默认停用。凭据由接收方签收，控制台仅显示交付状态。
       </p>
       {task === "add" && (
-        <ClientEditor clients={items} available={catalog} groups={groups} close={close} />
+        <ClientEditor
+          clients={items}
+          limits={apps.registrationLimits}
+          available={catalog}
+          groups={groups}
+          close={close}
+        />
       )}
       <Task open={task === "filter"} close={close} title="筛选应用">
         <div className="adm-form">{filters}</div>
