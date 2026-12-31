@@ -1058,7 +1058,13 @@ test("Vue setup anchors and changelog tabs survive shared links at tablet width"
   await page.reload();
   await expect(page.locator("#authority")).toBeVisible();
   await page.locator(".tabs button").first().click();
+  await expect(page).toHaveURL(/#unified-registration$/);
+  await expect(page.locator("#unified-registration")).toContainText("0.5.0");
+  await page.goto("releases/?version=0.4.1#authority");
+  await expect(page.locator("#authority")).toBeVisible();
+  await page.locator(".tabs button").first().click();
   await expect(page).toHaveURL(/#sign-in-messages$/);
+  await expect(page.locator("#sign-in-messages")).toContainText("0.4.1");
   await expect(page.locator("#brand-kit")).toBeVisible();
   await expect(page.locator("pre").first()).toContainText("button.css");
 });
