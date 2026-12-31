@@ -2,8 +2,8 @@ import contracts from "./sdk-contract.json" with { type: "json" };
 import { previewVersion, sdk, version as current, type PreviewVersion, type SdkVersion, type Lang } from "./navigation";
 
 export const embeddedRequirement = {
-  zh: "SEER Authority v0.2.0 镜像支持同页登录，前后端均需 SDK 0.2.0 或更高版本。历史版 v0.1.0 镜像仅支持整页和弹窗登录。",
-  en: "SEER Authority v0.2.0 images support embedded sign-in with SDK 0.2.0 or later on the browser and backend. Historical v0.1.0 images support redirect and popup only.",
+  zh: "SEER Authority 从 v0.2.0 起支持同页登录，前后端均需 SDK 0.2.0 或更高版本。历史版 v0.1.0 镜像仅支持整页和弹窗登录。",
+  en: "SEER Authority v0.2.0 and later support embedded sign-in with SDK 0.2.0 or later on the browser and backend. Historical v0.1.0 images support redirect and popup only.",
 };
 
 export const frontends = { browser: "JavaScript", react: "React", vue: "Vue", svelte: "Svelte" };

@@ -1,10 +1,12 @@
 # SEER Authority 单机自托管
 
-以下镜像安装步骤使用 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
+以下镜像安装步骤使用 [v0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
 
 此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
 
 以下命令从仓库根目录在同一个 Bash 会话执行。使用非 root 用户，安装 Node.js 24、OpenSSL 3 或更高版本、带 BuildKit 的 Docker Engine 25+ 和 Compose 2.24+。使用常规 Linux Docker UID 映射。运行用户需要能访问 Docker，同时应当独占部署目录。Docker 管理权也意味着可以读取部署秘密。
+
+**从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时**，跳过初始化，先按第 5 节备份并在隔离环境演练。用 v0.3.0 的部署文件和镜像执行迁移 `0016` 及配套的 `grants` 授权任务。升级前未完成的第三方授权需要重新发起。
 
 ## 1. 初始化与启动
 
@@ -122,15 +124,15 @@ authority_compose up -d --no-build --force-recreate --wait web edge
 
 第一条命令检查 TLS 和认证，不发送消息。第二条命令重新读取配置。用受控邮箱注册并确认收件。Web 会尝试处理邮件队列，需要补充消费时运行 `authority_compose run --rm --no-deps -T mail mail:drain`。遇到 `unknown` 先核对投递结果，避免重复发送。可选的 GitHub 登录需要在 `.state/web/` 放置 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`，提供方回调为公开源加 `/api/v1/identity/github/callback`。
 
-### 第三方登录连接（未发布源码）
+### 第三方登录连接
 
-**仅适用于尚未发布的源码版本。** 上面的 `v0.2.1` 镜像支持原有的 GitHub 登录。使用 Google、通用 OIDC 或连接管理时，请从同一份当前源码构建 Web 和任务镜像，使用配套的网关、部署文件与数据库迁移。先备份并在隔离环境演练升级。
+Authority v0.3.0 保留原有 GitHub 凭据、回调地址和账户绑定。凭据齐全且未保存过策略时，GitHub 仍默认启用。新建的 Google 和通用 OIDC 连接默认关闭，管理员测试通过后可按应用启用。
 
-迁移 `0016` 会先核对既有绑定与占位邮箱。若出现 `Migration blocked. 0016`，保留统计数量和 `ref`，在隔离副本检查重复归属、无效身份和占位邮箱。核实归属并修复后再迁移，不要删除绑定或按邮箱合并用户。
+[迁移 `0016`](../drizzle/0016_connection_policy.sql) 会先核对既有绑定与占位邮箱。若出现 `Migration blocked. 0016`，保留统计数量和 `ref`，在隔离副本检查重复归属、无效身份和占位邮箱。核实归属并修复后再迁移，不要删除绑定或按邮箱合并用户。
 
 **只接入 Google 时**，在 Google 创建 Web 应用客户端，登记精确回调 `https://id.example.com/api/v1/identity/google/callback`，域名换成中心的公开域名。将 `GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET` 分别写入 `deploy/.state/web/` 下的同名文件，权限 `0600`。保留原有 GitHub 文件，无需填写 `SEER_CONNECTIONS`。重新加载后按本节末尾的步骤测试并启用。业务应用只需要在中心登记自己的回调，例如 Blog 的 `/auth/callback`。
 
-**如需预览 QQ**，将 `{"id":"qq","adapter":"qq","credentials":"QQ"}` 作为下方数组的一项。一个 SSO 共用一条声明，无需给每个业务应用申请或配置凭据。后台只显示预留状态，不开放登录、测试或授权回调。
+**QQ 仅预留，无法启用。** 即使在下方数组中声明 `{"id":"qq","adapter":"qq","credentials":"QQ"}`，控制台也只显示预留状态，不开放登录、测试或授权回调。
 
 **接入其他 OIDC 服务时**，以只向 Blog 开放校园账号为例。在上游创建 Web 客户端，登记完整回调 `https://id.example.com/api/v1/identity/campus/callback`。
 
@@ -148,19 +150,19 @@ authority_compose up -d --no-build --force-recreate --wait web edge
 ]
 ```
 
-`credentials` 是凭据名前缀。用秘密管理工具在 `deploy/.state/web/` 分别写入 `CAMPUS_CLIENT_ID` 和 `CAMPUS_CLIENT_SECRET`，每个文件一个单行值，部署用户所有，权限 `0600`。Compose 仅向 Web 只读挂载这个目录。凭据只在部署端提供，勿写入 JSON、镜像、控制台或 Blog。内置连接会自动识别 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`、`GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET`。QQ 仅预留，无法测试或启用。
+`credentials` 是凭据名前缀。用秘密管理工具在 `deploy/.state/web/` 分别写入 `CAMPUS_CLIENT_ID` 和 `CAMPUS_CLIENT_SECRET`，每个文件一个单行值，部署用户所有，权限 `0600`。Compose 仅向 Web 只读挂载这个目录。凭据只在部署端提供，勿写入 JSON、镜像、控制台或 Blog。内置连接会自动识别 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`、`GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET`。
 
 - 连接 ID 以小写字母开头，只含小写字母、数字和连字符，最多 32 个字符。避开 `passkey`、`password`、`email`、`qq` 等保留名。每条连接使用独立前缀和唯一 ID。前缀以大写字母开头，只含大写字母、数字和下划线，最多 64 个字符。同一个 OIDC issuer 只声明一次。重复项会失效，其他有效连接仍可加载。
 - 通用 OIDC 要求公网 HTTPS 域名和默认端口。发现文档的 issuer 必须与声明完全一致。授权、令牌和 JWKS 端点须与 issuer 同源，地址不能带账号、查询或片段。服务端拒绝内网地址和重定向。上游需支持授权码、S256 PKCE、nonce、`client_secret_basic` 或 `client_secret_post`，以及 RS256、ES256 或 PS256 签名的 ID Token。Google 使用内置端点。
 
-在已完成迁移的源码实例上重新加载配置。
+确认迁移和数据库授权均已成功，再重新加载配置。
 
 ```bash
 authority_compose up -d --no-build --force-recreate --wait web edge
 ```
 
 1. 完成第 4 节的首管引导后，进入管理端「设置 → 第三方登录」，核对「查看设置」中的回调。选择「测试授权」，在弹窗中完成授权，回到同一管理会话刷新结果。测试不会登录或关联中心账号。若失败，检查回调、凭据、issuer 和端点限制，修正后重新加载并测试。
-2. 测试通过后，在「平台开放范围」取消「全部应用」，仅勾选 Blog。确认受影响的应用后选择「启用登录」。在 Blog 和未选中的应用各检查一次。应用可以关闭继承的登录方式，不能扩大平台范围。新 Google 和通用 OIDC 连接默认关闭。凭据齐全且没有保存过策略的 GitHub 沿用原有启用行为。
+2. 测试通过后，在「平台开放范围」取消「全部应用」，仅勾选 Blog。确认受影响的应用后选择「启用登录」。在 Blog 和未选中的应用各检查一次。应用可以关闭继承的登录方式，不能扩大平台范围。
 3. 先为仅依赖此连接的用户补充备用登录方式，再选「计划下线」。已有会话保留至到期。若凭据泄露，选「紧急停用」撤销可识别的来源会话和相关令牌，并检查业务站点自身的会话。两种操作都保留账号绑定。
 4. 回退时恢复原连接 ID、issuer 和可信凭据，泄露的凭据须先轮换。重新加载，再次测试并核对原开放范围与应用例外后启用。已撤销的会话需要重新登录。
 

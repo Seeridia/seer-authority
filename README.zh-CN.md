@@ -22,7 +22,9 @@ npm run demo:sso
 
 ## 部署与接入
 
-Linux AMD64 可使用 [v0.2.1 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
+Linux AMD64 可使用 [v0.3.0 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
+
+从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，先备份，在隔离环境演练迁移 `0016` 和配套的数据库授权。GitHub 沿用原有凭据、回调地址和账户绑定。新建的 Google 和通用 OIDC 连接默认关闭，QQ 登录未开放。
 
 请先阅读[自托管指南](docs/self-host.md)。管理入口和服务准入分别使用受限的 TLS 入口，首次管理员需要离线授权和多项凭据验证。没有默认管理员。新应用默认停用，按环境登记完整回调、绑定访问策略并单独交付凭据。新账户自动适用每个应用的默认访问设置。支持标准 OIDC 客户端和[官方 SDK](https://github.com/Seeridia/seer-sdk/blob/main/README.zh-CN.md)。
 

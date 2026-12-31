@@ -71,7 +71,7 @@ Server `createAuth` reads `SEER_ISSUER`, `SEER_CLIENT_ID`, `SEER_CLIENT_SECRET` 
 
 ### Add shortcuts to Blog
 
-This example requires matching development builds of Authority and the browser and backend SDKs. For published versions use their corresponding interfaces. Offer only the methods returned for this application.
+**Development SDKs only.** Authority v0.3.0 supports third-party sign-in connections. The latest published SDK, 0.5.0, does not include `getConnections()`. With 0.5.0, let users choose a provider on the hosted sign-in page. This example requires matching development builds of the browser and backend SDKs. Offer only the methods returned for this application.
 
 ```js
 import { createAuth } from '@seeridia/authority'

@@ -71,7 +71,7 @@ npx create-authority doctor --offline
 
 ### 在 Blog 添加快捷登录
 
-以下示例需要配套的 Authority 和浏览器、后端 SDK 开发版。已发布版本请继续使用对应版本的接口。加载 SDK 后读取当前应用可用的方式，只给用户展示返回的选项。
+**仅限 SDK 开发版。** Authority v0.3.0 已支持第三方登录连接。最新发布的 SDK 0.5.0 不包含 `getConnections()`，请通过统一登录页选择登录方式。以下示例需要配套的浏览器和后端 SDK 开发版，只展示当前应用可用的选项。
 
 ```js
 import { createAuth } from '@seeridia/authority'

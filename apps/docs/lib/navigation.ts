@@ -1,6 +1,6 @@
 export type Lang = "zh" | "en";
 export const languages: Lang[] = ["zh", "en"];
-export const authorityVersion = "0.2.1";
+export const authorityVersion = "0.3.0";
 export const previewVersion = "0.5.0";
 const previewVersions = [previewVersion, "0.4.1", "0.4.0", "0.3.0"] as const;
 export const sdkVersions = [...previewVersions, "0.2.0", "0.1.4", "0.1.0"] as const;

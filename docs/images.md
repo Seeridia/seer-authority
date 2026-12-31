@@ -9,7 +9,7 @@ Use GitHub CLI with an authenticated read-only session. Set the version to the t
 ```sh
 set -eu
 repo=Seeridia/seer-authority
-version=v0.2.1
+version=v0.3.0
 gh release download "$version" --repo "$repo"
 for asset in release.json SHA256SUMS; do
   gh attestation verify "$asset" --repo "$repo" \
@@ -25,12 +25,14 @@ If you have already reviewed a source commit, add `--source-digest "$commit"` to
 
 Follow the [self-hosting guide](self-host.md) with the verified `images.env`. It pins each executable image to its platform manifest. `release.json` also lists each parent index, including the build provenance and SBOM descriptors, the full commit, a short release ID and the ordered database migrations. The existing registry package names are stable across the GitHub repository rename.
 
+For v0.3.0, check that the last tag in `release.json` under `database.migrations` is `0016_connection_policy`. Use the deployment files and `ops/grants.sql` from the same Git tag.
+
 For offline installation, use `docker load --input seer-authority-linux-amd64.tar.gz` and `offline.env` after checking the archive. For a registry mirror, use the exact Linux amd64 manifest and verify the destination. Repeat with `SEER_JOBS_IMAGE` and a distinct destination for jobs.
 
 ```sh
 set -eu
 . ./images.env
-target=registry.example.org/identity/web:v0.2.1
+target=registry.example.org/identity/web:v0.3.0
 skopeo copy --preserve-digests "docker://$SEER_IMAGE" "docker://$target"
 skopeo inspect --raw "docker://$target" > manifest.json
 test "sha256:$(sha256sum manifest.json | cut -d ' ' -f 1)" = "${SEER_IMAGE##*@}"

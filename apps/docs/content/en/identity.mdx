@@ -9,7 +9,7 @@ description: Verify an existing account, link GitHub or Google, and add another 
 
 **Already have a SEER account? Choose “Link existing account” first.** You can also select the new provider under Account → Sign-in and security. Verify the original account, complete any required second factor, then authorize the new provider. Check both accounts before confirming. For example, someone who uses only GitHub can authorize the original GitHub identity again before linking Google.
 
-Multiple providers are available in the current development build. Signing in directly with an unlinked identity creates a new SEER account with an editable username and no password. Older versions may prompt for a username. Matching emails never merge accounts. Applications [identify users](/sdk) with the SEER issuer and subject. Each application still checks access separately.
+Starting with Authority v0.3.0, you can link multiple providers to one SEER account. Signing in directly with an unlinked identity creates a new SEER account with an editable username and no password. Older versions may prompt for a username. Matching emails never merge accounts. Applications [identify users](/sdk) with the SEER issuer and subject. Each application still checks access separately.
 
 ## Change providers or correct an accidental registration
 
@@ -17,7 +17,7 @@ Multiple providers are available in the current development build. Signing in di
 2. Unlink the identity under Sign-in and security. Verify with a different method and confirm. Sign in to the account you want to keep, then link the identity there. Application data and permissions remain separate.
 3. If you cancel, switch browsers, time out or encounter a configuration change, restart from the original entry point. Recover access to the original account before trying again.
 
-The deployment, platform and application determine which options appear. QQ is reserved. Add a backup method before your usual provider is disabled. If a method is missing from Blog, check the [deployment and application settings](/self-host).
+The deployment, platform and application determine which options appear. QQ is reserved. Add a backup method before your usual provider is disabled. If a method is missing from Blog, check the [deployment and application settings](/self-host#upstream-connections).
 
 ## Two-factor verification [#verification]
 
@@ -25,9 +25,9 @@ Open **Account → Sign-in and security** to [choose a preferred method or regis
 
 ## Embedded sign-in requirements [#availability]
 
-<Embedded fallback="The selected SDK supports redirect and popup only. Embedded sign-in requires SDK 0.2.0 or later and Authority v0.2.0. Historical v0.1.0 images lack this flow.">
+<Embedded fallback="The selected SDK supports redirect and popup only. Embedded sign-in requires SDK 0.2.0 or later and Authority v0.2.0 or later. Historical v0.1.0 images lack this flow.">
 
-[Authority v0.2.0 images](/self-host#embedded-host) support embedded sign-in. Use matching versions of SDK 0.2.0 or later for [the browser and backend](/sdk). Historical v0.1.0 images lack the general frame endpoint `/api/v1/frame`. Use redirect or popup with those images.
+[Authority v0.2.0 and later](/self-host#embedded-host) support embedded sign-in. Use matching versions of SDK 0.2.0 or later for [the browser and backend](/sdk). Historical v0.1.0 images lack the general frame endpoint `/api/v1/frame`. Use redirect or popup with those images.
 
 Keep the page and draft open while the identity center handles passwords, verification codes and passkeys.
 

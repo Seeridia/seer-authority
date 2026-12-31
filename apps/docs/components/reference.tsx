@@ -274,13 +274,19 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
     </div>
     {server ? <>
       <h2 id="authority">SEER Authority {authorityVersion}</h2>
-      <p>{zh ? "控制台现在生成 SDK 0.5.0 的安装命令和 MCP 配置。从 v0.2.0 升级时，无需迁移数据库或调整访问策略。" :
-        "The console now generates SDK 0.5.0 install commands and MCP configurations. Upgrading from v0.2.0 requires no database or access policy changes."}</p>
+      <p>{zh ? "管理员可以测试第三方登录连接，并选择向哪些应用开放。GitHub 沿用原有凭据、回调地址和账户绑定。Google 和通用 OIDC 默认关闭，QQ 仅预留。" :
+        "Administrators can test sign-in connections and choose which applications can use them. Existing GitHub credentials, callback URLs and account links carry over. Google and generic OIDC are off by default. QQ is reserved."}</p>
+      <p>{zh ? "升级前请备份，在隔离环境演练迁移 0016 和配套的数据库授权。升级后，未完成的第三方授权需要重新发起。" :
+        "Back up and rehearse migration 0016 and the matching database grants in isolation before upgrading. Restart any unfinished external authorization after the upgrade."}</p>
+      <p>{zh ? "SDK 0.5.0 仍是最新发布版。getConnections() 和同页面板中的第三方登录选项仅限 SDK 开发版。" :
+        "SDK 0.5.0 remains the latest published version. getConnections() and the in-panel provider picker require development SDKs."}</p>
       <p>{zh ? "Linux AMD64 发行包包含 Web 和任务镜像。安装前请验证 release.json 和 SHA256SUMS 的来源证明。" :
         "The Linux AMD64 release includes web and jobs images. Verify the attestations for release.json and SHA256SUMS before installation."}</p>
       <p>{embeddedRequirement[lang]}</p>
       <a href={authority + "/releases/tag/v" + authorityVersion}>GitHub Release · {authorityVersion} <Asset name="open"/></a>
-      <p><DocLink href={url(lang, "self-host") + "#verify-images"}>{zh ? "验证和安装镜像" : "Verify and install images"}</DocLink></p>
+      <p><DocLink href={url(lang, "self-host") + "#verify-images"}>{zh ? "验证和安装镜像" : "Verify and install images"}</DocLink>{" · "}
+        <DocLink href={url(lang, "self-host") + "#upstream-connections"}>{zh ? "配置第三方登录" : "Configure third-party sign-in"}</DocLink></p>
+      <a href={authority + "/releases/tag/v0.2.1"}>{zh ? "控制台接入指引 · v0.2.1" : "Console setup · v0.2.1"} <Asset name="open"/></a>{" · "}
       <a href={authority + "/releases/tag/v0.2.0"}>{zh ? "统一应用登记 · v0.2.0" : "Unified registration · v0.2.0"} <Asset name="open"/></a>{" · "}
       <a href={authority + "/releases/tag/v0.1.0"}>{zh ? "历史版 v0.1.0" : "Historical release v0.1.0"} <Asset name="open"/></a>
     </> : <>
