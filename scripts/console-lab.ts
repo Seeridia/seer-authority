@@ -21,7 +21,7 @@ import {
   outbox,
 } from "../src/server/db/schema";
 import { bindFixtureClient, registerClient, registerUser } from "../tests/support/fixtures";
-import { interceptGoogle } from "../tests/support/google-browser";
+import { interceptGoogle, interceptGoogleTest } from "../tests/support/google-browser";
 import { laboratory } from "../tests/support/https";
 import { testDatabase } from "../tests/support/postgres";
 
@@ -321,6 +321,7 @@ async function main() {
             );
         });
         const approvals = await interceptGoogle(context, origin, [origin]);
+        await interceptGoogleTest(context, lab);
         mark("failed login audit");
         await page.goto(`${origin}/sign-in`);
         await button(page, "使用用户名和密码").click();
