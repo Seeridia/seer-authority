@@ -30,7 +30,7 @@ bootstrap_admin issue
 
 每个部署环境都要单独登记应用。请填写完整的 HTTPS 回调地址，不能含查询参数、片段、通配符或重复斜杠。
 
-将唯一的回调地址放进 `redirectUris` 数组。创建时可选填 `environment`、`scopes` 和 `policy`。详见[创建应用](/management/api/createApp)。
+[创建应用](/management/api/createApp)时，将唯一的回调地址放进 `redirectUris` 数组，可选填 `environment`、`scopes` 和 `policy`。以下示例使用默认登记模式。使用管理令牌时，请先核对[受限登记规则](/self-host#registration-mode)和 [SDK 0.5.0 的字段要求](/management/sdk#registration)。
 
 ```json
 {

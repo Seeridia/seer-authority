@@ -58,12 +58,13 @@ When the contract changes, review `lib/management-copy.ts` for translations and 
 
 ## SDK reference and versions
 
-The sidebar and mobile directory default to the SDK **0.4.1 prerelease**. Use `?version=0.4.0`, `?version=0.3.0`, `?version=0.2.0`, `?version=0.1.4` or `?version=0.1.0` for earlier releases. Shared guides include the SDK version, package source and optional `mode=embedded`. The Authority release, signed-off Blog demo and matrix test records retain their own 0.1.0 pins.
+The sidebar and mobile directory default to the SDK **0.5.0 prerelease**. Use `?version=0.4.1`, `?version=0.4.0`, `?version=0.3.0`, `?version=0.2.0`, `?version=0.1.4` or `?version=0.1.0` for earlier releases. Shared guides include the SDK version, package source and optional `mode=embedded`. The Authority release is versioned separately. The signed-off Blog demo and matrix test records retain their own 0.1.0 pins.
 
-Open `/sdk/?version=0.4.1&package=management#packages` or search for an exact package spec such as `@seeridia/authority-management@0.4.1` or `seer-authority==0.4.1`. Pin the 11 npm packages and the Python distribution to the exact version. npm uses the `next` tag. If your registry lacks a package, install matching archives from the official GitHub Releases v0.4.1 tag. See `/releases/?version=0.4.1#selected-release` for checksum verification.
+Open `/sdk/?version=0.5.0&package=management#packages` or search for an exact package spec such as `@seeridia/authority-management@0.5.0` or `seer-authority==0.5.0`. Pin the 11 npm packages and the Python distribution to the exact version. npm uses the `next` tag. If your registry lacks a package, install matching archives from the official GitHub Releases v0.5.0 tag. See `/releases/?version=0.5.0#selected-release` for checksum verification.
 
 | SDK | Sign-in | Brand exports | CLI |
 | --- | --- | --- | --- |
+| 0.5.0 (prerelease) | Sign-in and sessions unchanged | Button kit and eight pairs of SVGs | Unified application registration with Authority v0.2.0 or later |
 | 0.4.1 (prerelease) | Clarifies sign-in, sign-out and access messages only | Button kit and eight pairs of SVGs | Sign-in and management commands |
 | 0.4.0 (prerelease) | Adds layout and theme options | Button kit and eight pairs of SVGs | Sign-in and management commands |
 | 0.3.0 (prerelease) | Redirect, popup and embedded | Button kit and eight pairs of SVGs | Adds management commands and MCP configuration |
@@ -71,12 +72,16 @@ Open `/sdk/?version=0.4.1&package=management#packages` or search for an exact pa
 | 0.1.4 | Redirect and popup | Button kit | Backend examples |
 | 0.1.0 | Redirect and popup | None | Backend examples |
 
+Upgrade SEER Authority to v0.2.0 or later before switching the management SDK, CLI and MCP to 0.5.0. Keep all three pinned to 0.4.1 for legacy management servers. See the [registration migration guide](content/en/management/sdk.mdx).
+
 Quickstarts use popup until you opt into embedded sign-in. Authority v0.2.0 images support embedded sign-in with SDK 0.2.0 or later, a registered parent origin and one matching frame origin on the app backend. The historical Authority v0.1.0 images support redirect and popup only. Button, session and policy previews are local illustrations. They make no authentication calls.
 
-The static build reads `lib/sdk-contract.json`. The reference check reads released versions from exact tags in `../../../seer-sdk` or `SEER_SDK_DIR`, including the v0.4.1 prerelease tag. Review the types, exports, CLI flags, package dependencies and management routes before regenerating the snapshot. The check compares SDK methods, paths and scopes with the management OpenAPI file.
+The static build reads `lib/sdk-contract.json`. Wait for the SDK release and confirm its exact tag is available in `../../../seer-sdk` or `SEER_SDK_DIR` before regenerating the snapshot. Review the types, exports, CLI flags, package dependencies and management routes. The check compares SDK methods, paths and scopes with the management OpenAPI file.
 
 ```sh
+git -C "${SEER_SDK_DIR:-../../../seer-sdk}" rev-parse --verify 'refs/tags/v0.5.0^{commit}'
 node scripts/sdk-reference.mjs --write
+git diff -- lib/sdk-contract.json
 node scripts/sdk-reference.mjs
 npm run typecheck
 npm run build

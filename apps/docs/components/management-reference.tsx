@@ -49,10 +49,10 @@ const help: Record<string, [string, string]> = {
   application: ["应用标识。", "Application key."],
   redirectUris: ["仅含一个精确 HTTPS 回调地址的数组。", "An array with one exact HTTPS callback URL."],
   origins: ["完整来源列表，含协议和主机，省略路径。", "Complete list of origins with scheme and host, without paths."],
-  scopes: ["应用申请的 OIDC 范围。", "OIDC scopes for the application."],
-  policy: ["应用用途、权限组、私网和展示设置。reader 的 group 为 null。", "Set app purpose, group, private access and visibility. For reader, group is null."],
+  scopes: ["应用申请的 OIDC 范围，必须包含 openid，且不能重复。", "OIDC scopes for the app. Include openid and omit duplicates."],
+  policy: ["设置用途、权限组、私网和展示选项。reader 的 group 为 null，admin 需要已有的权限组键。", "Set purpose, group, private access and visibility. Use null for a reader’s group and an existing group key for an admin."],
   enabled: ["应用是否启用。", "Whether the application is enabled."],
-  environment: ["应用的部署环境。", "Deployment environment for the application."],
+  environment: ["仅创建时可指定部署环境，默认为 production。", "Set the deployment environment at creation only. Defaults to production."],
   granted: ["是否授予管理员角色。", "Whether to grant the administrator role."],
   groups: ["完整的目标权限组键列表。", "Complete list of desired group keys."],
   book: ["完整策略，含 rules、sets 和 apps。", "Complete policy book with rules, sets and apps."],
@@ -266,8 +266,8 @@ export function ManagementReference({ lang, operation: op }: { lang: Lang; opera
 }` : JSON.stringify(response, null, 2)}
     </Code>}
     {op.id === "getApp" && <p>{zh ?
-      "响应包含 environment。用途为 reader 时，group 为 null。" :
-      "The response includes environment. For reader applications, group is null."}</p>}
+      "响应必须包含 environment 和 purpose。purpose 只能是 reader 或 admin。前者的 group 为 null，后者返回权限组键。" :
+      "The response requires environment and purpose. The purpose is reader or admin. The group is null for a reader and a group key for an admin."}</p>}
     {op.parameters.some(p => p.name === "cursor") && <p>{zh ?
       "当 nextCursor 为 null 时，已读取最后一页。没有可见结果时，items 为空数组。" :
       "A null nextCursor marks the last page. The items array is empty if there are no visible results."}</p>}

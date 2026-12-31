@@ -1,8 +1,8 @@
 export type Lang = "zh" | "en";
 export const languages: Lang[] = ["zh", "en"];
 export const authorityVersion = "0.2.0";
-export const previewVersion = "0.4.1";
-const previewVersions = [previewVersion, "0.4.0", "0.3.0"] as const;
+export const previewVersion = "0.5.0";
+const previewVersions = [previewVersion, "0.4.1", "0.4.0", "0.3.0"] as const;
 export const sdkVersions = [...previewVersions, "0.2.0", "0.1.4", "0.1.0"] as const;
 export type PreviewVersion = typeof previewVersions[number];
 export type SdkVersion = typeof sdkVersions[number];
@@ -11,6 +11,7 @@ export function isPreviewVersion(value: SdkVersion): value is PreviewVersion {
   return previewVersions.some(v => v === value);
 }
 export const sdkReleases: Record<SdkVersion, { id: string; zh: string; en: string }> = {
+  "0.5.0": { id: "unified-registration", zh: "统一应用登记接口", en: "Unified application registration" },
   "0.4.1": { id: "sign-in-messages", zh: "登录与访问提示", en: "Sign-in and access messages" },
   "0.4.0": { id: "layout-release", zh: "登录布局与主题", en: "Sign-in layout and theme" },
   "0.3.0": { id: "management-release", zh: "管理 SDK 预发布版", en: "Management SDK prerelease" },

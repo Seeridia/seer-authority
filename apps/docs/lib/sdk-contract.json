@@ -1,4 +1,108 @@
 {
+  "0.5.0": {
+    "packages": {
+      "browser": {
+        "name": "@seeridia/authority",
+        "dependencies": []
+      },
+      "react": {
+        "name": "@seeridia/authority-react",
+        "dependencies": [
+          "@seeridia/authority"
+        ]
+      },
+      "vue": {
+        "name": "@seeridia/authority-vue",
+        "dependencies": [
+          "@seeridia/authority"
+        ]
+      },
+      "svelte": {
+        "name": "@seeridia/authority-svelte",
+        "dependencies": [
+          "@seeridia/authority"
+        ]
+      },
+      "server": {
+        "name": "@seeridia/authority-server",
+        "dependencies": []
+      },
+      "admission": {
+        "name": "@seeridia/authority-admission",
+        "dependencies": [
+          "@seeridia/authority-server"
+        ]
+      },
+      "next": {
+        "name": "@seeridia/authority-next",
+        "dependencies": [
+          "@seeridia/authority-react",
+          "@seeridia/authority-server"
+        ]
+      },
+      "nuxt": {
+        "name": "@seeridia/authority-nuxt",
+        "dependencies": [
+          "@seeridia/authority-server",
+          "@seeridia/authority-vue"
+        ]
+      },
+      "cli": {
+        "name": "@seeridia/create-authority",
+        "dependencies": [
+          "@seeridia/authority-management"
+        ]
+      },
+      "management": {
+        "name": "@seeridia/authority-management",
+        "dependencies": []
+      },
+      "mcp": {
+        "name": "@seeridia/authority-mcp",
+        "dependencies": [
+          "@seeridia/authority-management"
+        ]
+      }
+    },
+    "python": "seer-authority",
+    "management": "export interface ManagementClient {\n  getIdentity(): Promise<Identity>\n  getPermissions(): Promise<\n    Identity & { restrictions: { privateNetwork: boolean; networks: string[]; alwaysConfirm: string[] } }\n  >\n  listApps(input?: SearchOptions): Promise<Page<AppSummary>>\n  getApp(input: Id): Promise<App>\n  createApp(\n    input: WriteOptions & AppInput & { application: string; environment?: string },\n  ): Promise<WriteResult<Delivery & { enabled: false }>>\n  updateApp(\n    input: Id & Change & Partial<AppInput> & { enabled?: boolean },\n  ): Promise<WriteResult<Versioned & { enabled: boolean }>>\n  deleteApp(input: Id & Change): Promise<WriteResult<Id & { deleted: true }>>\n  /** Use version and testVersion from getPolicies(). */\n  updateAppOrigins(\n    input: Id & Change & { origins: string[]; testVersion: number },\n  ): Promise<WriteResult<PolicyChange>>\n  /** Always requires owner approval. Credential delivery is separate. */\n  rotateAppSecret(input: Id & Change): Promise<WriteResult<Delivery>>\n  listAppSessions(input: PageOptions & Id): Promise<Page<AppSession>>\n  /** Use the session's id and version from listAppSessions(). */\n  revokeAppSession(input: Id & Change & { sessionId: string }): Promise<WriteResult>\n  listUsers(\n    input?: SearchOptions & {\n      status?: UserStatus\n      role?: 'authority_admin' | 'member'\n      group?: string\n      mfa?: 'enabled' | 'disabled'\n      sessions?: 'active' | 'none'\n      since?: string\n    },\n  ): Promise<CountedPage<User>>\n  getUser(input: Id): Promise<User>\n  updateUser(\n    input: Id &\n      Change & { status: UserStatus; reasonCode: 'access_removed' | 'security_review' | 'restored' },\n  ): Promise<WriteResult<(Versioned & { status: 'active' }) | (Logout & { status: 'disabled' })>>\n  updateRole(\n    input: Id & Change & { role: 'authority_admin'; granted: boolean },\n  ): Promise<WriteResult<Versioned>>\n  listGroups(input?: SearchOptions): Promise<CountedPage<Group>>\n  getGroup(input: Key): Promise<Group>\n  createGroup(input: WriteOptions & Key & { name: string }): Promise<WriteResult<Versioned & Key>>\n  updateGroup(input: Change & Key & { name: string }): Promise<WriteResult<Versioned & Key>>\n  listMembers(input: PageOptions & Key): Promise<CountedPage<User>>\n  replaceGroups(\n    input: Id & Change & { groups: string[] },\n  ): Promise<WriteResult<Versioned & { groups: string[] }>>\n  addMember(input: MemberChange): Promise<WriteResult>\n  removeMember(input: MemberChange): Promise<WriteResult>\n  listSessions(input: PageOptions & Id): Promise<CountedPage<DeviceSession> & { version: number }>\n  revokeSession(input: Id & Change & { deviceId: string }): Promise<WriteResult<Logout>>\n  revokeSessions(input: Id & Change): Promise<WriteResult<Logout>>\n  getPolicies(): Promise<Policies>\n  simulateAccess(input: Scenario): Promise<Decision>\n  explainAccess(input: Scenario): Promise<Decision>\n  updateTests(input: Change & { tests: TestCase[] }): Promise<WriteResult<Versioned>>\n  publishPolicies(\n    input: Change & { book: PolicyBook; testVersion: number },\n  ): Promise<WriteResult<PolicyChange>>\n  listAuditEvents(input?: AuditQuery): Promise<CountedPage<AuditEvent>>\n  getOperation(input: Id): Promise<Operation>\n  getSettings(): Promise<Settings>\n  updateSettings(\n    input: Change & Pick<Settings, 'defaultMethod'>,\n  ): Promise<WriteResult<Versioned & Pick<Settings, 'defaultMethod'>>>\n}",
+    "embedded": true,
+    "brand": true,
+    "visuals": true,
+    "frameworks": [
+      "node",
+      "express",
+      "next",
+      "nuxt",
+      "fastapi"
+    ],
+    "frontends": [
+      "html",
+      "react",
+      "vue",
+      "svelte"
+    ],
+    "modes": [
+      "redirect",
+      "popup",
+      "embedded"
+    ],
+    "login": "export interface SignInOptions {\n  mode?: 'popup' | 'redirect' | 'embedded'\n  /** Mount inline instead of using the in-page dialog. */\n  container?: HTMLElement\n  locale?: string\n  /** Controls the host surface. Credentials always stay in the issuer frame. */\n  layout?: 'full' | 'compact' | 'borderless'\n  theme?: 'light' | 'dark' | 'auto'\n  returnTo?: string\n  method?: 'github' | 'passkey'\n  fallback?: boolean\n}",
+    "browser": "export interface AuthOptions extends SignInOptions {\n  basePath?: string\n  initialSession?: Session\n  timeoutMs?: number\n}\nexport interface WidgetOptions extends AuthOptions {\n  client?: BrowserAuth\n  card?: boolean\n  label?: string\n  onChange?: (state: Snapshot) => void\n}",
+    "react": "export type ButtonProps = SignInOptions & {\n  children?: ReactNode\n  locale?: string\n  className?: string\n  disabled?: boolean\n}",
+    "vue": "export const SignInButton: DefineComponent<SignInOptions & { locale?: string }>",
+    "svelte": "export type SignInProps = SignInOptions & { client?: BrowserAuth; locale?: string; children?: Snippet }",
+    "session": "export type User = Readonly<{\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}>\nexport type Session = { status: 'anonymous'; user?: null } | { status: 'authenticated'; user: User }",
+    "server": "export interface PublicUser {\n  id: string\n  displayName: string\n  username?: string\n  email?: string\n  avatarUrl?: string\n}\nexport interface ServerSession {\n  issuer: string\n  subject: string\n  user: PublicUser\n  /** Absolute time in Unix milliseconds. */\n  expiresAt: number\n}",
+    "routes": [
+      "POST /auth/login",
+      "GET /auth/callback",
+      "GET /auth/session",
+      "POST /auth/complete",
+      "POST /auth/cancel",
+      "POST /auth/logout"
+    ]
+  },
   "0.4.1": {
     "packages": {
       "browser": {

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type TokenView, tokenPattern } from "@/lib/management";
+import { currentSdkVersion } from "@/lib/sdk-version";
 import { Status, Tile } from "./common";
 import { Screen } from "./screen";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./token-shared";
 
 export type Issued = { token: TokenView; secret: string; apps: string; rotated: boolean };
-const mcpPackage = "@seeridia/authority-mcp@0.4.1";
+const mcpPackage = `@seeridia/authority-mcp@${currentSdkVersion}`;
 
 export function mcpJSON(origin: string, token: string) {
   return `{

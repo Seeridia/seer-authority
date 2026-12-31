@@ -234,8 +234,9 @@ npx create-authority doctor --offline --embedded`}</Code>
       <p>{embeddedRequirement[lang]} <DocLink href={url(lang, "identity") + "?version=" + release + "#availability"}>{zh ? "配置 SEER_FRAME_ORIGIN" : "Configure SEER_FRAME_ORIGIN"}</DocLink></p>
     </>}
     {name === "cli" && preview && <>
-      <p>{zh ? "0.3.0 新增管理命令和 MCP 占位配置。在受信任的本机运行，配置令牌后再查询应用。" :
-        "0.3.0 adds management commands and an MCP template. Run locally on a trusted device. Configure the token before listing apps."}</p>
+      <p>{zh ? "在受信任的本机生成 MCP 配置模板，配置令牌后再查询应用。" :
+        "Generate the MCP template on a trusted device. Configure the token before listing apps."}{" "}
+        <DocLink href={url(lang, "management/sdk") + "#install"}>{zh ? "核对管理服务与 CLI 版本" : "Check management server and CLI compatibility"}</DocLink></p>
       <Code lang={lang} title={"@seeridia/create-authority@" + release}>{"npx create-authority mcp config\nnpx create-authority management list-apps --limit 10"}</Code>
     </>}
     {name === "cli" && <a href={sdk + "/releases/download/v" + release + "/seeridia-create-authority-" + release + ".tgz"}>GitHub Release · CLI {release}</a>}
@@ -280,6 +281,13 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
       <p><DocLink href={url(lang, "self-host") + "#verify-images"}>{zh ? "验证和安装镜像" : "Verify and install images"}</DocLink></p>
       <a href={authority + "/releases/tag/v0.1.0"}>{zh ? "历史版 v0.1.0" : "Historical release v0.1.0"} <Asset name="open"/></a>
     </> : <>
+      {releaseHeading("0.5.0")}
+      <p>{zh ? "先将 SEER Authority 升级到 v0.2.0 或更高版本，再升级管理 SDK、CLI 和 MCP。旧管理服务请继续固定 0.4.1。浏览器和后端的登录与会话接口不变。" :
+        "Upgrade SEER Authority to v0.2.0 or later before updating the management SDK, CLI and MCP. Keep 0.4.1 pinned for older management servers. Browser and backend sign-in and session APIs are unchanged."}</p>
+      <p>{zh ? "TypeScript 和 Python 现在共用一套应用登记规则。创建应用或更换回调时只能传一个精确的 HTTPS 地址。应用详情必须包含 environment，purpose 只能是 reader 或 admin。" :
+        "TypeScript and Python now use the same registration rules. Supply one exact HTTPS URL when creating an app or replacing its callback. App details require environment and a purpose of reader or admin."}</p>
+      <DocLink href={url(lang, "sdk") + "?version=0.5.0#packages"}>{zh ? "安装 SDK 0.5.0" : "Install SDK 0.5.0"} <Asset name="open"/></DocLink>{" · "}
+      <DocLink href={url(lang, "management/sdk") + "?version=0.5.0#registration"}>{zh ? "迁移应用登记代码" : "Migrate application registration code"} <Asset name="open"/></DocLink>
       {releaseHeading("0.4.1")}
       <p>{zh ? "仅调整前端文案。取消登录和退出当前应用的操作更明确，提示也会区分登录请求过期、访问待审核和访问被拒绝。接口和权限不变。" :
         "This patch changes only UI text. It clarifies how to cancel sign-in or sign out of the current app. Messages distinguish expired sign-in requests from pending or denied access. APIs and permissions are unchanged."}</p>

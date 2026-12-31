@@ -28,7 +28,7 @@ Record the step, time, package versions, HTTP status and a redacted reference. E
 If npm reports `E404` or `ETARGET`, check whether your registry has the exact version. If it’s missing, choose the archives for your setup.
 
 - For the **sign-in SDK**, choose your stack in the [quickstart](/quickstarts?packages=release&status=preview#matrix). The GitHub Release command in step 1 installs the browser core, framework adapter and required server packages together. Run `npm ls @seeridia/authority` to check for mixed versions.
-- For the **local MCP server**, open the [MCP installation instructions](/sdk?version=0.4.1&package=mcp#packages). Expand “Install from GitHub Releases v0.4.1” to install matching versions of the management SDK and MCP server.
+- For the **local MCP server**, open the [MCP installation instructions](/sdk?version=0.5.0&package=mcp#packages). Expand “Install from GitHub Releases v0.5.0” to install matching versions of the management SDK and MCP server.
 
 For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `python -m pip show seer-authority fastapi` and `python -m pip check` with the same interpreter. If the package exists but the import fails, check the underscore in `seer_authority`. See [Python installation](/sdk).
 

@@ -10,6 +10,7 @@ const managementKeywords: Record<string, string> = {
   "management#verify": "PAT Authorization Bearer SEER_URL SEER_TOKEN /api/management/v1/me",
   "management/mcp#manual": "npx @seeridia/authority-mcp stdio mcp.json mcpServers SEER_TOKEN",
   "management/sdk#list": "@seeridia/authority-management createManagement listApps ManagementError",
+  "management/sdk#registration": "AppInput HostedCreateAppInput HostedUpdateAppInput redirectUris redirect_uris",
   "management/sdk#python": `seer-authority==${previewVersion} Python ManagementClient list_apps`,
   "verification#security-keys": "WebAuthn FIDO2",
   "verification#preference": "OTP TOTP",

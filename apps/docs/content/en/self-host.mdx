@@ -188,7 +188,7 @@ Check migration history, permissions and test data, then readiness, signing and 
 
 Back up the database, key material and configuration with encryption. Rehearse recovery, login, API access, sign-out and certificate renewal in isolation. Multi-replica operation needs separate testing of shared storage, concurrent consumption, migration locking and revocation. See [upgrades and rollback](/releases).
 
-## Limit registration with management tokens
+## Limit registration with management tokens [#registration-mode]
 
 By default, administrators can register apps per environment. To restrict management tokens to a preset list, set `SEER_REGISTRATION_MODE=restricted` and `SEER_ALLOWED_CALLBACKS` on both the web service and the credential delivery job. Supply a nonempty JSON object. This example reserves one callback for Blog.
 

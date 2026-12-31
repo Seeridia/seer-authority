@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Notice, useResource } from "@/components/workspace";
 import { effective } from "@/lib/policy";
+import { currentSdkVersion } from "@/lib/sdk-version";
 import { AppIconEditor } from "./app-icon-editor";
 import { CopyValue, frameFor, Panel, type Snapshot, Tabs, Title } from "./blocks";
 import { ClientEditor } from "./client-editor";
@@ -36,7 +37,7 @@ export function Setup({
     app && effective(data.book, app).origins.length ? "同页登录" : "托管登录",
   );
   const [currentSdk, setCurrentSdk] = useState(true);
-  const sdkVersion = currentSdk ? "0.4.1" : "0.3.0";
+  const sdkVersion = currentSdk ? currentSdkVersion : "0.3.0";
   const [inspect, showPreview] = useState(false);
   const [checked, setChecked] = useState(false);
   const checking = checked && (policiesRefreshing || list.refreshing);
@@ -226,8 +227,8 @@ export function Setup({
                     onChange={api}
                   />
                   <p>Next.js 和 Nuxt 项目可以使用全栈适配包。</p>
-                  <CopyValue value="npm install @seeridia/authority-next@0.4.1" />
-                  <CopyValue value="npm install @seeridia/authority-nuxt@0.4.1" />
+                  <CopyValue value={`npm install @seeridia/authority-next@${currentSdkVersion}`} />
+                  <CopyValue value={`npm install @seeridia/authority-nuxt@${currentSdkVersion}`} />
                 </>
               )}
               {step === 2 && app && (
@@ -303,7 +304,7 @@ export function Setup({
                         onChange={(event) => setCurrentSdk(event.target.value === "current")}
                       >
                         <option value="previous">npm · 0.3.0</option>
-                        <option value="current">npm · 0.4.1</option>
+                        <option value="current">npm · {currentSdkVersion}</option>
                       </select>
                     </label>
                     <CopyValue

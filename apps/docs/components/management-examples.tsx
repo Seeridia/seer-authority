@@ -69,6 +69,19 @@ const result = await client.updateApp({
   preview: true
 })
 if (result.preview) console.log(result.requiresConfirmation)`],
+  registration: ["TypeScript", `import { createManagement, type AppInput } from '@seeridia/authority-management'
+
+const client = createManagement()
+const app: AppInput = {
+  name: 'Blog',
+  redirectUris: ['https://blog.example.com/auth/callback'],
+  scopes: ['openid', 'profile'],
+  policy: { purpose: 'reader', group: null, private: false, listed: false }
+}
+const result = await client.createApp({
+  ...app, application: 'blog', environment: 'staging', preview: true
+})
+if (result.preview) console.log(result.requiresConfirmation)`],
   operation: ["Node.js", `const operation = await client.getOperation({ id: operationId })
 console.log(operation.state)`],
 };
@@ -76,10 +89,14 @@ console.log(operation.state)`],
 function prompt(lang: Lang) {
   return lang === "zh" ? `请在当前设备上为你正在使用的客户端配置 SEER Authority MCP。保留已有的 MCP 配置，只添加名为 seer-authority 的本地服务。
 
+仅在已确认 SEER Authority 为 v0.2.0 或更高版本时使用下方配置。旧管理服务请保留 0.4.1，跳过升级。
+
 使用 stdio 启动 npx -y ${server}。若 npm 尚未同步，请用官方 GitHub Releases v${previewVersion} 归档安装同版管理 SDK 和 MCP，再使用本机 authority-mcp。通过客户端安全引用本机 SEER_URL 和 SEER_TOKEN。不要索取或记录令牌、证书、私钥或路径。
 
 如果缺少配置，请先告诉我如何在本机设置，然后等待我完成。配置后只读取当前身份和权限，告诉我是否连接成功。不要修改线上配置。` :
     `Set up SEER Authority MCP for the client you are using on this device. Keep existing MCP settings and add only a local server named seer-authority.
+
+Use this configuration only for a confirmed SEER Authority v0.2.0 or later. For older management servers, keep 0.4.1 pinned and skip the upgrade.
 
 Run npx -y ${server} over stdio. If npm is still syncing, install the management SDK and MCP from the official GitHub Releases v${previewVersion} archives and use the local authority-mcp executable. Reference SEER_URL and SEER_TOKEN securely on this device. Never request or log tokens, certificates, private keys or their paths.
 

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, expect, type Page } from "@playwright/test";
 import { tokenPattern } from "../src/lib/management";
+import { currentSdkVersion } from "../src/lib/sdk-version";
 import { createAuthority } from "../src/server/authority";
 import { migrateDatabase } from "../src/server/db/migrate";
 import { authorityAdmin } from "../src/server/db/schema";
@@ -253,7 +254,7 @@ async function main() {
           ];
           assert.equal(config.env.SEER_URL, origin);
           assert.ok(config.env.SEER_TOKEN === token);
-          assert.deepEqual(config.args, ["-y", "@seeridia/authority-mcp@0.4.1"]);
+          assert.deepEqual(config.args, ["-y", `@seeridia/authority-mcp@${currentSdkVersion}`]);
         };
         await readConfig();
         await checkLayout(page, "manual");

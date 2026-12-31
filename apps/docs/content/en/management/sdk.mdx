@@ -5,7 +5,9 @@ description: Read applications, preview changes and check the result from a priv
 
 ## Install [#install]
 
-The management client is available since SDK 0.3.0. Use Node.js 24+ and pin the exact version. If npm cannot resolve the package, use the [official GitHub Releases v0.4.1 archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.1/seeridia-authority-management-0.4.1.tgz) and the [archive install command](/sdk?version=0.4.1&package=management#packages).
+**Upgrade the server first.** The management SDK, CLI and MCP 0.5.0 examples on this page require SEER Authority v0.2.0 or later. For the legacy management API, [keep 0.4.1 pinned](/sdk?version=0.4.1&package=management#packages). Browser and backend sign-in and session APIs are unchanged.
+
+Use Node.js 24+ and pin the exact version. If npm cannot resolve the package, use the [official GitHub Releases v0.5.0 archive](https://github.com/Seeridia/seer-sdk/releases/download/v0.5.0/seeridia-authority-management-0.5.0.tgz) and the [archive install command](/sdk?version=0.5.0&package=management#packages).
 
 <ManagementExample name="install" />
 
@@ -29,11 +31,19 @@ This example needs `apps:read` and `apps:write`. Replace blog with the ID of a t
 
 The SDK quotes `version` for `If-Match` and generates a UUID per write. To track a submission, create and save an explicit `idempotencyKey` before sending it. Use separate keys for preview and submission. Review the preview before deciding whether to submit.
 
+## Migrate application registration code [#registration]
+
+Version 0.5.0 removes `HostedCreateAppInput` and `HostedUpdateAppInput`. Use `AppInput` for shared fields or infer the full input type from the corresponding `ManagementClient` method. This example requires `apps:write` and previews registration in the default mode without creating an app.
+
+<ManagementExample name="registration" />
+
+- [Create an app](/management/api/createApp) with `createApp`. Supply `application`, `name` and `redirectUris`, a one-element tuple `[string]` containing one exact HTTPS callback URL. The fields `environment`, `scopes` and `policy` are optional. The server defaults the first two to `production` and `["openid"]`.
+- [Update an app](/management/api/updateApp) with `updateApp`. Pass the client `id`, current `version` and at least one of `name`, `redirectUris`, `scopes`, `enabled` or `policy`. Supply one URL when replacing the callback. Set `application` and `environment` only at creation.
+- [Read app details](/management/api/getApp) with `getApp`. The returned `App` requires `environment` and a `purpose` of `reader` or `admin`. When setting `policy`, use `group: null` for a reader and an existing group key for an admin.
+
+Include `openid` whenever you set `scopes`. A `reader` app cannot request `groups`. In [restricted registration mode](/self-host#registration-mode), management tokens can register only preset `production` apps. Choose one approved callback, match the preset scopes exactly and omit `policy`.
+
 ## Choose the correct version [#versions]
-
-The new management clients target SEER Authority v0.2.0 or later. If you use the legacy hosted management API, keep your existing SDK, CLI and MCP versions pinned until the server is upgraded. Sign-in calls are unchanged.
-
-[Create an application](/management/api/createApp) with one exact HTTPS callback. The fields `scopes`, `environment` and `policy` are optional. You can change `policy` when [updating the app](/management/api/updateApp). A replacement callback must also be a single URL.
 
 | SDK method | Version and input |
 | --- | --- |
@@ -60,8 +70,12 @@ Install the exact version from PyPI with Python 3.11+. Use the same private envi
 
 <ManagementExample name="python" />
 
+For `create_app` and `update_app`, pass exactly one HTTPS callback URL in `redirect_uris` when setting it. Use `preview=True` to preview. The dictionary returned by `get_app` keeps the API field names, including `redirectUris`, `environment` and `purpose`.
+
 ## Handle errors [#errors]
 
 `ManagementError` includes `status`, `code` and `retryable`. The request ID is `requestId` in Node.js and `request_id` in Python. If no HTTP status is available, `status` is `0`.
+
+Multiple callbacks cause `invalid_input`. If reading an app returns `invalid_response`, check the server version and the `environment` and `purpose` fields in the app details.
 
 For `412`, read the latest version and review the changes. For `429`, wait as directed by the rate limit response. If a write’s outcome is unclear, check the [operation status and activity log](/management/permissions#confirm). Do not resubmit while the outcome is unknown, even with a new idempotency key. Never print or log tokens.

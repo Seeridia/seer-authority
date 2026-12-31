@@ -30,7 +30,7 @@ Follow the [Management API quickstart](/management) to create a personal access 
 
 Register a separate application for each environment. Enter the exact HTTPS callback URL without query parameters, fragments, wildcards or duplicate slashes.
 
-Put the single callback URL in the `redirectUris` array. The fields `environment`, `scopes` and `policy` are optional. See [Create an application](/management/api/createApp).
+When [creating an app](/management/api/createApp), put the single callback URL in `redirectUris`. The fields `environment`, `scopes` and `policy` are optional. This example uses the default registration mode. For management tokens, check [restricted registration rules](/self-host#registration-mode) and the [SDK 0.5.0 fields](/management/sdk#registration) first.
 
 ```json
 {

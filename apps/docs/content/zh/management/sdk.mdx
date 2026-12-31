@@ -5,7 +5,9 @@ description: 在私网中的 Node.js 脚本里读取应用、预览变更并核�
 
 ## 安装 [#install]
 
-管理客户端从 SDK 0.3.0 开始提供。使用 Node.js 24+，按精确版本安装。若 npm 无法下载指定版本，请改用[官方 GitHub Releases v0.4.1 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.4.1/seeridia-authority-management-0.4.1.tgz)，参见[归档安装命令](/sdk?version=0.4.1&package=management#packages)。
+**先升级服务端。** 本页的管理 SDK、CLI 和 MCP 0.5.0 需要 SEER Authority v0.2.0 或更高版本。仍在使用旧管理 API 时，请继续[固定 0.4.1](/sdk?version=0.4.1&package=management#packages)。浏览器和后端的登录与会话接口不变。
+
+使用 Node.js 24+，按精确版本安装。若 npm 无法下载指定版本，请改用[官方 GitHub Releases v0.5.0 归档](https://github.com/Seeridia/seer-sdk/releases/download/v0.5.0/seeridia-authority-management-0.5.0.tgz)，参见[归档安装命令](/sdk?version=0.5.0&package=management#packages)。
 
 <ManagementExample name="install" />
 
@@ -29,11 +31,19 @@ description: 在私网中的 Node.js 脚本里读取应用、预览变更并核�
 
 SDK 把 `version` 转为带引号的 `If-Match`，为每次写入生成 UUID。要跟踪同一次提交，请在发送前生成并保存 `idempotencyKey`。预览与正式提交分开用键。核对预览后再决定是否提交。
 
+## 迁移应用登记代码 [#registration]
+
+0.5.0 移除了 `HostedCreateAppInput` 和 `HostedUpdateAppInput`。用 `AppInput` 声明共用字段，或从 `ManagementClient` 的对应方法推导完整参数类型。以下示例需要 `apps:write`，只预览默认登记模式下的测试应用，不会创建应用。
+
+<ManagementExample name="registration" />
+
+- [创建应用](/management/api/createApp)时，`createApp` 必填 `application`、`name` 和 `redirectUris`。回调是单元素元组 `[string]`，只能填一个精确的 HTTPS 地址。可选填 `environment`、`scopes` 和 `policy`。省略前两项时，服务端默认使用 `production` 和 `["openid"]`。
+- [更新应用](/management/api/updateApp)时，`updateApp` 需要客户端 `id`、当前 `version` 和至少一个改动字段，可修改 `name`、`redirectUris`、`scopes`、`enabled` 或 `policy`。更换回调时仍只传一个地址。`application` 和 `environment` 只能在创建时指定。
+- [读取详情](/management/api/getApp)时，`getApp` 返回的 `App` 必须包含 `environment` 和 `purpose`。用途只能是 `reader` 或 `admin`。配置 `policy` 时，前者的 `group` 必须为 `null`，后者必须填写已有的权限组键。
+
+显式指定 `scopes` 时必须包含 `openid`，普通应用（`reader`）不能申请 `groups`。在[受限登记模式](/self-host#registration-mode)下，管理令牌只能登记清单中的 `production` 应用。选用清单允许的一个回调，匹配全部预设范围并省略 `policy`。
+
 ## 为应用操作选择版本 [#versions]
-
-新版管理客户端面向统一的 SEER Authority v0.2.0 及以上版本。若仍使用旧托管模式管理 API，请固定原有 SDK、CLI 和 MCP 版本，等服务端升级后再切换。普通登录调用不变。
-
-[创建应用](/management/api/createApp)时登记一个精确的 HTTPS 回调地址，可选填 `scopes`、`environment` 和 `policy`。[更新应用](/management/api/updateApp)时可修改 `policy`，更换回调时仍只传一个地址。
 
 | SDK 方法 | 版本和输入 |
 | --- | --- |
@@ -60,8 +70,12 @@ SDK 把 `version` 转为带引号的 `If-Match`，为每次写入生成 UUID。�
 
 <ManagementExample name="python" />
 
+`create_app` 和 `update_app` 的 `redirect_uris` 同样只能包含一个精确的 HTTPS 地址。预览时传 `preview=True`。`get_app` 返回的字典保留 API 字段名，包括 `redirectUris`、`environment` 和 `purpose`。
+
 ## 处理错误 [#errors]
 
 `ManagementError` 包含 `status`、`code` 和 `retryable`。请求编号在 Node.js 中为 `requestId`，在 Python 中为 `request_id`。没有 HTTP 响应状态时，`status` 为 `0`。
+
+传入多个回调会触发 `invalid_input`。若读取应用时收到 `invalid_response`，请检查服务端版本及详情中的 `environment` 和 `purpose`。
 
 遇到 `412`，先读取最新版本并核对变更。遇到 `429`，按限流提示等待。写入结果不明时，请核对[操作状态和活动记录](/management/permissions#confirm)。确认结果前不要重复提交，也不要换用新的幂等键重试。不要输出或记录令牌。

@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { isPreviewVersion, sdkVersions } from "../lib/navigation.ts";
+import { currentSdkVersion } from "../../../src/lib/sdk-version.ts";
+import { isPreviewVersion, previewVersion, sdkVersions } from "../lib/navigation.ts";
+
+assert.equal(currentSdkVersion, previewVersion, "The console and documentation must recommend the same SDK");
 
 const checkout = process.env.SEER_SDK_DIR || "../../../seer-sdk";
 const output = new URL("../lib/sdk-contract.json", import.meta.url);
