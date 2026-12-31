@@ -5,13 +5,13 @@ import { CreatedAccount } from "./auth-created";
 import { AuthField, AuthHeading, UsernameField } from "./auth-fields";
 import { RegistrationTerms } from "./auth-info";
 import { AuthCode } from "./auth-otp";
-import { Issue, postIdentity, problem, Submit } from "./identity-ui";
+import { connectionFailure, Issue, postIdentity, problem, Submit } from "./identity-ui";
 import { Button } from "./ui/button";
 
 type Props = {
   flow?: string;
   appName?: string;
-  githubTicket?: string;
+  linkTicket?: string;
   loginOnly?: boolean;
   disabled: boolean;
   onBusy: (value: boolean) => void;
@@ -23,7 +23,7 @@ type Props = {
 export function EmailLogin({
   flow,
   appName,
-  githubTicket,
+  linkTicket,
   loginOnly,
   disabled,
   onBusy,
@@ -42,7 +42,7 @@ export function EmailLogin({
   const [wait, setWait] = useState(0);
   const [expired, setExpired] = useState(false);
   const held = useRef(false);
-  const existing = loginOnly || !!githubTicket;
+  const existing = loginOnly || !!linkTicket;
   useEffect(() => {
     if (!wait || verified) return;
     const timer = window.setTimeout(() => setWait(wait - 1), 1000);
@@ -58,7 +58,7 @@ export function EmailLogin({
     setTaken(false);
     const payload =
       method === "start"
-        ? { email: email.trim(), flow, githubTicket, loginOnly: existing || undefined }
+        ? { email: email.trim(), flow, linkTicket, loginOnly: existing || undefined }
         : method === "verify"
           ? { ticket, code }
           : method === "create"
@@ -93,6 +93,11 @@ export function EmailLogin({
           ? "邮箱验证已失效。请取消本次注册，再重新验证邮箱。"
           : "验证码已失效，请重新获取。",
       );
+    } else if (
+      linkTicket &&
+      (data.code === "invalid_link" || data.code === "expired_flow" || status === 409)
+    ) {
+      return connectionFailure(status, data.code);
     } else if (data.code === "expired_flow") {
       setExpired(true);
       setError("本次登录已过期，请从原应用重新登录。");
@@ -221,7 +226,7 @@ export function EmailLogin({
     <Submit
       busy={action === "start"}
       disabled={disabled}
-      label={githubTicket ? "发送邮箱验证码" : "发送验证码"}
+      label={linkTicket ? "发送邮箱验证码" : "发送验证码"}
     />
   );
   return (
@@ -236,7 +241,7 @@ export function EmailLogin({
         }}
       >
         <AuthField
-          label={githubTicket ? "已有账户的邮箱" : "邮箱"}
+          label={linkTicket ? "已有账户的邮箱" : "邮箱"}
           type="email"
           name="email"
           id="address"
@@ -249,7 +254,7 @@ export function EmailLogin({
           required
         />
         <Issue message={error} />
-        {loginOnly && !githubTicket ? (
+        {existing ? (
           <div className="grant-actions">
             {back}
             {submit}

@@ -20,6 +20,23 @@ function mount(name, optional = false) {
   process.env[name] = value;
 }
 
+function mountConnections() {
+  const file = "/run/secrets/SEER_CONNECTIONS";
+  if (existsSync(file))
+    process.env.SEER_CONNECTIONS = JSON.stringify(JSON.parse(readFileSync(file, "utf8")));
+  const entries = JSON.parse(process.env.SEER_CONNECTIONS ?? "[]");
+  if (!Array.isArray(entries)) throw new Error();
+  const prefixes = new Set(["GITHUB", "GOOGLE"]);
+  for (const entry of entries) {
+    const prefix = entry?.credentials;
+    if (typeof prefix === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(prefix)) prefixes.add(prefix);
+  }
+  for (const prefix of prefixes) {
+    mount(prefix + "_CLIENT_ID", true);
+    mount(prefix + "_CLIENT_SECRET", true);
+  }
+}
+
 try {
   const [job, ...args] = process.argv.slice(2);
   if (!process.getuid() || (job !== "web" && !jobs.has(job))) throw new Error();
@@ -38,8 +55,7 @@ try {
   }
   let command;
   if (job === "web") {
-    mount("GITHUB_CLIENT_ID", true);
-    mount("GITHUB_CLIENT_SECRET", true);
+    mountConnections();
     mount("SEER_PRIVATE_INGRESS_KEY");
     mount("SEER_SERVICE_INGRESS_KEY");
     const keys = [env.BETTER_AUTH_SECRET, env.SEER_PRIVATE_INGRESS_KEY, env.SEER_SERVICE_INGRESS_KEY];

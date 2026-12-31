@@ -34,7 +34,7 @@ export type User = {
 };
 export type Detail = User & {
   hasPassword: boolean;
-  github: boolean;
+  connections: string[];
   passkeys: number;
 };
 export type Device = {
@@ -181,6 +181,12 @@ export const eventNames: Record<string, string> = {
   "api.rotate-app-secret": "申请轮换应用密钥",
   "api.list-app-sessions": "查看应用会话",
   "api.revoke-app-session": "结束应用会话",
+  "connection.active": "启用或修改第三方登录",
+  "connection.planned": "计划下线第三方登录",
+  "connection.emergency": "紧急停用第三方登录",
+  "connection.test": "测试第三方登录",
+  "external.link": "关联第三方账号",
+  "external.unlink": "解除第三方关联",
   "verification.update": "修改默认验证方式",
   "api.list-users": "查找用户",
   "api.get-user": "查看用户",

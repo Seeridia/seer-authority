@@ -39,7 +39,7 @@ function Retire({
   const devices = others ? target.others : [target.device];
   const app = others ? undefined : target.app;
   const passwordless = !profile.password;
-  const recent = profile.recentGithub || profile.recentEmail;
+  const recent = profile.recentExternal || profile.recentGithub || profile.recentEmail;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || unknown) return;
@@ -100,9 +100,7 @@ function Retire({
       </dl>
       {passwordless && !recent ? (
         <>
-          <p>
-            请用已关联的 GitHub 账户或邮箱验证码重新登录，在 5 分钟内完成操作。也可以先设置密码。
-          </p>
+          <p>请用已关联的平台账号或邮箱验证码重新登录，在 5 分钟内完成操作。也可以先设置密码。</p>
           <Button nativeButton={false} render={<a href="/account/security?edit=password" />}>
             设置密码
           </Button>

@@ -33,6 +33,8 @@ GRANT SELECT, INSERT, UPDATE ON
   oauth_client, client_policy, access_principal, grant_version, auth_transaction,
   admission, admin_operation, revocation_outbox, mail_job
 TO seer_web;
+GRANT SELECT, INSERT ON login_source TO seer_web;
+GRANT SELECT, INSERT, UPDATE ON connection_policy TO seer_web;
 GRANT SELECT ON oauth_resource, oauth_client_resource, service_binding, jwks TO seer_web;
 GRANT UPDATE (disabled) ON service_binding TO seer_web;
 GRANT SELECT, INSERT ON audit_event, published_access TO seer_web;

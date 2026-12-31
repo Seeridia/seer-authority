@@ -4,8 +4,8 @@ import { Pool } from "pg";
 import { fault } from "./admin/audit";
 import { catalog } from "./admin/catalog";
 import { createAuthority } from "./authority";
-import { githubFromEnv } from "./identity/github";
 import { mailerFromEnv } from "./identity/mail";
+import { providerSettings } from "./identity/providers/config";
 
 function initialize() {
   const origin = process.env.BETTER_AUTH_URL;
@@ -27,7 +27,7 @@ function initialize() {
     catalog: catalog(process.env.SEER_ALLOWED_CALLBACKS),
     serviceOrigin: process.env.SEER_SERVICE_ORIGIN || undefined,
     mailer: mailerFromEnv(process.env, origin),
-    github: githubFromEnv(process.env, origin),
+    ...providerSettings(process.env, origin),
     allowPermanentTokens: process.env.SEER_ALLOW_PERMANENT_TOKENS === "true",
     trustClientIp: process.env.SEER_TRUST_CLIENT_IP === "true",
   };

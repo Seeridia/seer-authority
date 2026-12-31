@@ -171,7 +171,7 @@ export async function exercise(
   await button(page, "使用通行密钥").waitFor();
   await button(page, "帮助").focus();
   // Every method is reachable by keyboard, without opening a system prompt.
-  for (const name of ["使用 GitHub 继续", "使用通行密钥"]) {
+  for (const name of ["关联已有账号", "使用 GitHub 继续", "使用通行密钥"]) {
     await page.keyboard.press("Tab");
     assert.ok(await button(page, name).evaluate((el) => el === document.activeElement));
   }

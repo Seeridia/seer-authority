@@ -1,7 +1,7 @@
 "use client";
 
 import { useResource } from "@/components/workspace";
-import { Icon, More, Panel, Row, shortTime } from "./common";
+import { ConnectionIcon, Icon, More, Panel, Row, shortTime } from "./common";
 import type { Device, Profile } from "./sections";
 
 export function SecurityCheck({ profile, remaining }: { profile: Profile; remaining?: number }) {
@@ -35,14 +35,16 @@ export function SecurityCheck({ profile, remaining }: { profile: Profile; remain
           <div className="ac-stack">
             <Panel title="登录方式">
               <div className="ac-rows">
-                {(profile.githubAvailable || profile.github) && (
+                {profile.connections.map(({ id, bound, enabled, label }) => (
                   <Row
-                    title="GitHub"
-                    href="/account/security?edit=github"
-                    icon={<Icon name="github" />}
-                    trailing={profile.github ? "已关联" : "关联"}
+                    key={id}
+                    title={<bdi>{label}</bdi>}
+                    href={bound || enabled ? `/account/security?edit=connection-${id}` : undefined}
+                    icon={<ConnectionIcon id={id} />}
+                    detail={!enabled ? "登录暂不可用" : undefined}
+                    trailing={bound ? "已关联" : enabled ? "关联" : undefined}
                   />
-                )}
+                ))}
                 {(profile.mail || profile.changing) && (
                   <Row
                     title={profile.confirmed ? "邮箱" : "添加邮箱"}

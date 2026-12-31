@@ -156,7 +156,7 @@ export function accessEndpoint(
         return released();
       }
       if (!owner) return deny();
-      const access = await eligible(tx, { ...owner, clientId }, clock, apps);
+      const access = await eligible(tx, { ...owner, clientId }, clock, apps, "granted");
       if (!access) return deny();
       const [row] = await tx
         .select({ record: admission, flow: pending })

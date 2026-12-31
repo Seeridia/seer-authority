@@ -7,8 +7,16 @@ import type { DisplayStep } from "@/server/provider/presentation";
 import { EmailLogin } from "./auth-email";
 import { AuthHeading } from "./auth-fields";
 import { AuthorizationCard } from "./authorization-card";
-import { Issue, postIdentity, problem, ReturnLink } from "./identity-ui";
-import { MethodButton, OtherMethods } from "./login-methods";
+import {
+  connectionAction,
+  connectionFailure,
+  Issue,
+  type LoginConnection,
+  postIdentity,
+  problem,
+  ReturnLink,
+} from "./identity-ui";
+import { ConnectionMark, MethodButton, OtherMethods } from "./login-methods";
 import { PasswordSignIn } from "./password-sign-in";
 import { Status } from "./status";
 import { Spinner } from "./ui/spinner";
@@ -18,9 +26,9 @@ const expiredMessage = "请回到原应用重新登录，并在同一浏览器�
 type Action = DisplayStep["stage"] | "switch" | "cancel";
 type Props = {
   last?: import("@/server/identity/portal-events").LoginMethod;
-  github?: boolean;
+  connections?: LoginConnection[];
   mode?: "password" | "email";
-  challenge?: { id: string; expiresAt: number };
+  challenge?: { id: string; expiresAt: number; linkTicket?: string };
   step?: DisplayStep;
   mail?: boolean;
 };
@@ -48,12 +56,14 @@ function Remaining({ until }: { until: number }) {
   );
 }
 
-export function AuthForm({ last, github = false, step, challenge, mail = false, mode }: Props) {
+export function AuthForm({ last, connections = [], step, challenge, mail = false, mode }: Props) {
   const [active, setActive] = useState(mode && (mode !== "email" || mail) ? mode : "methods");
   const [recent, remember] = useState(last);
   const [passkey, setPasskey] = useState(false);
   const [issue, setIssue] = useState(
-    step?.method === "github" && !github ? "GitHub 登录暂时不可用，请选择其他方式。" : "",
+    step?.method && step.method !== "passkey" && !connections.some(({ id }) => id === step.method)
+      ? "指定的登录方式暂时不可用，请选择其他方式。"
+      : "",
   );
   const [busy, setBusy] = useState<string>();
   const [terminal, setTerminal] = useState("");
@@ -89,6 +99,10 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
     lock.current = true;
     setBusy(action === "consent" && payload.accept === false ? "decline" : action);
     setIssue("");
+    if (action === "cancel" && challenge?.linkTicket) {
+      await connectionAction({ action, ticket: challenge.linkTicket });
+      return;
+    }
     try {
       if (!step || (challenge && action !== "cancel")) {
         const result = await postIdentity(
@@ -101,6 +115,8 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
           window.location.replace(result.data.location);
           return;
         }
+        if (challenge?.linkTicket && result.status !== 401 && result.status !== 429)
+          return connectionFailure(result.status, result.data.code);
         if (challenge)
           setTerminal(
             result.status === 401
@@ -159,24 +175,27 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
     );
   if (stage === "consent" && step)
     return <AuthorizationCard step={step} disabled={disabled} pending={busy} send={send} />;
-  const cancel = step ? (
-    <button
-      type="button"
-      className="auth-back"
-      disabled={disabled}
-      onClick={() => void send("cancel")}
-    >
-      <ArrowLeft size={15} aria-hidden="true" />
-      取消并返回应用
-    </button>
-  ) : (
-    <ReturnLink />
-  );
+  const cancel =
+    step || challenge?.linkTicket ? (
+      <button
+        type="button"
+        className="auth-back"
+        disabled={disabled}
+        onClick={() => void send("cancel")}
+      >
+        <ArrowLeft size={15} aria-hidden="true" />
+        {challenge?.linkTicket ? "取消" : "取消并返回应用"}
+      </button>
+    ) : (
+      <ReturnLink />
+    );
   if (stage === "totp") {
     const scope = challenge ? { ticket: challenge.id } : { flow: step?.id };
     return (
       <div className="auth-form factor-panel">
-        <AuthHeading title="双重验证">确认是你本人后继续登录。</AuthHeading>
+        <AuthHeading title="双重验证">
+          {challenge?.linkTicket ? "请完成已有账户的双重验证。" : "确认是你本人后继续登录。"}
+        </AuthHeading>
         {step && (
           <p className="request-caption">
             继续访问 <bdi>{step.name}</bdi> · <bdi>{step.host}</bdi>
@@ -230,6 +249,44 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
     setIssue("");
     setActive("methods");
   };
+  if (active === "connect")
+    return (
+      <div className="auth-form">
+        <AuthHeading title="关联已有账号">
+          选择要关联的新平台。你需要先验证原来的 SEER 账户，再授权新平台。
+        </AuthHeading>
+        <div className="method-choices">
+          {connections.map(({ id, label }) => (
+            <button
+              type="button"
+              key={id}
+              className="method-row"
+              disabled={disabled}
+              onClick={() => {
+                setBusy(id);
+                void connectionAction({
+                  action: "begin",
+                  target: id,
+                  operation: "link",
+                  portal: false,
+                  flow: step?.id,
+                });
+              }}
+            >
+              {busy === id ? <Spinner /> : <ConnectionMark id={id} />}
+              <span>
+                关联 <bdi>{label}</bdi>
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <button type="button" className="auth-back" disabled={disabled} onClick={back}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          返回登录
+        </button>
+      </div>
+    );
   if (active === "password")
     return (
       <div className="auth-form">
@@ -253,36 +310,29 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
     onIssue: setIssue,
   };
   const emailOnly = active === "email";
-  const known =
-    !step?.method &&
-    active === "methods" &&
-    !mode &&
-    recent &&
-    (recent === "github"
-      ? github
-      : recent === "passkey"
-        ? passkey
-        : recent === "email"
-          ? mail
-          : true)
-      ? recent
-      : undefined;
-  const methodNames = {
-    github: "GitHub",
-    password: "密码",
-    passkey: "通行密钥",
-    email: "邮箱验证码",
-  };
-  const git = github && (
+  const recentConnection = connections.find(({ id }) => id === recent);
+  const recentLabel =
+    recentConnection?.label ??
+    (recent === "password"
+      ? "密码"
+      : recent === "passkey" && passkey
+        ? "通行密钥"
+        : recent === "email" && mail
+          ? "邮箱验证码"
+          : undefined);
+  const known = !step?.method && active === "methods" && !mode && recentLabel ? recent : undefined;
+  const external = ({ id, label }: LoginConnection) => (
     <MethodButton
-      method="github"
-      label="使用 GitHub 继续"
+      key={id}
+      method={id}
+      label={`使用 ${label} 继续`}
       {...options}
-      alternative={!!known && known !== "github"}
-      outline={known !== "github"}
-      onBusy={(value) => setBusy(value ? "github" : undefined)}
+      alternative={!!known && known !== id}
+      outline={known !== id}
+      onBusy={(value) => setBusy(value ? id : undefined)}
     />
   );
+  const alternatives = connections.filter(({ id }) => id !== known).map(external);
   const key = passkey && (
     <MethodButton
       method="passkey"
@@ -314,7 +364,8 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
       {previous && known !== "password" && <ChevronRight size={16} />}
     </button>
   );
-  const choice = known === "passkey" ? key : known === "github" ? git : password;
+  const choice =
+    known === "passkey" ? key : recentConnection ? external(recentConnection) : password;
   const before =
     active === "new-email" ? (
       <>
@@ -340,13 +391,33 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
           }
         >
           {step && <bdi>{step.host}</bdi>}
-          {known && <span className="last-method">上次使用 {methodNames[known]} 登录。</span>}
+          {known && (
+            <span className="last-method">
+              上次使用 <bdi>{recentLabel}</bdi> 登录。
+            </span>
+          )}
         </AuthHeading>
+        {connections.length > 0 && (
+          <div className="connection-hint">
+            <p>首次使用未关联的平台账号登录，将自动注册 SEER 账户。</p>
+            <button
+              type="button"
+              className="auth-link"
+              disabled={disabled}
+              onClick={() => {
+                setIssue("");
+                setActive("connect");
+              }}
+            >
+              关联已有账号
+            </button>
+          </div>
+        )}
         {previous ? (
           <>
             {choice}
             <div className="method-choices">
-              {known !== "github" && git}
+              {alternatives}
               {known !== "passkey" && key}
               {mail && (
                 <button
@@ -371,23 +442,21 @@ export function AuthForm({ last, github = false, step, challenge, mail = false, 
         ) : (
           !known && (
             <>
-              {git}
+              {alternatives}
               {key}
             </>
           )
         )}
         <Issue message={issue} />
-        {!known && mail && (github || passkey) && <OtherMethods>或</OtherMethods>}
+        {!known && mail && (connections.length > 0 || passkey) && <OtherMethods>或</OtherMethods>}
       </>
     );
   const after = !emailOnly && (
     <>
-      {!known && (mail || github) && (
-        <p className="auth-hint">还没有账户？验证后可设置用户名并注册。</p>
-      )}
+      {!known && mail && <p className="auth-hint">还没有账户？验证邮箱后可设置用户名并注册。</p>}
       {known === "email" && (
         <div className="method-choices">
-          {git}
+          {alternatives}
           {key}
         </div>
       )}

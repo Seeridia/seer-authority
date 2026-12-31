@@ -25,6 +25,7 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
       step = {
         stage: "totp",
         id: flow,
+        clientId: bound.clientId,
         name: bound.client.name,
         host: bound.client.host,
         iconPixels: bound.client.iconPixels,
@@ -41,6 +42,7 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
         step={step}
         challenge={{
           id: ticket,
+          linkTicket: proof.data.linkTicket,
           expiresAt: Math.min(step?.expiresAt ?? Infinity, proof.expiresAt.getTime()),
         }}
       />

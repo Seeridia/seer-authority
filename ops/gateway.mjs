@@ -12,6 +12,7 @@ const pages = new Set([
   "/auth-error",
   "/sign-in",
   "/sign-in/github",
+  "/sign-in/link",
   "/sign-in/factor",
   "/sign-up",
   "/forgot-password",
@@ -40,7 +41,12 @@ const protocol = new Set([
   "POST /api/auth/oauth2/token",
   "POST /api/auth/sign-out",
   "POST /api/v1/interaction",
-  "GET /api/v1/identity/github/callback",
+]);
+const reservedConnections = new Set([
+  "passkey", "password", "credential", "email", "factor", "qq", "connections",
+  "sign-in", "sign-up", "clear-preference", "complete-login", "change-password",
+  "inspect-email", "change-email", "cancel-change", "confirm-change", "forgot-password",
+  "reset-password", "verify-email",
 ]);
 
 // Match the wire path, before URL or framework normalization. No fallback to
@@ -68,7 +74,7 @@ export function classify(edge, method, url) {
       return "asset";
     if (/^\/_next\/static\/(chunks|media)\/[\w./~-]+\.(js|css|woff2|svg|png)$/.test(path))
       return "asset";
-    if (/^\/(visuals\/([a-h](-wide)?\.svg|flower\.svg|github\.svg)|icon\.svg|_next\/image)$/.test(path))
+    if (/^\/(visuals\/([a-h](-wide)?\.svg|flower\.svg|github\.svg|google\.png)|icon\.svg|_next\/image)$/.test(path))
       return "image";
     if (pages.has(path)) return "page";
     if (edge === "private" && /^\/admin(?:\/[\w-]{1,128}){0,2}$/.test(path)) return "admin";
@@ -78,9 +84,17 @@ export function classify(edge, method, url) {
     return "management";
   if (method === "GET" && url === "/.well-known/webauthn") return "webauthn";
   if (protocol.has(`${method} ${path}`)) return "protocol";
+  if ((method === "GET" || method === "POST") && path === "/api/v1/identity/connections")
+    return "identity";
+  const connection = /^\/api\/v1\/identity\/([a-z][a-z0-9-]{0,31})\/(callback|test|start)$/.exec(path);
+  if (connection && !reservedConnections.has(connection[1])) {
+    const callback = connection[2] === "callback" || connection[2] === "test";
+    if (callback && method === "GET") return "protocol";
+    if (!callback && method === "POST") return "identity";
+  }
   if (
     method === "POST" &&
-    /^\/api\/v1\/identity\/(sign-in|clear-preference|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(unlink|start|confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes|status|methods|options|register-options|register|register-cancel|remove|preference)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
+    /^\/api\/v1\/identity\/(sign-in|clear-preference|email\/(start|verify|create|cancel)|complete-login|change-password|inspect-email|change-email|cancel-change|confirm-change|forgot-password|reset-password|sign-up|verify-email|github\/(confirm|pending|signup|associate|cancel)|factor\/(cancel|confirm|recover|resume|start|codes|status|methods|options|register-options|register|register-cancel|remove|preference)|passkey\/(register-options|login-options|register|login|remove|cancel))$/.test(
       path,
     )
   )
@@ -96,6 +110,8 @@ export function classify(edge, method, url) {
     edge === "private" &&
     ((method === "POST" && path === "/api/v1/step-up/verify") ||
       ((method === "GET" || method === "PUT") && path === "/api/v1/admin/verification") ||
+      ((method === "GET" || method === "PUT") && path === "/api/v1/admin/connections") ||
+      (method === "POST" && path === "/api/v1/admin/connections/test") ||
       (/^(GET|POST|PUT|PATCH|DELETE)$/.test(method) &&
         /^\/api\/v1\/admin\/(audit|overview|policies|tokens|session|users|groups|clients|operations|deliveries)(?:\/[\w-]{1,128}){0,3}$/.test(
           path,

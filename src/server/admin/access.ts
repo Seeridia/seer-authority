@@ -28,6 +28,7 @@ import {
   publishedAccess,
 } from "../db/schema";
 import { keyed } from "../identity/common";
+import { allowedConnections } from "../identity/connection-policy";
 import type { ManagementContext as Acting } from "../management/context";
 import { frameOrigins } from "../provider/frame-origin";
 import { fault, result } from "./audit";
@@ -182,7 +183,7 @@ export async function accessRead(ctx: Acting) {
     notices,
     history,
     at,
-    github: !!ctx.app.settings.github,
+    github: (await allowedConnections(ctx.tx, ctx.app.settings)).some((c) => c.id === "github"),
     email: !!ctx.app.settings.mailer,
     ...frameOrigins(ctx.app.settings),
     issuer: ctx.app.settings.origin + "/api/auth",

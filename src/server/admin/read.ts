@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { referencedGroups } from "../../lib/policy";
 import { activeMembership, published } from "../access/rules";
-import { oauthClient, passkey, session, user } from "../db/auth-schema";
+import { account, oauthClient, passkey, session, user } from "../db/auth-schema";
 import {
   auditEvent,
   authorityAdmin,
@@ -29,6 +29,7 @@ import {
 } from "../db/schema";
 import { githubBound, isPlaceholderEmail } from "../identity/address";
 import { listDevices } from "../identity/devices";
+import { connections } from "../identity/providers";
 import { hasCredential } from "../identity/security";
 import type { ManagementContext as Acting } from "../management/context";
 import { fault, result } from "./audit";
@@ -301,10 +302,21 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       });
     // Credential enrollment details are only needed by the interactive console.
     if (!ctx.device) return result(200, view(person));
+    const linked = await tx
+      .select({ provider: account.providerId })
+      .from(account)
+      .where(eq(account.userId, id));
+    const labels = connections(app.settings)
+      .filter(
+        (c) =>
+          c.adapter !== "qq" && c.providerId && linked.some((a) => a.provider === c.providerId),
+      )
+      .map((c) => c.label);
     return result(200, {
       ...view(person),
       hasPassword: await hasCredential(tx, id),
       github: await githubBound(tx, id),
+      connections: labels,
       passkeys: await tx.$count(passkey, eq(passkey.userId, id)),
     });
   }

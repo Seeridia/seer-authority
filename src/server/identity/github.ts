@@ -44,9 +44,13 @@ async function primaryEmail(init: RequestInit) {
     return primary[0].email;
 }
 
-export function githubFromEnv(env: NodeJS.ProcessEnv, origin: string): GithubProvider | undefined {
-  const clientId = env.GITHUB_CLIENT_ID?.trim();
-  const clientSecret = env.GITHUB_CLIENT_SECRET?.trim();
+export function githubFromEnv(
+  env: NodeJS.ProcessEnv,
+  origin: string,
+  prefix = "GITHUB",
+): GithubProvider | undefined {
+  const clientId = env[`${prefix}_CLIENT_ID`]?.trim();
+  const clientSecret = env[`${prefix}_CLIENT_SECRET`]?.trim();
   if (!clientId || !clientSecret) return undefined;
   if (!origin.startsWith("https://") || URL.parse(origin)?.origin !== origin)
     throw new Error("Expected a canonical HTTPS origin");

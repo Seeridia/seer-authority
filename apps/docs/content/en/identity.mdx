@@ -1,17 +1,23 @@
 ---
 title: Sign-in and registration
-description: Verify identity first. When creating an account through GitHub, follow the prompt to choose a username.
+description: Verify an existing account, link GitHub or Google, and add another sign-in method.
 ---
 
-<Flow steps={[["Verify identity","GitHub or email"],["New account","Choose a username"],["Check access","Per application"]]} />
+<Flow steps={[["Verify identity","Choose a method"],["First sign-in","Generated username"],["Check access","Per application"]]} />
 
 ## Account linking
 
-Choose “Link account” in the identity center. Verify the existing account before confirming the link. Matching email addresses never merge accounts automatically. Use the issuer and the subject (the user identifier within that issuer) to [map local records](/sdk).
+**Already have a SEER account? Choose “Link existing account” first.** You can also select the new provider under Account → Sign-in and security. Verify the original account, complete any required second factor, then authorize the new provider. Check both accounts before confirming. For example, someone who uses only GitHub can authorize the original GitHub identity again before linking Google.
 
-## GitHub as the only sign-in method
+Multiple providers are available in the current development build. Signing in directly with an unlinked identity creates a new SEER account with an editable username and no password. Older versions may prompt for a username. Matching emails never merge accounts. Applications [identify users](/sdk) with the SEER issuer and subject. Each application still checks access separately.
 
-Use redirect or popup. If GitHub is unavailable in the current browser, open the account center in a supported browser and verify an email address before returning. Available methods depend on the issuer, browser and linked credentials.
+## Change providers or correct an accidental registration
+
+1. Sign in to the account that currently holds the link. If it is your only sign-in method, add and verify another method first. Use a password, passkey, another available provider or a verified email if email sign-in is enabled.
+2. Unlink the identity under Sign-in and security. Verify with a different method and confirm. Sign in to the account you want to keep, then link the identity there. Application data and permissions remain separate.
+3. If you cancel, switch browsers, time out or encounter a configuration change, restart from the original entry point. Recover access to the original account before trying again.
+
+The deployment, platform and application determine which options appear. QQ is reserved. Add a backup method before your usual provider is disabled. If a method is missing from Blog, check the [deployment and application settings](/self-host).
 
 ## Two-factor verification [#verification]
 

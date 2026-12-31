@@ -13,7 +13,7 @@ import { published } from "@/server/access/rules";
 import { createAuthority } from "@/server/authority";
 import { connect } from "@/server/db";
 import * as schema from "@/server/db/auth-schema";
-import { migrateDatabase } from "@/server/db/migrate";
+import { migrateDatabase, migrationFailure } from "@/server/db/migrate";
 import { sessionCookie } from "./support/fixtures";
 import { testDatabase } from "./support/postgres";
 
@@ -184,13 +184,33 @@ test("V01 · upgrade an identity-only snapshot without losing the prior user, cr
     returnHeaders: true,
   });
   const cookie = sessionCookie(headers);
+  await pool.query(
+    `insert into account(id,account_id,provider_id,user_id,updated_at)
+    values ('upstream', 'legacy-invalid', 'github', $1, now())`,
+    [response.user.id],
+  );
+  await assert.rejects(migrateDatabase(pool), (error) => {
+    assert.match(
+      migrationFailure(error),
+      /^Migration blocked. 0016 bindings=1 duplicates=0 invalid=1 placeholders=0 ref=[a-f0-9-]{36}$/,
+    );
+    return true;
+  });
+  assert.equal(await count(), 13);
+  await pool.query("UPDATE account SET account_id='8517' WHERE id='upstream'");
   await migrateDatabase(pool);
-  assert.equal(await count(), 42);
+  assert.deepEqual(
+    (await pool.query("SELECT user_id,account_id FROM account WHERE provider_id='github'")).rows,
+    [{ user_id: response.user.id, account_id: "8517" }],
+  );
+  assert.equal(await count(), 44);
   const defaults = await pool.query(
     "SELECT platform_default, version FROM verification_settings WHERE id = 1",
   );
   assert.deepEqual(defaults.rows, [{ platform_default: "OTP", version: 1 }]);
   for (const table of [
+    "connection_policy",
+    "login_source",
     "security_key",
     "verification_preference",
     "personal_token",
@@ -212,4 +232,75 @@ test("V01 · upgrade an identity-only snapshot without losing the prior user, cr
     columns.rows.map((row) => row.column_name),
     ["id", "key_hash", "claimed", "expires_at"],
   );
+});
+
+test("connection bindings are unique per issuer and Web can only append session sources", async (t) => {
+  const fixture = await testDatabase();
+  t.after(() => fixture.close());
+  const { pool } = fixture;
+  await migrateDatabase(pool);
+  const grants = await readFile("ops/grants.sql", "utf8");
+  // Execute the privilege statements, excluding the psql-only restore preflight.
+  const start = grants.indexOf("REVOKE CREATE ON SCHEMA public");
+  assert.ok(start > 0);
+  await pool.query(`
+    CREATE ROLE seer_web;
+    CREATE ROLE seer_mail;
+    CREATE ROLE seer_backup;
+    CREATE ROLE seer_keys;
+    CREATE ROLE seer_operator;
+    BEGIN;
+    ${grants.slice(start).replaceAll(':"DBNAME"', '"postgres"')}`);
+  const roles = await pool.query(`
+    SELECT rolname AS role,
+      has_table_privilege(rolname, 'connection_policy', 'SELECT') AS read_policy,
+      has_table_privilege(rolname, 'connection_policy', 'UPDATE') AS write_policy,
+      has_table_privilege(rolname, 'login_source', 'SELECT') AS read_source,
+      has_table_privilege(rolname, 'login_source', 'INSERT') AS add_source,
+      has_table_privilege(rolname, 'login_source', 'DELETE, UPDATE') OR
+        has_table_privilege(rolname, 'connection_policy', 'DELETE') AS rewrite
+    FROM pg_roles WHERE rolname LIKE 'seer_%' ORDER BY rolname`);
+  assert.equal(roles.rowCount, 5);
+  for (const row of roles.rows) {
+    const web = row.role === "seer_web";
+    const read = web || row.role === "seer_backup";
+    assert.deepEqual(row, {
+      role: row.role,
+      read_policy: read,
+      write_policy: web,
+      read_source: read,
+      add_source: web,
+      rewrite: false,
+    });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      SET ROLE seer_web;
+      INSERT INTO "user" (id,name,email,email_verified) VALUES
+        ('a','a','a@example.test',true), ('b','b','b@example.test',true);
+      INSERT INTO session (id,user_id,token,expires_at,updated_at)
+        VALUES ('device','a','test-session',now()+interval '1 day',now());
+      INSERT INTO login_source (session_id,method) VALUES ('device','password');
+      INSERT INTO connection_policy (id,enabled,disabled_clients,version,generation,configuration)
+        VALUES ('campus',false,'{}',2,2,'test');
+      UPDATE connection_policy SET version=3 WHERE id='campus';`);
+    const add = (id: string, issuer: string, subject: string, user: string) =>
+      client.query(
+        "INSERT INTO account (id,provider_id,account_id,user_id,updated_at) VALUES ($1,$2,$3,$4,now())",
+        [id, `oidc:${issuer.repeat(43)}`, subject, user],
+      );
+    await add("one", "a", "same", "a");
+    await add("two", "b", "same", "a");
+    await assert.rejects(add("three", "a", "same", "b"), { code: "23505" });
+    await assert.rejects(add("four", "a", "other", "a"), { code: "23505" });
+    await assert.rejects(client.query("UPDATE login_source SET method='passkey'"), {
+      code: "42501",
+    });
+    await assert.rejects(client.query("DELETE FROM connection_policy"), { code: "42501" });
+    await client.query("DELETE FROM session WHERE id='device'");
+    assert.equal((await client.query("SELECT 1 FROM login_source")).rowCount, 0);
+  } finally {
+    client.release(true);
+  }
 });

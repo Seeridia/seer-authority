@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronRight, Fingerprint } from "lucide-react";
+import { ChevronRight, Fingerprint, Globe } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { postIdentity, problem } from "./identity-ui";
+import { connectionFailure, postIdentity, problem } from "./identity-ui";
 import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
 import { Spinner } from "./ui/spinner";
@@ -15,8 +15,20 @@ export async function credentialPrompt(
 ) {
   const browser = await import("@simplewebauthn/browser");
   if (!browser.browserSupportsWebAuthn()) return "此浏览器不支持通行密钥，请换用其他登录方式。";
+  function failed(status: number, code: unknown) {
+    if (
+      kind === "login" &&
+      "linkTicket" in data &&
+      data.linkTicket &&
+      (code === "invalid_link" || code === "expired_flow" || status === 409)
+    ) {
+      connectionFailure(status, code);
+      return "";
+    }
+    return status === 403 ? "通行密钥验证未通过，请重试。" : problem(status);
+  }
   const start = await postIdentity(`passkey/${kind}-options`, data);
-  if (!start.ok) return problem(start.status);
+  if (!start.ok) return failed(start.status, start.data.code);
   const { id, options } = start.data;
   try {
     const response =
@@ -26,8 +38,7 @@ export async function credentialPrompt(
             : browser.startRegistration({ optionsJSON: options }))
         : await browser.startAuthentication({ optionsJSON: options });
     const result = await postIdentity(`passkey/${kind}`, { id, response });
-    if (!result.ok)
-      return result.status === 403 ? "通行密钥验证未通过，请重试。" : problem(result.status);
+    if (!result.ok) return failed(result.status, result.data.code);
     if (kind === "login") window.location.replace(result.data.location);
     return "";
   } catch {
@@ -38,8 +49,8 @@ export async function credentialPrompt(
 
 export type LoginOptionProps = {
   flow?: string;
-  githubTicket?: string;
-  preferred?: "github" | "passkey";
+  linkTicket?: string;
+  preferred?: string;
   disabled?: boolean;
   onBusy: (busy: boolean) => void;
   onIssue: (issue: string) => void;
@@ -47,7 +58,7 @@ export type LoginOptionProps = {
 export function MethodButton({
   method,
   flow,
-  githubTicket,
+  linkTicket,
   preferred,
   disabled,
   onBusy,
@@ -56,7 +67,7 @@ export function MethodButton({
   outline = false,
   label,
 }: LoginOptionProps & {
-  method: "github" | "passkey";
+  method: string;
   alternative?: boolean;
   outline?: boolean;
   label: string;
@@ -69,11 +80,12 @@ export function MethodButton({
     onBusy(true);
     let issue = "";
     try {
-      if (method === "passkey") issue = await credentialPrompt("login", { flow, githubTicket });
+      if (method === "passkey") issue = await credentialPrompt("login", { flow, linkTicket });
       else {
-        const res = await postIdentity("github/start", { flow });
+        const res = await postIdentity(`${method}/start`, { flow, linkTicket });
         if (res.ok && typeof res.data.location === "string")
           window.location.assign(res.data.location);
+        else if (linkTicket) connectionFailure(res.status, res.data.code);
         else
           issue =
             res.data.code === "expired_flow"
@@ -107,21 +119,31 @@ export function MethodButton({
     <Button
       type="button"
       variant={outline ? "outline" : "default"}
-      className={alternative ? "method-row" : "submit-action"}
+      data-connection={method}
+      className={alternative ? "method-row" : "submit-action h-auto py-2"}
       size="lg"
       disabled={disabled || loading}
       onClick={launch}
     >
       {loading ? (
         <Spinner />
-      ) : method === "github" ? (
-        <span className="github-mark" aria-hidden="true" />
-      ) : (
+      ) : method === "passkey" ? (
         outline && <Fingerprint aria-hidden="true" />
+      ) : (
+        <ConnectionMark id={method} />
       )}
-      {label}
+      <span>{label}</span>
       {alternative && <ChevronRight size={16} />}
     </Button>
+  );
+}
+
+export function ConnectionMark({ id }: { id: string }) {
+  if (id === "google") return <span className="google-mark" aria-hidden="true" />;
+  return id === "github" ? (
+    <span className="github-mark" aria-hidden="true" />
+  ) : (
+    <Globe aria-hidden="true" size={18} />
   );
 }
 

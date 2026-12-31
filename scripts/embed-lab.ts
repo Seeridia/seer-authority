@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { build } from "esbuild";
 import { published } from "@/server/access/rules";
 import { catalog } from "@/server/admin/catalog";
-import { createAuthority } from "@/server/authority";
+import { createAuthority, type Settings } from "@/server/authority";
 import { user } from "@/server/db/auth-schema";
 import { migrateDatabase } from "@/server/db/migrate";
 import { publishedAccess } from "@/server/db/schema";
@@ -287,21 +287,14 @@ async function exercise(
     await context.clearCookies();
     await page.goto(`${lab.reader}/discussion`);
     const github = await open("使用 GitHub 继续");
-    await github.waitForURL(
-      (url) => url.origin === lab.origin && url.pathname === "/sign-in/github",
-    );
-    phase = "GitHub signup";
-    await github.locator("#username").fill("orbitreader");
-    assert.equal(await github.locator("input").count(), 1);
-    await button(github, "创建账户").click();
-    await button(github, "继续访问 Blog").click();
+    await github.waitForURL((url) => url.origin === lab.origin && url.pathname === "/consent");
     phase = "GitHub consent";
     await github.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
     if (await github.getByRole("switch", { name: "名称和头像" }).count())
       await github.getByRole("switch", { name: "名称和头像" }).check();
     await button(github, "允许并继续").click();
     phase = "GitHub return to article";
-    await button(page, "切换账户，当前为orbitreader").waitFor();
+    await page.getByRole("button", { name: /切换账户，当前为user_[a-f0-9]{16}/ }).waitFor();
     assert.ok(!(await page.content()).includes("github.seer.invalid"));
     await inspect(page, "github");
     await reply.fill("首次使用 GitHub 登录，无需填写邮箱。");
@@ -319,7 +312,7 @@ async function exercise(
       });
     });
     await reply.fill("仅在当前标签页保留。");
-    await button(page, "切换账户，当前为orbitreader").click();
+    await page.getByRole("button", { name: /切换账户，当前为user_[a-f0-9]{16}/ }).click();
     assert.ok(await button(page, "在当前页继续").isDisabled());
     await button(page, "继续浏览").click();
     assert.equal(await reply.inputValue(), "仅在当前标签页保留。");
@@ -407,18 +400,16 @@ function localGithub(origin: string, credentials: Record<string, string>) {
 
 // Render just the center's actual interaction components for a targeted run.
 // The standalone mode uses the complete Next pages, including middleware and layout.
-async function localCenter(authority: ReturnType<typeof createAuthority>, secret: string) {
+async function localCenter(authority: ReturnType<typeof createAuthority>, settings: Settings) {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
       loader: "tsx",
       contents: `import {createRoot} from "react-dom/client"
       import {AuthForm} from "./src/components/auth-form"
-      import {GithubEnrollment} from "./src/components/github-enrollment"
       const data=JSON.parse(document.getElementById("data").textContent)
-      createRoot(document.getElementById("root")).render(data.ticket
-        ? <GithubEnrollment ticket={data.ticket} mail={false}/>
-        : <AuthForm step={data.step} github/>)`,
+      createRoot(document.getElementById("root")).render(
+        <AuthForm step={data.step} connections={[{id:'github',label:'GitHub'}]}/>)`,
     },
     bundle: true,
     outfile: "interaction.js",
@@ -438,20 +429,11 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, secret
       return new Response(style, { headers: { "content-type": "text/css" } });
     if (pathname === "/interaction.js")
       return new Response(script, { headers: { "content-type": "text/javascript" } });
-    if (!["/sign-in", "/consent", "/sign-in/github"].includes(pathname))
-      return authority.handle(req);
-    const data =
-      pathname === "/sign-in/github"
-        ? { ticket: searchParams.get("ticket") }
-        : {
-            step: await describeStep(
-              authority,
-              secret,
-              req.headers,
-              searchParams.get("flow") ?? "",
-            ),
-          };
-    if (!data.ticket && !data.step) return new Response(null, { status: 400 });
+    if (!["/sign-in", "/consent"].includes(pathname)) return authority.handle(req);
+    const data = {
+      step: await describeStep(authority, settings, req.headers, searchParams.get("flow") ?? ""),
+    };
+    if (!data.step) return new Response(null, { status: 400 });
     const json = JSON.stringify(data).replaceAll("<", "\\u003c");
     return new Response(
       `<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/interaction.css"><div id="root"></div><script type="application/json" id="data">${json}</script><script src="/interaction.js"></script>`,
@@ -560,7 +542,7 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   if (process.env.P0_SCREENSHOTS === "1")
     await page.screenshot({ path: ".p0/blog-inline.png", animations: "disabled" });
   phase = "same-page keyboard help";
-  const help = frame.getByRole("button", { name: "只用过 GitHub？" });
+  const help = frame.getByRole("button", { name: "只用过第三方登录？" });
   await help.press("Enter");
   await frame.getByText("请为原账户添加登录方式，避免重复注册。").waitFor();
   phase = "same-page cancel";
@@ -696,7 +678,7 @@ async function main() {
           lab.origin,
           nodeHandler(
             lab.origin,
-            onlyFrame ? authority.handle : await localCenter(authority, secret),
+            onlyFrame ? authority.handle : await localCenter(authority, settings),
           ),
         );
         lab.handlers.set(lab.serviceOrigin, nodeHandler(lab.serviceOrigin, authority.handle));

@@ -158,6 +158,48 @@ For optional GitHub sign-in, register `https://id.example.com/api/v1/identity/gi
 
 Create a dedicated account, verify its email, set a password, enable two-factor authentication and save recovery codes. Registration grants no administrative role. Complete [administrator bootstrap](/manage) and check access with an independent regular account.
 
+## Third-party sign-in connections (unreleased source) [#upstream-connections]
+
+**This section covers unreleased source builds.** The `v0.2.1` images above support the original GitHub sign-in. For Google, generic OIDC or connection management, build the Web and jobs images from the same current checkout and use its matching gateway, deployment files and migrations. Back up and rehearse the upgrade in isolation first.
+
+Migration `0016` checks bindings and placeholder addresses before writing changes. If you see `Migration blocked. 0016`, keep the counts and `ref`. Review duplicate ownership, invalid identities and placeholder addresses on an isolated copy. Confirm ownership and repair the records before retrying. Avoid deleting bindings or merging users by email.
+
+**To add Google**, create a Web client at Google and register the exact callback `https://id.example.com/api/v1/identity/google/callback` using the public Authority host. Write `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to separate files with those names under `deploy/.state/web/`, mode `0600`. Keep your GitHub files. You can leave `SEER_CONNECTIONS` unset. Reload, test and enable the connection as described below. Blog still registers its own `/auth/callback` with Authority.
+
+**To preview QQ**, include `{"id":"qq","adapter":"qq","credentials":"QQ"}` in the array below. A single declaration covers the whole SSO installation. Applications need no QQ credentials. The console shows a reserved entry only. Sign-in, tests and callbacks are unavailable.
+
+**To add another OIDC provider**, for example campus sign-in for Blog only, create a Web client at the upstream provider. Register the exact callback `https://id.example.com/api/v1/identity/campus/callback`.
+
+Put this JSON array in `deploy/.state/web/SEER_CONNECTIONS`. You can also set `SEER_CONNECTIONS` in `deploy/.env` to the same array on one line. The mounted file takes precedence. Web startup requires a valid JSON array.
+
+```json
+[
+  {
+    "id": "campus",
+    "adapter": "oidc",
+    "credentials": "CAMPUS",
+    "issuer": "https://login.example.com/tenant",
+    "label": "Campus"
+  }
+]
+```
+
+`credentials` names a prefix. Use a secret manager to write `CAMPUS_CLIENT_ID` and `CAMPUS_CLIENT_SECRET` as separate single-line files under `deploy/.state/web/`, owned by the deployment user with mode `0600`. Compose mounts this directory read-only for Web. Supply credentials only at deployment. Keep them out of JSON, images, the console and Blog. The built-in adapters detect `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, automatically. QQ is reserved and cannot be tested or enabled.
+
+- Use a unique ID and credential prefix per connection. Prefixes start with an uppercase letter and contain up to 64 uppercase letters, digits or underscores. IDs start with a lowercase letter and contain up to 32 lowercase letters, digits or hyphens. Avoid reserved names such as `passkey`, `password`, `email` and `qq`. Declare each OIDC issuer once. Conflicting entries are disabled while unrelated valid connections still load.
+- Generic OIDC requires a public HTTPS hostname on the default port. The discovered issuer must match exactly. Authorization, token and JWKS endpoints must share the issuer origin and omit user information, queries and fragments. Server requests reject private addresses and redirects. The provider must support authorization code flow, S256 PKCE, nonce, `client_secret_basic` or `client_secret_post`, and ID tokens signed with RS256, ES256 or PS256. Google uses built-in endpoints.
+
+Reload the configuration on the migrated source installation.
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --force-recreate --wait web edge
+```
+
+1. As an administrator, open **Settings → Third-party sign-in**. Check the callback under **View settings**. Select **Test authorization**, authorize in the popup and refresh the result in the same admin session. This creates no Authority login or account link. If it fails, check the callback, credentials, issuer and endpoint restrictions. Reload after correcting the configuration and test again.
+2. After the test passes, clear **All applications** in the platform scope and select only Blog. Review the affected applications and enable sign-in. Check Blog and an unselected application. Applications can opt out of inherited methods but cannot expand the platform scope. New Google and generic OIDC connections start disabled. GitHub keeps its original enabled behavior when both credentials are present and no policy has been saved.
+3. Provide another sign-in method for anyone relying solely on this connection before choosing **Planned shutdown**. Existing sessions remain until expiry. For exposed credentials, use **Emergency disable** to revoke attributable sessions and related tokens. Check local sessions at each application separately. Both actions preserve account links.
+4. To roll back, restore the previous ID, issuer and trusted credentials. Rotate exposed secrets first. Reload, retest, check the previous scope and application exceptions, then enable the connection. Revoked sessions require a fresh sign-in.
+
 ## Rehearse backup and recovery
 
 Set `BACKUP_DIR` to a private directory on encrypted storage outside the checkout. Run this from the repository root with a new file name. Proceed only after a successful exit and a nonempty PostgreSQL archive.

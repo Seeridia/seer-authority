@@ -1,20 +1,21 @@
 import { and, eq } from "drizzle-orm";
 import { reference } from "../access/eligibility";
 import { currentTransaction } from "../access/transaction";
-import type { createAuthority } from "../authority";
+import type { createAuthority, Settings } from "../authority";
 import { oauthConsent } from "../db/auth-schema";
 import { isPlaceholderEmail } from "../identity/address";
+import { connectionSettings } from "../identity/connection-policy";
 import { readStep } from "./browser-step";
 import { signedFields, validateRequest } from "./request";
 
 export async function describeStep(
   server: ReturnType<typeof createAuthority>,
-  secret: string,
+  settings: Settings,
   headers: Headers,
   id: string,
   requiredCallback?: string,
 ) {
-  const step = await readStep(server.db, secret, headers, id);
+  const step = await readStep(server.db, settings.secret, headers, id);
   if (!step) return;
   const { flow } = step;
   const fields = signedFields(new URLSearchParams(flow.query));
@@ -32,13 +33,17 @@ export async function describeStep(
   if (flow.stage === "consent" || (flow.stage === "totp" && !flow.ticket)) {
     const session = await server.auth.api.getSession({ headers });
     if (!session) return;
-    const current = await server.db.transaction((tx) =>
-      currentTransaction(
-        tx,
-        { userId: session.user.id, sessionId: session.session.id, clientId: fields.client_id },
-        { id, query: fields, nonce: fields.nonce },
-        undefined,
-        server.catalog,
+    // The API runtime is shared across route bundles. Set the context in
+    // the same bundle as currentTransaction, including during server rendering.
+    const current = await connectionSettings.run(settings, () =>
+      server.db.transaction((tx) =>
+        currentTransaction(
+          tx,
+          { userId: session.user.id, sessionId: session.session.id, clientId: fields.client_id },
+          { id, query: fields, nonce: fields.nonce },
+          undefined,
+          server.catalog,
+        ),
       ),
     );
     if (current?.flow.state !== (flow.stage === "consent" ? "verified" : "pending")) return;
@@ -69,6 +74,7 @@ export async function describeStep(
   return {
     id,
     stage: flow.stage,
+    clientId: fields.client_id,
     name: client.name,
     host: client.host,
     iconPixels: client.iconPixels,

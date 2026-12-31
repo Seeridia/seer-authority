@@ -1,5 +1,5 @@
 "use client";
-import { ChevronRight, CircleHelp, KeyRound, Mail, Menu, ShieldCheck } from "lucide-react";
+import { ChevronRight, CircleHelp, KeyRound, Link2, Mail, Menu, ShieldCheck } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import {
@@ -93,7 +93,7 @@ function HelpLink({
   );
 }
 
-export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) {
+export function LoginHelp({ mail, external }: { mail: boolean; external: boolean }) {
   const [recovery, setRecovery] = useState(false);
   const path = usePathname();
   const query = useSearchParams();
@@ -136,12 +136,12 @@ export function LoginHelp({ mail, github }: { mail: boolean; github: boolean }) 
               detail="用已验证的邮箱接收登录验证码。"
             />
           )}
-          {github && (
+          {external && (
             <HelpLink
               href={`/sign-in${suffix}`}
-              icon={<span className="github-mark" aria-hidden="true" />}
-              title={recovery ? "使用过 GitHub" : "只用过 GitHub"}
-              detail="在登录页选择 GitHub，用原来的账户登录。"
+              icon={<Link2 size={18} />}
+              title="使用过其他平台登录"
+              detail="选择已关联的平台和原账号。要换平台，请先选择「关联已有账号」。"
             />
           )}
           {mail && !recovery && (

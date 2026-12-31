@@ -25,7 +25,7 @@ const change = z.strictObject({
   path: z
     .string()
     .regex(
-      /^\/api\/v1\/(?:identity\/(?:change-password|change-email|github\/(?:start|unlink)|passkey\/(?:register-options|remove)|factor\/(?:start|codes|register-options|remove|preference))|me\/(?:profile|logout-all|logout-others|sessions\/dev_[\w-]{43}(?:\/apps\/[\w-]{1,128})?))$/,
+      /^\/api\/v1\/(?:identity\/(?:change-password|change-email|passkey\/(?:register-options|remove)|factor\/(?:start|codes|register-options|remove|preference))|me\/(?:profile|logout-all|logout-others|sessions\/dev_[\w-]{43}(?:\/apps\/[\w-]{1,128})?))$/,
     ),
   ifMatch: z.string().max(256).optional(),
   body: z.record(z.string(), z.union([z.string(), z.boolean()])),
@@ -119,8 +119,7 @@ export async function verificationRequest(
     if (
       "securityKey" in body ||
       "code" in body ||
-      (path === "/api/v1/me/profile" && body.action !== "bind-email") ||
-      (path === "/api/v1/identity/github/start" && body.link !== true)
+      (path === "/api/v1/me/profile" && body.action !== "bind-email")
     )
       return rejected();
     if (!(await rate(actor.member.id))) return limited();

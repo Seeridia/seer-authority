@@ -47,7 +47,13 @@ export const externalSignals = z.strictObject({
   negativeAccessDenied: z.boolean(),
   collectionHealthy: z.boolean(),
   independentlyRecoverable: z.boolean(),
-  githubAvailable: z.boolean(),
+  githubAvailable: z.boolean().optional(),
+  connections: z
+    .record(
+      z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+      z.enum(["unconfigured", "disabled", "healthy", "unavailable"]),
+    )
+    .optional(),
   smtpAvailable: z.boolean(),
 });
 type Observation = z.infer<typeof observation>;
@@ -96,7 +102,10 @@ export function evaluate(
     if (!external.negativeAccessDenied) critical.push("authorization_violation");
     if (!external.collectionHealthy) critical.push("collection_unavailable");
     if (!external.independentlyRecoverable) critical.push("recovery_unavailable");
-    if (!external.githubAvailable) warnings.push("github_unavailable");
+    if (external.githubAvailable === false && !external.connections?.github)
+      warnings.push("github_unavailable");
+    for (const [name, status] of Object.entries(external.connections ?? {}))
+      if (status === "unavailable") warnings.push(name + "_unavailable");
     if (!external.smtpAvailable) warnings.push("smtp_unavailable");
   }
   return { critical: [...new Set(critical)], warnings: [...new Set(warnings)] };

@@ -61,6 +61,28 @@ export async function validateRequest(
   const scopes = query.scope.split(" ");
   if (!scopes.includes("openid") || new Set(scopes).size !== scopes.length) return;
   const redirect = new URL(query.redirect_uri);
+  const app = await registeredClient(db, query.client_id, privateNetwork, apps);
+  if (
+    !app?.name ||
+    app.redirectUris[0] !== query.redirect_uri ||
+    !scopes.every((s) => app.scopes?.includes(s))
+  )
+    return;
+  return {
+    query,
+    name: app.name,
+    iconPixels: app.iconPixels,
+    purpose: app.purpose,
+    host: redirect.host,
+  };
+}
+
+export async function registeredClient(
+  db: Database,
+  clientId: string,
+  privateNetwork = false,
+  apps: Catalog = {},
+) {
   const [app] = await db
     .select({
       ...clientFields,
@@ -70,24 +92,16 @@ export async function validateRequest(
     })
     .from(oauthClient)
     .innerJoin(clientPolicy, eq(clientPolicy.clientId, oauthClient.clientId))
-    .where(eq(oauthClient.clientId, query.client_id));
+    .where(eq(oauthClient.clientId, clientId));
   if (
     !app?.name ||
     !app.enabled ||
     app.disabled !== false ||
     !validProtocol(app) ||
     (app.private && !privateNetwork) ||
-    !registeredPolicy(apps, app) ||
-    app.redirectUris[0] !== query.redirect_uri ||
-    !scopes.every((s) => app.scopes?.includes(s))
+    !registeredPolicy(apps, app)
   )
     return;
-  if (!privateNetwork && (await privateRequired(db, query.client_id))) return;
-  return {
-    query,
-    name: app.name,
-    iconPixels: app.iconPixels,
-    purpose: app.purpose,
-    host: redirect.host,
-  };
+  if (!privateNetwork && (await privateRequired(db, clientId))) return;
+  return app;
 }

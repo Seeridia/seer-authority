@@ -14,10 +14,10 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ edit?: string; tab?: string; welcome?: string }>;
+  searchParams: Promise<{ edit?: string; tab?: string; linked?: string; unlinked?: string }>;
 }) {
   const { section } = await params;
-  const { edit, tab, welcome: requested } = await searchParams;
+  const { edit, tab, linked, unlinked } = await searchParams;
   const active = section === "apps" && tab === "consents" ? "consents" : section;
   if (!Object.hasOwn(sections, active)) notFound();
   const { settings, server } = getRuntime();
@@ -34,13 +34,10 @@ export default async function Page({
   if (profile.status === 401) redirect("/sign-in");
   if (!profile.ok) return <Unavailable />;
   const info = (await profile.json()) as Profile;
-  // Limit onboarding to the initial GitHub verification window, even if
-  // someone signs in with GitHub as their only credential much later.
+  // Only offer onboarding during the initial external verification window.
   const welcome =
-    requested === "1" &&
     active === "overview" &&
-    info.recentGithub &&
-    info.github &&
+    (info.recentExternal || info.recentGithub) &&
     !info.email &&
     !info.password &&
     !info.passkeys &&
@@ -53,6 +50,7 @@ export default async function Page({
       key={info.context}
       section={active as Section}
       welcome={welcome}
+      result={unlinked === "1" ? "unlinked" : linked === "1" ? "linked" : undefined}
       profile={info}
       security={security}
       edit={edit}

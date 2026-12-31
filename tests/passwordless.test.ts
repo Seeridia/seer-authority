@@ -11,11 +11,12 @@ import { isPlaceholderEmail, placeholderEmail, usableIdentity } from "@/server/i
 import { putProof } from "@/server/identity/common";
 import type { GithubIdentity } from "@/server/identity/github";
 import { registerClient, registerUser } from "./support/fixtures";
+import { beginLink, link, ticket as readTicket, targetProof } from "./support/link";
 import { memberLab, memberOrigin, password } from "./support/member";
 import { agent, inProcess, relyingParty } from "./support/protocol";
 
 const base = "/api/v1/identity/";
-const handle = "lin.zhou";
+
 async function setup(t: TestContext) {
   const lab = await memberLab(t);
   let profile: GithubIdentity = { id: "123", login: "lin-works" };
@@ -35,7 +36,7 @@ async function setup(t: TestContext) {
   function browser() {
     const client = agent(memberOrigin, server.handle);
     const post = (action: string, data: object = {}) => client.request(base + action, data);
-    async function github(flow?: string) {
+    async function startGithub(flow?: string) {
       const start = await post("github/start", { flow });
       assert.equal(start.status, 200);
       const url = new URL((await start.json()).location);
@@ -47,23 +48,16 @@ async function setup(t: TestContext) {
         code: password(),
         iss: "https://github.com/login/oauth",
       }).toString();
-      return client.visit(callback);
+      return callback;
     }
-    async function begin(flow?: string) {
-      const issued = await github(flow);
-      assert.equal(issued.searchParams.get("result"), "unlinked");
-      const ticket = issued.searchParams.get("ticket");
-      assert.match(ticket ?? "", /^[\w-]{24}$/);
-      return ticket;
-    }
+    const github = async (flow?: string) => client.visit(await startGithub(flow));
     async function signup() {
-      const ticket = await begin();
-      const result = await post("github/signup", { ticket, username: handle });
-      assert.equal(result.status, 200);
-      assert.deepEqual(await result.json(), { location: "/account/overview" });
-      return ticket;
+      assert.equal((await github()).pathname, "/account/overview");
+      const { username } = await (await client.request("/api/v1/me/profile")).json();
+      assert.match(username, /^user_[0-9a-f]{16}$/);
+      return String(username);
     }
-    return { ...client, post, github, begin, signup };
+    return { ...client, post, github, startGithub, signup };
   }
   return {
     lab,
@@ -76,13 +70,16 @@ async function setup(t: TestContext) {
   };
 }
 
-test("Passwordless · username-only signup ignores even an existing verified GitHub email and never sends to placeholders", async (t) => {
+test("Passwordless · automatic signup ignores even an existing verified GitHub email and never sends to placeholders", async (t) => {
   const { lab, profile, server, browser, db } = await setup(t);
   const owner = await registerUser(server, "mail-owner");
   profile({ id: "100", login: "lin-works", email: owner.email });
   const client = browser();
-  const ticket = await client.signup();
-  assert.equal((await client.post("github/signup", { ticket, username: "replay" })).status, 400);
+  const handle = await client.signup();
+  assert.equal(
+    (await client.post("github/signup", { ticket: "x".repeat(24), username: "replay" })).status,
+    400,
+  );
   const [created] = await db.select().from(user).where(eq(user.username, handle));
   assert.ok(created && created.id !== owner.id);
   assert.equal(created.emailVerified, false);
@@ -113,7 +110,7 @@ test("Passwordless · username-only signup ignores even an existing verified Git
       400,
     );
   }
-  assert.equal((await client.post("github/unlink", { password: password() })).status, 403);
+  assert.equal((await client.post("github/unlink", { password: password() })).status, 400);
   assert.equal(
     (await client.post("change-password", { password: password(), newPassword: password() }))
       .status,
@@ -132,23 +129,21 @@ test("Passwordless · username-only signup ignores even an existing verified Git
   assert.equal(lab.inbox.length, 0);
 });
 
-test("Passwordless · handle conflicts can retry, a single subject cannot create duplicate accounts across tabs", async (t) => {
+test("Passwordless · a single subject cannot create duplicate accounts across tabs", async (t) => {
   const { server, browser, db } = await setup(t);
   const existing = await registerUser(server, "handle-owner");
   await db.update(user).set({ username: "taken" }).where(eq(user.id, existing.id));
   const first = browser(),
     second = browser();
-  const ticket = await first.begin();
-  const other = await second.begin();
-  assert.equal((await second.post("github/signup", { ticket, username: handle })).status, 400);
-  const collision = await first.post("github/signup", { ticket, username: "TaKen" });
-  assert.equal(collision.status, 409);
-  assert.equal((await collision.json()).code, "username_unavailable");
-  const results = await Promise.all([
-    first.post("github/signup", { ticket, username: handle }),
-    second.post("github/signup", { ticket: other, username: "lin.other" }),
-  ]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
+  const callbacks = await Promise.all([first.startGithub(), second.startGithub()]);
+  const [one, two] = callbacks;
+  const results = await Promise.all([first.visit(one), second.visit(two)]);
+  assert.deepEqual(
+    results.map((r) => r.pathname),
+    ["/account/overview", "/account/overview"],
+  );
+  assert.equal((await first.visit(one)).searchParams.get("result"), "failed");
+  assert.equal((await db.select().from(account).where(eq(account.providerId, "github"))).length, 1);
   assert.equal((await db.select().from(user)).length, 2);
   assert.equal((await db.select().from(principal)).length, 2);
   assert.equal(
@@ -161,7 +156,7 @@ test("Passwordless · recently proven GitHub can set one password without email,
   const { browser, db, lab } = await setup(t);
   const current = browser(),
     other = browser();
-  await current.signup();
+  const handle = await current.signup();
   const newPassword = password();
   assert.equal((await current.post("change-password", { newPassword: "short" })).status, 400);
 
@@ -173,7 +168,7 @@ test("Passwordless · recently proven GitHub can set one password without email,
   const client = browser();
   const login = await client.post("sign-in", { identifier: handle, password: newPassword });
   assert.equal(login.status, 200);
-  assert.equal((await client.post("github/unlink", { password: newPassword })).status, 403);
+  assert.equal((await client.post("github/unlink", { password: newPassword })).status, 400);
   assert.equal((await client.post("factor/start", { password: newPassword })).status, 403);
   assert.equal((await client.post("change-password", { newPassword: password() })).status, 403);
   const email = "lin@example.test";
@@ -183,7 +178,11 @@ test("Passwordless · recently proven GitHub can set one password without email,
     (await client.post("sign-in", { identifier: email, password: newPassword })).status,
     200,
   );
-  assert.equal((await client.post("github/unlink", { password: newPassword })).status, 200);
+  const removal = await beginLink(client, true, null, "unlink");
+  const confirm = await readTicket(
+    await client.post("sign-in", { identifier: email, password: newPassword, linkTicket: removal }),
+  );
+  assert.equal((await link(client, "confirm", confirm)).status, 200);
   assert.equal((await db.select().from(account).where(eq(account.providerId, "github"))).length, 0);
   await lab.center.deliverMail();
   assert.ok(lab.inbox.every((m) => m.to === email));
@@ -192,7 +191,7 @@ test("Passwordless · recently proven GitHub can set one password without email,
 test("Passwordless · password-first accounts require that password for email enrollment and cannot reset through an unverified address", async (t) => {
   const { browser, db, lab, server } = await setup(t);
   const client = browser();
-  await client.signup();
+  const handle = await client.signup();
   const phrase = password();
   assert.equal((await client.post("change-password", { newPassword: phrase })).status, 200);
   const [created] = await db.select().from(user).where(eq(user.username, handle));
@@ -261,7 +260,7 @@ test("Passwordless · email proof is separate, expires sessions and cannot reset
   await db
     .update(verification)
     .set({ expiresAt: new Date(0) })
-    .where(like(verification.identifier, "seer.github-recent.%"));
+    .where(like(verification.identifier, "seer.external-recent.%"));
   assert.equal((await client.post("change-email", { email })).status, 403);
   assert.equal((await client.post("passkey/register-options")).status, 403);
   assert.equal((await client.post("change-password", { newPassword: password() })).status, 403);
@@ -322,25 +321,25 @@ test("Passwordless · first registration resumes the original OIDC request with 
   const stale = await client.visit(expired.url);
   const flow = stale.searchParams.get("flow");
   assert.ok(flow);
-  const staleTicket = await client.begin(flow);
+  const staleCallback = await client.startGithub(flow);
   await client.submit(stale, { action: "cancel" });
-  const refused = await client.post("github/signup", { ticket: staleTicket, username: handle });
-  assert.equal(refused.status, 403);
+  assert.equal((await client.visit(staleCallback)).searchParams.get("result"), "failed");
   assert.equal((await db.select().from(user)).length, 1);
   const original = await rp.begin("login");
   const login = await client.visit(original.url);
   const id = login.searchParams.get("flow");
   assert.ok(id);
-  const ticket = await client.begin(id);
-  const created = await client.post("github/signup", { ticket, username: handle });
-  assert.equal(created.status, 200);
-  const consent = new URL((await created.json()).location, memberOrigin);
+  const issued = await client.startGithub(id);
+  const consent = await client.visit(issued);
   assert.equal(consent.pathname, "/consent");
   assert.equal(consent.searchParams.get("flow"), id);
   const callback = await client.submit(consent, { action: "consent", accept: true });
   assert.equal(callback.searchParams.get("state"), original.checks.expectedState);
   const tokens = await oidc.authorizationCodeGrant(rp.config, callback, original.checks);
-  const [member] = await db.select().from(user).where(eq(user.username, handle));
+  const [member] = await db
+    .select()
+    .from(user)
+    .where(eq(user.id, tokens.claims()?.sub ?? ""));
   assert.equal(tokens.claims()?.sub, member?.id);
   assert.equal(tokens.claims()?.nonce, original.checks.expectedNonce);
   assert.ok(member);
@@ -350,7 +349,7 @@ test("Passwordless · first registration resumes the original OIDC request with 
     assert.ok(claims && !("email" in claims) && !("email_verified" in claims));
     assert.doesNotMatch(JSON.stringify(claims), /\.invalid/);
   }
-  assert.equal((await client.post("github/signup", { ticket, username: "duplicate" })).status, 400);
+  assert.equal((await client.visit(issued)).searchParams.get("result"), "failed");
 });
 
 // A disposable, local UV-capable authenticator exercises the actual plugin,
@@ -418,7 +417,7 @@ function authenticator() {
 test("Passwordless · register and use a real WebAuthn credential without email or password, with no placeholder in options", async (t) => {
   const { browser, db } = await setup(t);
   const client = browser();
-  await client.signup();
+  const handle = await client.signup();
   const key = authenticator();
   const start = await client.post("passkey/register-options", { name: "Device" });
   assert.equal(start.status, 200);
@@ -450,13 +449,13 @@ test("Passwordless · register and use a real WebAuthn credential without email 
 test("Passwordless · registration rechecks GitHub proof at completion and permits password reauthentication on an older device", async (t) => {
   const { browser, db, lab } = await setup(t);
   const client = browser();
-  await client.signup();
+  const handle = await client.signup();
   const key = authenticator();
   const first = await (await client.post("passkey/register-options")).json();
   await db
     .update(verification)
     .set({ expiresAt: new Date(0) })
-    .where(like(verification.identifier, "seer.github-recent.%"));
+    .where(like(verification.identifier, "seer.external-recent.%"));
   const finish = { id: first.id, response: key.register(first.options.challenge) };
   assert.equal((await client.post("passkey/register", finish)).status, 403);
   assert.equal((await client.post("passkey/register", finish)).status, 400);
@@ -540,24 +539,23 @@ test("GitHub join · a verified WebAuthn assertion grants only a confirmation sc
     201,
   );
   const client = browser();
-  const githubTicket = await client.begin();
+  const linkTicket = await beginLink(client);
   assert.equal(
-    (await client.post("passkey/login-options", { flow: "x".repeat(24), githubTicket })).status,
+    (await client.post("passkey/login-options", { flow: "x".repeat(24), linkTicket })).status,
     400,
   );
-  const assertion = await (await client.post("passkey/login-options", { githubTicket })).json();
+  const assertion = await (await client.post("passkey/login-options", { linkTicket })).json();
   const checked = await client.post("passkey/login", {
     id: assertion.id,
     response: key.authenticate(assertion.options.challenge),
   });
   assert.equal(checked.status, 200);
   const location = new URL((await checked.json()).location, memberOrigin);
-  assert.equal(location.searchParams.get("result"), "check");
+  assert.equal(location.pathname, "/sign-in/link");
   assert.equal((await client.request("/api/v1/me/sessions")).status, 403);
   assert.equal((await db.select().from(account).where(eq(account.providerId, "github"))).length, 0);
-  const confirm = await client.post("github/associate", {
-    ticket: location.searchParams.get("ticket"),
-  });
+  const proof = await targetProof(client, location.searchParams.get("ticket") ?? "");
+  const confirm = await link(client, "confirm", proof);
   assert.equal(confirm.status, 200);
   assert.equal((await client.request("/api/v1/me/sessions")).status, 200);
   const [github] = await db.select().from(account).where(eq(account.providerId, "github"));

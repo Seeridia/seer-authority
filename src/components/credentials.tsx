@@ -4,56 +4,58 @@ import { CircleHelp, Fingerprint } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { AuthField } from "./auth-fields";
 import { Issue, postIdentity, problem } from "./identity-ui";
-import { credentialPrompt } from "./login-methods";
+import { credentialPrompt, MethodButton } from "./login-methods";
 import { PersonalTask, usePersonalProof } from "./personal-proof";
 import { Added, BindEmail } from "./portal/bind-email";
-import { Detail, GithubMark, Task, TaskActions, Tile } from "./portal/common";
+import { Detail, Task, TaskActions, Tile } from "./portal/common";
 import type { Profile } from "./portal/sections";
 import { Button } from "./ui/button";
 import { Field, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
-import { Spinner } from "./ui/spinner";
 import { type BrowserPrompt, VerificationIssue } from "./verification";
 
 export type PublicKeyInfo = { id: string; name: string; created?: string };
 type Props = {
-  provider: "github" | "passkey" | "email" | "password";
+  provider: "passkey" | "email" | "password";
   profile: Profile;
   keys: PublicKeyInfo[];
   addKey: boolean;
   back: () => void;
 };
 
-function VerifyGithub({ available, close }: { available: boolean; close: () => void }) {
+function VerifyAgain({ profile, close }: { profile: Profile; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
-  async function verify() {
-    if (busy) return;
-    setBusy(true);
-    const result = await postIdentity("github/start", {});
-    if (result.ok && result.data.location) window.location.assign(result.data.location);
-    else {
-      setIssue(problem(result.status));
-      setBusy(false);
-    }
-  }
+  const methods = profile.connections.filter(({ enabled, bound }) => enabled && bound);
+  const email = profile.confirmed && profile.mail;
   return (
     <Task
       title="重新确认身份"
       close={close}
       busy={busy}
       description={
-        available
-          ? "请用已关联的 GitHub 账户重新登录，并在 5 分钟内回到「登录与安全」完成操作。"
-          : "GitHub 登录暂时不可用，请稍后重试或联系管理员。"
+        methods.length || email
+          ? "请重新登录，并在 5 分钟内回到「登录与安全」完成操作。"
+          : "当前没有可用的验证方式，请稍后重试或联系管理员。"
       }
     >
-      <Issue message={issue} />
-      {available && (
-        <Button onClick={verify} disabled={busy}>
-          {busy ? <Spinner /> : <GithubMark />}使用 GitHub 重新登录
+      {methods.length > 0 && <p>请使用已关联的平台账号。其他账号首次登录时会自动注册。</p>}
+      {methods.map(({ id, label }) => (
+        <MethodButton
+          key={id}
+          method={id}
+          label={`使用 ${label} 重新登录`}
+          disabled={busy}
+          onBusy={setBusy}
+          onIssue={setIssue}
+        />
+      ))}
+      {email && (
+        <Button disabled={busy} nativeButton={false} render={<a href="/sign-in?mode=email" />}>
+          使用邮箱验证码重新登录
         </Button>
       )}
+      <Issue message={issue} />
     </Task>
   );
 }
@@ -101,11 +103,9 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   const [check, setCheck] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const passwordless = !profile.password;
-  const remove = (provider === "github" && profile.github) || !!selection;
   const title = {
     email: profile.email ? "更换邮箱" : "添加联系邮箱",
     password: passwordless ? "设置登录密码" : "修改密码",
-    github: profile.github ? "解除 GitHub 关联" : "关联 GitHub",
     passkey: selection ? "移除通行密钥" : "添加通行密钥",
   }[provider];
   const description = {
@@ -117,9 +117,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
     password: passwordless
       ? `设置后，所有设备需重新登录，应用需重新授权。可用 ${profile.username ?? "邮箱"} 和密码登录，也可沿用原来的登录方式。`
       : "修改密码后，所有设备需重新登录，应用需重新授权。",
-    github: profile.github
-      ? "解除后不能再通过 GitHub 登录，仍可使用密码登录。"
-      : "授权后可能需要邮件确认。关联成功后，可用该 GitHub 账户登录。",
     passkey: selection
       ? `移除后，将无法使用“${selection.name}”登录。`
       : "按设备提示使用面容、指纹或锁屏密码。SEER 不会读取这些信息。",
@@ -127,7 +124,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
   const label = {
     email: "发送确认邮件",
     password: passwordless ? "保存密码" : "保存新密码",
-    github: profile.github ? "解除关联" : "前往 GitHub 授权",
     passkey: selection ? "确认移除" : "继续",
   }[provider];
 
@@ -149,7 +145,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
       return;
     }
     const action = {
-      github: profile.github ? "github/unlink" : "github/start",
       passkey: selection ? "passkey/remove" : "passkey/register-options",
       password: "change-password",
       email: "change-email",
@@ -159,7 +154,6 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
       path: `identity/${action}`,
       body: {
         ...data,
-        ...(action === "github/start" && { link: true }),
         ...(selection && { id: selection.id }),
       },
       summary: `${title}。${description}`,
@@ -190,12 +184,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
         }
       } else if (provider === "email") setSent(true);
       else if (provider === "password") window.location.replace("/sign-in");
-      else if (remove) window.location.replace("/account/security");
-      else if (result.data.location) window.location.assign(result.data.location);
-      else {
-        setUnknown(true);
-        setIssue(problem(0));
-      }
+      else window.location.replace("/account/security");
     } catch (error) {
       if (error instanceof VerificationIssue) throw error;
       setIssue(problem(0));
@@ -277,21 +266,11 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
         <Button onClick={() => setManage(true)}>管理通行密钥</Button>
       </Task>
     );
-  if (passwordless && ((!profile.recentGithub && !profile.recentEmail) || check)) {
-    if (!profile.github && profile.confirmed)
-      return (
-        <Task
-          title="重新确认身份"
-          description="请用邮箱验证码重新登录，并在 5 分钟内回到「登录与安全」完成操作。"
-          close={back}
-        >
-          <Button nativeButton={false} render={<a href="/sign-in" />}>
-            重新登录
-          </Button>
-        </Task>
-      );
-    return <VerifyGithub available={profile.githubAvailable && profile.github} close={back} />;
-  }
+  if (
+    passwordless &&
+    ((!profile.recentExternal && !profile.recentGithub && !profile.recentEmail) || check)
+  )
+    return <VerifyAgain profile={profile} close={back} />;
   if (provider === "email" && !profile.confirmed && !profile.changing)
     return <BindEmail profile={profile} close={back} reverify={() => setCheck(true)} />;
   return (
@@ -345,9 +324,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
             />
           </>
         )}
-        {(provider === "passkey" || provider === "github") && (
-          <p>更改后，其他设备需重新登录，应用需重新授权。</p>
-        )}
+        {provider === "passkey" && <p>更改后，其他设备需重新登录，应用需重新授权。</p>}
         <Issue message={issue} />
         {passwordless && provider === "passkey" && issue && (
           <Button type="button" variant="link" onClick={() => setCheck(true)}>
@@ -363,7 +340,7 @@ export function Credentials({ provider, profile, keys, addKey, back }: Props) {
             刷新安全设置
           </Button>
         ) : (
-          <TaskActions cancel={back} busy={busy} label={label} destructive={remove} />
+          <TaskActions cancel={back} busy={busy} label={label} destructive={!!selection} />
         )}
       </form>
     </PersonalTask>

@@ -391,7 +391,7 @@ export function Person({ id }: { id: string }) {
   const disabled = detail.status === "disabled";
   const methods = [
     detail.hasPassword && "密码",
-    detail.github && "GitHub",
+    ...detail.connections,
     detail.passkeys > 0 && `通行密钥（${detail.passkeys}）`,
   ].filter(Boolean);
   const address = detail.email?.replace(/^(.).*(?=@)/u, "$1•••");

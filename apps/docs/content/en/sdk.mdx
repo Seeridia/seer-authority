@@ -69,6 +69,28 @@ Browser `createAuth({ basePath: '/auth' })` exposes `getSession()`, `signIn()`, 
 
 Server `createAuth` reads `SEER_ISSUER`, `SEER_CLIENT_ID`, `SEER_CLIENT_SECRET` and `SEER_APP_URL` by default. If changing `basePath` from `/auth`, update the browser, proxy, route mount and callback together. Use `scopes` for registered fields. Configure a separate stable `publicIdSecret` if public IDs must survive client secret rotation.
 
+### Add shortcuts to Blog
+
+This example requires matching development builds of Authority and the browser and backend SDKs. For published versions use their corresponding interfaces. Offer only the methods returned for this application.
+
+```js
+import { createAuth } from '@seeridia/authority'
+import '@seeridia/authority/style.css'
+
+const auth = createAuth()
+for (const { id, label } of await auth.getConnections()) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'seer-button seer-secondary'
+  button.dataset.seerConnection = id
+  button.textContent = 'Continue with ' + label
+  button.onclick = () => auth.signIn({ method: id, mode: 'popup' })
+  document.querySelector('#sign-in-options').append(button)
+}
+```
+
+Provide `<div id="sign-in-options" class="seer-choices"></div>` and keep the ordinary sign-in button. Use the hosted sign-in page if the list is empty. Offer a retry if the request fails. Open the popup on a user click. Wait for the site backend to confirm the session before granting access. Keep upstream secrets off the browser. See [linking and recovery](/identity).
+
 ## Durable storage
 
 Provision an application PostgreSQL database. Inject `DATABASE_URL` securely. After installing `pg` and the server package, save this module as `setup-store.mjs` and run `node setup-store.mjs` once with a role that can create the required table.

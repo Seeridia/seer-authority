@@ -34,6 +34,7 @@ export async function currentTransaction(
     !flow ||
     access.sessionExpiresAt <= now ||
     flow.expiresAt <= now ||
+    flow.connectionVersion !== access.connectionVersion ||
     reference(flow) !== reference(access)
   )
     return;

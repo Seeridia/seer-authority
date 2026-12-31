@@ -10,13 +10,16 @@ import { portalFavorite, portalPreference } from "../db/portal-schema";
 import { authorityAdmin, clientPolicy, grantVersion, operation, principal } from "../db/schema";
 import { githubBound, isPlaceholderEmail } from "./address";
 import { currentMember, type Identity, keyed, username } from "./common";
+import { allowedConnections } from "./connection-policy";
 import { recentEmail } from "./email-proof";
+import { binding } from "./link-proof";
 import { accountActivity } from "./portal-activity";
 import { portalAccess } from "./portal-apps";
 import { portalContext } from "./portal-context";
 import { bindEmail } from "./portal-email";
 import { eventDevice } from "./portal-events";
-import { hasCredential, recentGithub } from "./security";
+import { connections } from "./providers";
+import { hasCredential, recentExternal } from "./security";
 import { verificationStatus } from "./verification";
 
 const profile = z
@@ -105,6 +108,18 @@ export async function portal(app: Identity, req: Request, path: string) {
       const [local, domain] = member.email.split("@");
       const password = await hasCredential(tx, userId);
       const github = await githubBound(tx, userId);
+      const available = await allowedConnections(tx, app.settings);
+      const recent = !password && (await recentExternal(tx, app, actor));
+      const methods = await Promise.all(
+        connections(app.settings)
+          .filter((c) => c.adapter !== "qq" && c.providerId)
+          .map(async (c) => ({
+            id: c.id,
+            label: c.label,
+            bound: !!(await binding(tx, c.providerId, userId)),
+            enabled: available.some((entry) => entry.id === c.id),
+          })),
+      );
       const [keys] = await tx
         .select({ n: count() })
         .from(passkey)
@@ -120,8 +135,10 @@ export async function portal(app: Identity, req: Request, path: string) {
         password,
         github,
         passkeys: keys?.n ?? 0,
-        githubAvailable: !!app.settings.github,
-        recentGithub: github && !password && (await recentGithub(tx, app, actor)),
+        githubAvailable: available.some((c) => c.id === "github"),
+        connections: methods.filter((m) => m.bound || m.enabled),
+        recentExternal: recent,
+        recentGithub: github && recent,
         version: profileVersion(p.version),
         context,
         admin: !!admin,

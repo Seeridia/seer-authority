@@ -91,7 +91,7 @@ test("center routes and theme assets work on both browser entry points", () => {
       assert.equal(classify(edge, "GET", path), undefined);
       assert.equal(classify("service", "POST", path), undefined);
     }
-    for (const name of [...Array.from("abcdefgh").flatMap(id => [`${id}.svg`, `${id}-wide.svg`]), "flower.svg", "github.svg"])
+    for (const name of [...Array.from("abcdefgh").flatMap(id => [`${id}.svg`, `${id}-wide.svg`]), "flower.svg", "github.svg", "google.png"])
       assert.equal(classify(edge, "GET", `/visuals/${name}`), "image");
     for (const path of ["/visuals/i.png", "/visuals/other.svg", "/account/settings-old"])
       assert.equal(classify(edge, "GET", path), undefined);
@@ -209,4 +209,51 @@ test("personal token UI, approval and management routes stay on the private entr
   assert.equal(headers["x-seer-private-ingress"], "local-proof");
   assert.equal(headers["x-seer-confirm"], undefined);
   assert.equal(headers.cookie, undefined);
+});
+
+test("connection discovery, callbacks and tests stay on browser entries", () => {
+  const base = "/api/v1/identity/";
+  for (const edge of ["public", "private", "ops", "service"]) {
+    const web = edge === "public" || edge === "private";
+    assert.equal(classify(edge, "GET", "/sign-in/link?result=verify"), web ? "page" : undefined);
+    for (const path of ["connections", "connections?client_id=blog"])
+      assert.equal(classify(edge, "GET", base + path), web ? "identity" : undefined);
+    assert.equal(classify(edge, "POST", base + "connections"), web ? "identity" : undefined);
+    assert.equal(classify(edge, "PUT", base + "connections"), undefined);
+    for (const id of ["github", "google", "campus", "a", "a-1", "a".repeat(32)]) {
+      for (const path of [id + "/callback?code=abc&state=xyz", id + "/test?ticket=abc"]) {
+        assert.equal(classify(edge, "GET", base + path), web ? "protocol" : undefined);
+        assert.equal(classify(edge, "POST", base + path), undefined);
+      }
+      assert.equal(classify(edge, "POST", base + id + "/unlink"), undefined);
+      {
+        const path = id + "/start";
+        assert.equal(classify(edge, "POST", base + path), web ? "identity" : undefined);
+        assert.equal(classify(edge, "GET", base + path), undefined);
+        assert.equal(classify(edge, "POST", base + path + "/extra"), undefined);
+      }
+    }
+    for (const id of ["", "1x", "-x", "A", "a_b", "a.b", "%61", "a".repeat(33),
+        "qq", "password", "email", "passkey", "factor", "connections"]) {
+      assert.equal(classify(edge, "GET", base + id + "/callback"), undefined);
+      assert.equal(classify(edge, "GET", base + id + "/test"), undefined);
+      assert.equal(classify(edge, "POST", base + id + "/unlink"), undefined);
+    }
+    assert.equal(classify(edge, "POST", base + "campus/signup"), undefined);
+    assert.equal(classify(edge, "GET", base + "campus/callback/extra"), undefined);
+  }
+});
+
+test("only private admins can read, update or start a connection test", () => {
+  const base = "/api/v1/admin/connections";
+  for (const edge of ["private", "public", "ops", "service"]) {
+    for (const method of ["GET", "PUT", "POST", "PATCH", "DELETE", "HEAD"]) {
+      const admin = edge === "private";
+      assert.equal(classify(edge, method, base),
+        admin && ["GET", "PUT"].includes(method) ? "admin" : undefined);
+      assert.equal(classify(edge, method, base + "/test"),
+        admin && method === "POST" ? "admin" : undefined);
+      assert.equal(classify(edge, method, base + "/test/other"), undefined);
+    }
+  }
 });

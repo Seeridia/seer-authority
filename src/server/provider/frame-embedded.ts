@@ -415,7 +415,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
     let result: Response;
     let location: string | null;
     if (proof) {
-      const step = await describeStep(server, settings.secret, headers, id, callback);
+      const step = await describeStep(server, settings, headers, id, callback);
       if (!step) return expired();
       if (!post) return embeddedPage(app, { step });
       headers.set("origin", origin);
@@ -518,7 +518,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
           .map((c) => c.split(";")[0])
           .join("; "),
       );
-      const step = await describeStep(server, settings.secret, h, fresh, callback);
+      const step = await describeStep(server, settings, h, fresh, callback);
       return step
         ? forwardCookies(embeddedPage(app, { step, panel: "denied" }), result)
         : expired();

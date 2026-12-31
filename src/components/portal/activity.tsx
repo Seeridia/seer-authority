@@ -6,24 +6,38 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Nothing, useResource } from "@/components/workspace";
 import { AccountRows, fullTime, Icon, Panel, Row, StatusBadge, shortTime, Task } from "./common";
-import type { Activity, ActivityPage } from "./sections";
+import type { Activity, ActivityPage, Profile } from "./sections";
 
-const methods = { email: "邮箱验证码", github: "GitHub", passkey: "通行密钥", password: "密码" };
-const filters = {
-  days: { "30": "近 30 天", "14": "近 14 天", "7": "近 7 天" },
-  method: {
-    "": "全部操作",
-    email: "邮箱验证码登录",
-    github: "GitHub 登录",
-    passkey: "通行密钥登录",
-    password: "密码登录",
-  },
-  result: { "": "全部结果", allowed: "成功", denied: "未通过" },
-};
+type Connections = Pick<Profile, "connections">;
+function methodNames({ connections }: Connections) {
+  const methods = new Map([
+    ["email", "邮箱验证码"],
+    ["passkey", "通行密钥"],
+    ["password", "密码"],
+  ]);
+  for (const { id, label } of connections) methods.set(id, label);
+  return methods;
+}
 const initial = { days: "30", method: "", result: "" };
 type Filters = typeof initial;
 
-function FilterOptions({ value, change }: { value: Filters; change: (next: Filters) => void }) {
+function FilterOptions({
+  value,
+  change,
+  methods,
+}: {
+  value: Filters;
+  change: (next: Filters) => void;
+  methods: Map<string, string>;
+}) {
+  const filters = {
+    days: { "30": "近 30 天", "14": "近 14 天", "7": "近 7 天" },
+    method: {
+      "": "全部操作",
+      ...Object.fromEntries(Array.from(methods, ([id, label]) => [id, `${label}登录`])),
+    },
+    result: { "": "全部结果", allowed: "成功", denied: "未通过" },
+  };
   return (
     <div className="ac-filter-options">
       {(Object.keys(filters) as (keyof Filters)[]).map((key) => (
@@ -57,7 +71,10 @@ function eventIcon(item: Activity) {
               ? "key"
               : family === "email"
                 ? "mail"
-                : family === "consent" || family === "application"
+                : item.method ||
+                    family === "external" ||
+                    family === "consent" ||
+                    family === "application"
                   ? "link"
                   : family === "session"
                     ? "monitor"
@@ -78,7 +95,15 @@ function Result({ item }: { item: Activity }) {
   return <StatusBadge>成功</StatusBadge>;
 }
 
-function EventDetails({ item, close }: { item: Activity; close: () => void }) {
+function EventDetails({
+  item,
+  close,
+  methods,
+}: {
+  item: Activity;
+  close: () => void;
+  methods: Map<string, string>;
+}) {
   return (
     <Task title={item.title} description={item.description} close={close}>
       <dl className="ac-properties">
@@ -93,7 +118,9 @@ function EventDetails({ item, close }: { item: Activity; close: () => void }) {
         {item.method && (
           <div>
             <dt>登录方式</dt>
-            <dd>{methods[item.method]}</dd>
+            <dd>
+              <bdi>{methods.get(item.method) ?? item.method}</bdi>
+            </dd>
           </div>
         )}
         <div>
@@ -116,7 +143,7 @@ function EventDetails({ item, close }: { item: Activity; close: () => void }) {
   );
 }
 
-export function RecentActivity() {
+export function RecentActivity(props: Connections) {
   const resource = useResource<ActivityPage>("me/activity");
   const [selected, select] = useState<Activity>();
   return (
@@ -154,7 +181,13 @@ export function RecentActivity() {
             </div>
           ))}
       </Loading>
-      {selected && <EventDetails item={selected} close={() => select(undefined)} />}
+      {selected && (
+        <EventDetails
+          item={selected}
+          close={() => select(undefined)}
+          methods={methodNames(props)}
+        />
+      )}
     </Panel>
   );
 }
@@ -194,7 +227,8 @@ function ActivityPlaceholders() {
     </div>
   );
 }
-export function AccountActivity() {
+export function AccountActivity(props: Connections) {
+  const methods = methodNames(props);
   const [category, setCategory] = useState("");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(initial);
@@ -260,6 +294,7 @@ export function AccountActivity() {
       {open && (
         <Task title="筛选账户活动" close={() => setOpen(false)}>
           <FilterOptions
+            methods={methods}
             value={query}
             change={(value) => {
               if (value.method) setCategory("login");
@@ -312,7 +347,9 @@ export function AccountActivity() {
           检查登录设备
         </a>
       </Panel>
-      {selected && <EventDetails item={selected} close={() => select(undefined)} />}
+      {selected && (
+        <EventDetails item={selected} close={() => select(undefined)} methods={methods} />
+      )}
     </>
   );
 }

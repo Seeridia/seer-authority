@@ -8,6 +8,14 @@ The gateway separates the public, private, service and operational channels. Onl
 
 See the [SDK decisions](https://github.com/Seeridia/seer-sdk/blob/main/docs/decisions.md) and [browser contract](https://github.com/Seeridia/seer-sdk/blob/main/contracts/host.md).
 
+## External sign-in
+
+Authority is the only OAuth client for each upstream connection. Deployment declares trusted adapters, fixed issuers and secret references. The private console tests the current configuration in a separate flow that creates no account or end-user session. The public catalog returns only labels and IDs allowed for a registered client. The same policy applies to shortcuts, callbacks, consent and reuse of an existing SSO session. Applications may narrow the platform scope. Authentication never grants admission on its own.
+
+Keep GitHub's numeric subject and existing provider key. Use an issuer-specific namespace and the verified OIDC subject for Google and generic OIDC. Keep QQ reserved until its protocol can be verified. Reject duplicate issuers. Matching emails, names and avatars confer no rights. A new subject can create an account only during ordinary sign-in. Linking requires proof of the original account, its enrolled second factor when required, fresh authorization of the target identity, and explicit confirmation. Unlinking needs a different usable method. There is no account merge.
+
+Migration 0016 preserves existing bindings and records the successful method per new session. When a restriction applies, a session of unknown origin must reauthenticate for new authorization. Planned shutdown blocks new sign-ins and requires a usable alternative for every dependent user. Emergency shutdown revokes tokens tied to the affected sessions before deleting those sessions. Sites maintain their own local sessions and should implement the existing online checks and revocation notifications.
+
 ## Access changes
 
 Check the account and client, exact registration, network, required groups and current authentication first. Walk the application’s rules in order. Match any included subject and all required conditions. An exclusion skips that rule. The first match wins. Otherwise use the application’s default, which starts closed. Ask for consent only after access is allowed.
@@ -24,4 +32,4 @@ Build Authority and install the SDK dependencies in a trusted adjacent checkout.
 SEER_SDK_SOURCE=../seer-sdk ./node_modules/.bin/tsx scripts/sdk-embedded.ts
 ```
 
-This starts an isolated PostgreSQL database and local TLS origins. The test covers the source SDK, the production build of Authority, cancellation, consent, draft recovery, site authorization and logout. The regular SSO lab separately checks compatibility with the published SDK.
+This starts an isolated PostgreSQL database and local TLS origins. The test covers the source SDK, the production build of Authority, cancellation, password sign-in, a local signed Google fixture through the same-page picker and shortcut popup, consent, draft recovery, site authorization and logout. The regular SSO lab separately checks compatibility with the published SDK.

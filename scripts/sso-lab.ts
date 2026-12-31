@@ -163,11 +163,7 @@ async function exercise(context: BrowserContext, lab: Lab, person: Person) {
   await page.reload();
   phase = "GitHub without email";
   const gh = await open("使用 GitHub 继续");
-  await gh.waitForURL((url) => url.pathname === "/sign-in/github");
-  await gh.locator("#username").fill("newreader");
-  assert.equal(await gh.locator("input").count(), 1);
-  await button(gh, "创建账户").click();
-  await button(gh, "继续访问 Blog").click();
+  await gh.waitForURL((url) => url.pathname === "/consent");
   await gh.getByRole("button", { name: /^(允许并继续|继续登录)$/ }).waitFor();
   if (await gh.getByRole("switch", { name: "名称和头像" }).count())
     await gh.getByRole("switch", { name: "名称和头像" }).check();

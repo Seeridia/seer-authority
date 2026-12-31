@@ -33,6 +33,7 @@ export async function expireAccountProofs(tx: Tx, key: string, userId: string) {
     "enroll",
     "security-key-register",
     "github-recent",
+    "external-recent",
   ].map((kind) => proofId(key, kind, userId));
   await tx.delete(verification).where(inArray(verification.id, ids));
   await tx

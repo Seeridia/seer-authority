@@ -25,6 +25,7 @@ import {
 } from "./blocks";
 import { Review, Tests } from "./checks";
 import { Details, FieldPlaceholders, Status, TablePlaceholder } from "./common";
+import { LoginConnections } from "./connections";
 import { DefaultMethod } from "./default-method";
 import type { Apps, Client, Event, Page, Section } from "./model";
 import { useAdmin } from "./proof";
@@ -312,12 +313,15 @@ export function ClientPage({ item, children }: { item: Client; children: ReactNo
           ))}
         </nav>
         {tab === "access" || tab === "security" ? (
-          <Policies
-            page="clients"
-            app={app}
-            data={data}
-            initial={tab === "access" ? "simple" : "security"}
-          />
+          <>
+            <Policies
+              page="clients"
+              app={app}
+              data={data}
+              initial={tab === "access" ? "simple" : "security"}
+            />
+            {tab === "security" && <LoginConnections clientId={app.id} />}
+          </>
         ) : tab === "config" ? (
           <Connections item={item} app={app} data={data}>
             {children}
@@ -492,16 +496,7 @@ export function AccessPage({ page }: { page: Section }) {
               <Title title="设置" />
               <div className="sa-split">
                 <Panel title="注册与登录">
-                  <Details
-                    items={[
-                      [
-                        "开放注册",
-                        data.email || data.github ? "所有人均可创建账户" : "暂无可用的注册方式",
-                      ],
-                      ["GitHub", data.github ? "已启用" : "未配置"],
-                      ["邮箱验证码", data.email ? "已启用" : "未配置"],
-                    ]}
-                  />
+                  <Details items={[["邮箱验证码", data.email ? "已启用" : "未配置"]]} />
                   <a href="/admin/policies?view=default">管理默认访问</a>
                   <a href="/admin/users">平台管理员</a>
                 </Panel>
@@ -521,6 +516,7 @@ export function AccessPage({ page }: { page: Section }) {
                     </Button>
                   </Panel>
                   <DefaultMethod />
+                  <LoginConnections />
                 </div>
                 <Panel title="应用接入">
                   <CopyValue value={data.issuer} />
@@ -736,7 +732,7 @@ function AccessSkeleton({ page, defaults }: { page: Section; defaults: boolean }
         <Title title="设置" />
         <div className="sa-split">
           <Panel title="注册与登录">
-            <FieldPlaceholders labels={["开放注册", "GitHub", "邮箱验证码"]} />
+            <FieldPlaceholders labels={["邮箱验证码"]} />
             <Placeholder className="sk-sub" />
             <Placeholder className="sk-sub" />
           </Panel>
@@ -754,6 +750,9 @@ function AccessSkeleton({ page, defaults }: { page: Section; defaults: boolean }
                 <Placeholder className="sk-sub" />
               </p>
               <Placeholder />
+            </Panel>
+            <Panel title="第三方登录">
+              <Placeholder className="sk-field" />
             </Panel>
           </div>
           <Panel title="应用接入">

@@ -138,27 +138,43 @@ export async function identityBrowser(
     });
     phase("visuals and color modes");
     await themes(page, lab.origin);
-    phase("new GitHub subject, denied duplicate username");
+    phase("legacy links cannot create or link accounts");
     await page.setViewportSize({ width: 320, height: 720 });
+    for (const result of ["unlinked", "check"]) {
+      await page.goto(`${signIn}/github?result=${result}&ticket=${"a".repeat(24)}`);
+      await page.getByText(/请重新发起登录/).waitFor();
+      assert.equal(await page.locator("form").count(), 0);
+      assert.equal(await button(page, "确认关联").count(), 0);
+    }
+    phase("new GitHub subject, automatic registration without a password");
+    await page.goto(signIn);
+    await page.getByText(/自动注册 SEER 账户/).waitFor();
     await githubButton(page).click();
-    const field = page.locator("#username");
-    await field.waitFor();
-    assert.equal(await page.locator("input").count(), 1);
-    await checkPage(page, "github-only");
-    await field.fill("orbitreader");
-    await button(page, "创建账户").click();
-    await page.getByRole("heading", { name: "账户已创建" }).waitFor();
-    await button(page, "进入个人中心").click();
-    phase("GitHub first login, personal overview");
     await path(page, "/account/overview");
     await button(page, "暂不添加").waitFor();
+    await page.getByRole("link", { name: "设置登录密码" }).waitFor();
     await checkPage(page, "github-overview");
     await button(page, "暂不添加").click();
     await page.reload();
+    await page.getByRole("heading", { name: "添加备用登录方式" }).waitFor();
     assert.equal(await button(page, "暂不添加").count(), 0);
     assert.equal(await page.locator("html").getAttribute("data-visual"), "h");
+
+    phase("customize the generated username and protect the only sign-in method");
+    await page.goto(`${lab.origin}/account/profile`);
+    const field = page.locator("#handle");
+    assert.ok(await field.inputValue());
+    await field.fill("orbitreader");
+    await button(page, "保存").click();
+    await page.getByText("个人资料已更新。").waitFor();
+    await page.goto(`${lab.origin}/account/security`);
+    const bound = page.getByRole("button", { name: /^GitHub.*已关联/ });
+    await bound.click();
+    await page.getByRole("heading", { name: "暂时不能解除关联" }).waitFor();
+    await button(page, "验证邮箱").waitFor();
+    await checkPage(page, "github-only");
+    await button(page, "设置密码").click();
     phase("set first password after recent GitHub verification");
-    await page.goto(`${lab.origin}/account/security?edit=password`);
     const phrase = randomBytes(24).toString("base64url");
     await page.locator("#new-password").fill(phrase);
     await page.locator("#confirm-password").fill(phrase);
@@ -174,25 +190,62 @@ export async function identityBrowser(
     await page.goto(signIn);
     await githubButton(page).click();
     await path(page, "/account/overview");
+    await page.getByText("@orbitreader", { exact: true }).waitFor();
     await checkPage(page, "github-repeat");
-    console.log("PASS GitHub without email, username only, add password and sign in both ways");
+    console.log("PASS automatic registration, backup required, set password and sign in both ways");
     await context.clearCookies();
+
+    async function verifyAccount(identifier: string, password: string) {
+      await page.getByRole("heading", { name: "验证已有账户" }).waitFor();
+      assert.equal(await githubButton(page).count(), 0);
+      assert.equal(await button(page, "创建账户").count(), 0);
+      await button(page, "使用用户名和密码").click();
+      await page.locator("#email").fill(identifier);
+      await page.locator("#password").fill(password);
+      await button(page, "验证已有账户").click();
+    }
+    async function authorizeGithub(expected: "occupied" | "confirm") {
+      const authorize = button(page, "前往 GitHub 授权");
+      await authorize.waitFor();
+      const previous = page.url();
+      phase(`GitHub ${expected}: authorization and callback`);
+      await authorize.click();
+      // The callback rotates the ticket while keeping the same pathname. Separate
+      // that round trip from loading the new proof, and never retry authorization.
+      await page.waitForURL((url) => url.origin === lab.origin && url.href !== previous, {
+        waitUntil: "commit",
+        timeout: 20_000,
+      });
+      const { pathname, searchParams } = new URL(page.url());
+      assert.equal(pathname, "/sign-in/link");
+      assert.equal(searchParams.get("result"), expected === "occupied" ? "occupied" : null);
+      if (expected === "occupied") {
+        await page.getByRole("heading", { name: "平台账号已被关联" }).waitFor();
+        assert.equal(await button(page, "确认关联").count(), 0);
+        return;
+      }
+      phase("GitHub callback: inspect rotated ticket and show confirmation");
+      assert.ok(searchParams.has("ticket"));
+      const heading = page.getByRole("heading", {
+        name: /^(确认关联|授权请求已失效|平台账号已被关联)$/,
+      });
+      assert.equal(await heading.innerText({ timeout: 20_000 }), "确认关联");
+      await button(page, "确认关联").waitFor();
+    }
+    async function linkGithub(expected: "occupied" | "confirm") {
+      await page.goto(signIn);
+      await button(page, "关联已有账号").click();
+      await button(page, "关联 GitHub").click();
+      await verifyAccount(owner.email, owner.password);
+      await authorizeGithub(expected);
+    }
+    phase("an occupied external identity cannot be attached to a second account");
+    await linkGithub("occupied");
+    phase("verify an existing account before authorizing a new platform account");
     subject = "8518";
-    phase("duplicate username retry and verified link to existing user");
-    await page.goto(signIn);
-    await githubButton(page).click();
-    await field.fill("orbitreader");
-    await button(page, "创建账户").click();
-    await page.getByText(/该用户名已被使用/).waitFor();
-    await checkPage(page, "github-taken");
-    await button(page, "关联已有账户").click();
-    await page.getByRole("heading", { name: "关联 GitHub" }).waitFor();
-    await page.locator("#address").waitFor();
-    await button(page, "使用用户名和密码").click();
-    await page.locator("#email").fill(owner.email);
-    await page.locator("#password").fill(owner.password);
-    await button(page, "验证已有账户").click();
-    await button(page, "确认关联").waitFor();
+    await linkGithub("confirm");
+    await page.getByText(owner.name, { exact: true }).waitFor();
+    await page.getByText("orbit-8518", { exact: true }).waitFor();
     await checkPage(page, "github-link");
     await button(page, "确认关联").click();
     await path(page, "/account/overview");
@@ -201,7 +254,38 @@ export async function identityBrowser(
     await githubButton(page).click();
     await path(page, "/account/overview");
     assert.ok((await page.locator("body").innerText()).includes(owner.name));
-    console.log("PASS taken username, prove existing account, confirm link and reuse GitHub");
+    phase("deny a duplicate username after linking");
+    await page.goto(`${lab.origin}/account/profile`);
+    await field.fill("orbitreader");
+    await button(page, "保存").click();
+    await page.getByText(/用户名已被使用/).waitFor();
+    await checkPage(page, "github-taken");
+    await field.fill("atlasreader");
+    await button(page, "保存").click();
+    await page.getByText("个人资料已更新。").waitFor();
+    console.log("PASS occupied identity denied, explicit link, reuse GitHub and username retry");
+
+    phase("unlink via an independent method, then link from the personal portal");
+    await page.setViewportSize({ width: 1468, height: 1056 });
+    await page.goto(`${lab.origin}/account/security`);
+    await bound.click();
+    await button(page, "继续验证").click();
+    await verifyAccount(owner.email, owner.password);
+    await button(page, "确认解除关联").waitFor();
+    assert.equal(await button(page, "前往 GitHub 授权").count(), 0);
+    await button(page, "确认解除关联").click();
+    await page.waitForURL(`${lab.origin}/account/security?unlinked=1`);
+    await page.getByText(/已解除关联.*重新关联/).waitFor();
+    await page.getByRole("button", { name: /^GitHub.*关联后/ }).click();
+    await button(page, "继续验证").click();
+    await verifyAccount(owner.email, owner.password);
+    await authorizeGithub("confirm");
+    await button(page, "确认关联").click();
+    await page.waitForURL(`${lab.origin}/account/security?linked=1`);
+    await page.getByText(/已关联平台账号/).waitFor();
+    await bound.waitFor();
+    await checkPage(page, "github-relinked");
+    console.log("PASS independent verification for unlink, portal relink and result notices");
     phase("direct provider cancellation returns to original RP");
     subject = "cancel";
     await context.clearCookies();

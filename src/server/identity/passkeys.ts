@@ -25,7 +25,7 @@ import {
   rejected,
   reply,
 } from "./common";
-import { pendingSignup } from "./github-pending";
+import { pendingLink } from "./link-proof";
 import { afterFirstFactor, loginStep } from "./login";
 import { privateHeaders } from "./private-session";
 import {
@@ -56,7 +56,7 @@ const ceremony = z.strictObject({
       type: z.literal("login"),
       device: z.string().nullable(),
       flow: flowId.optional(),
-      githubTicket: flowId.optional(),
+      linkTicket: flowId.optional(),
       frameOrigin: z.string().optional(),
       parent: z.string().optional(),
     }),
@@ -254,24 +254,24 @@ export async function passkeyRequest(
     }
     if (action === "passkey/login-options") {
       const input = z
-        .strictObject({ flow: flowId.optional(), githubTicket: flowId.optional() })
+        .strictObject({ flow: flowId.optional(), linkTicket: flowId.optional() })
         .safeParse(raw);
       if (!input.success) return rejected();
-      const { flow, githubTicket } = input.data;
-      if (flow && githubTicket) return rejected();
+      const { flow, linkTicket } = input.data;
+      if (flow && linkTicket) return rejected();
       if (!(await allowAttempts(app, req, "passkey", "start", 60))) return limited();
       if (flow && !(await loginStep(app.db, app, req.headers, flow))) return denied();
       const previous = await app.auth.api.getSession({ headers: req.headers });
       return await app.db.transaction(async (tx) => {
-        if (githubTicket) {
-          const pending = await pendingSignup(tx, app, req.headers, githubTicket);
+        if (linkTicket) {
+          const pending = await pendingLink(tx, app, req.headers, linkTicket);
           if (!pending || pending.data.account) return rejected(400, "invalid_link");
         }
         return options(tx, app, req, {
           type: "login",
           device: previous?.session.id ?? null,
           flow,
-          githubTicket,
+          linkTicket,
           frameOrigin: frameVerification.getStore()?.origin,
           parent: frameVerification.getStore()?.parent,
         });
@@ -358,7 +358,7 @@ export async function passkeyRequest(
       return afterFirstFactor(tx, app, actor, req, "passkey", {
         flow: intent.flow,
         previous: intent.device,
-        githubTicket: intent.githubTicket,
+        linkTicket: intent.linkTicket,
       });
     });
     result.headers.append("set-cookie", proofCookie(keyCookie(id), ""));

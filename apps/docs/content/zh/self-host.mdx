@@ -158,6 +158,48 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recre
 
 注册并验证专用管理员邮箱，设置密码、双因素认证和恢复码。首位注册者不会自动成为管理员。按[管理员引导](/manage)完成一次性授权，再用独立普通账号验证权限隔离。
 
+## 第三方登录连接（未发布源码） [#upstream-connections]
+
+**仅适用于尚未发布的源码版本。** 上面的 `v0.2.1` 镜像支持原有的 GitHub 登录。使用 Google、通用 OIDC 或连接管理时，请从同一份当前源码构建 Web 和任务镜像，使用配套的网关、部署文件与数据库迁移。先备份并在隔离环境演练升级。
+
+迁移 `0016` 会先核对既有绑定与占位邮箱。若出现 `Migration blocked. 0016`，保留统计数量和 `ref`，在隔离副本检查重复归属、无效身份和占位邮箱。核实归属并修复后再迁移，不要删除绑定或按邮箱合并用户。
+
+**只接入 Google 时**，在 Google 创建 Web 应用客户端，登记精确回调 `https://id.example.com/api/v1/identity/google/callback`，域名换成中心的公开域名。将 `GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET` 分别写入 `deploy/.state/web/` 下的同名文件，权限 `0600`。保留原有 GitHub 文件，无需填写 `SEER_CONNECTIONS`。重新加载后按本节末尾的步骤测试并启用。业务应用只需要在中心登记自己的回调，例如 Blog 的 `/auth/callback`。
+
+**如需预览 QQ**，将 `{"id":"qq","adapter":"qq","credentials":"QQ"}` 作为下方数组的一项。一个 SSO 共用一条声明，无需给每个业务应用申请或配置凭据。后台只显示预留状态，不开放登录、测试或授权回调。
+
+**接入其他 OIDC 服务时**，以只向 Blog 开放校园账号为例。在上游创建 Web 客户端，登记完整回调 `https://id.example.com/api/v1/identity/campus/callback`。
+
+在 `deploy/.state/web/SEER_CONNECTIONS` 写入以下 JSON 数组。也可以把同一数组压成一行，作为 `deploy/.env` 中的 `SEER_CONNECTIONS`。挂载文件优先。整个文件必须是有效的 JSON 数组，否则 Web 无法启动。
+
+```json
+[
+  {
+    "id": "campus",
+    "adapter": "oidc",
+    "credentials": "CAMPUS",
+    "issuer": "https://login.example.com/tenant",
+    "label": "Campus"
+  }
+]
+```
+
+`credentials` 是凭据名前缀。用秘密管理工具在 `deploy/.state/web/` 分别写入 `CAMPUS_CLIENT_ID` 和 `CAMPUS_CLIENT_SECRET`，每个文件一个单行值，部署用户所有，权限 `0600`。Compose 仅向 Web 只读挂载这个目录。凭据只在部署端提供，勿写入 JSON、镜像、控制台或 Blog。内置连接会自动识别 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`、`GOOGLE_CLIENT_ID` 与 `GOOGLE_CLIENT_SECRET`。QQ 仅预留，无法测试或启用。
+
+- 连接 ID 以小写字母开头，只含小写字母、数字和连字符，最多 32 个字符。避开 `passkey`、`password`、`email`、`qq` 等保留名。每条连接使用独立前缀和唯一 ID。前缀以大写字母开头，只含大写字母、数字和下划线，最多 64 个字符。同一个 OIDC issuer 只声明一次。重复项会失效，其他有效连接仍可加载。
+- 通用 OIDC 要求公网 HTTPS 域名和默认端口。发现文档的 issuer 必须与声明完全一致。授权、令牌和 JWKS 端点须与 issuer 同源，地址不能带账号、查询或片段。服务端拒绝内网地址和重定向。上游需支持授权码、S256 PKCE、nonce、`client_secret_basic` 或 `client_secret_post`，以及 RS256、ES256 或 PS256 签名的 ID Token。Google 使用内置端点。
+
+在已完成迁移的源码实例上重新加载配置。
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --force-recreate --wait web edge
+```
+
+1. 用管理员账号进入「设置 → 第三方登录」，核对「查看设置」中的回调。选择「测试授权」，在弹窗中完成授权，回到同一管理会话刷新结果。测试不会登录或关联中心账号。若失败，检查回调、凭据、issuer 和端点限制，修正后重新加载并测试。
+2. 测试通过后，在「平台开放范围」取消「全部应用」，仅勾选 Blog。确认受影响的应用后选择「启用登录」。在 Blog 和未选中的应用各检查一次。应用可以关闭继承的登录方式，不能扩大平台范围。新 Google 和通用 OIDC 连接默认关闭。凭据齐全且没有保存过策略的 GitHub 沿用原有启用行为。
+3. 先为仅依赖此连接的用户补充备用登录方式，再选「计划下线」。已有会话保留至到期。若凭据泄露，选「紧急停用」撤销可识别的来源会话和相关令牌，并检查业务站点自身的会话。两种操作都保留账号绑定。
+4. 回退时恢复原连接 ID、issuer 和可信凭据，泄露的凭据须先轮换。重新加载，再次测试并核对原开放范围与应用例外后启用。已撤销的会话需要重新登录。
+
 ## 备份与恢复演练
 
 将 `BACKUP_DIR` 设为仓库之外、加密存储上的受限目录，在其中生成 PostgreSQL 自定义格式备份。以下命令从仓库根目录执行，示例文件名必须未占用。只有命令成功退出且结果非空时，才进入恢复演练。

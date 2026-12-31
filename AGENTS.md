@@ -10,7 +10,7 @@ This is the public source for the server, console, gateway, migrations, self-hos
 
 ## Preserve user-facing behavior
 
-- Follow the [access model](docs/architecture.md). Authority verifies identity and decides admission per application. The application controls its own operations. First-time GitHub users can choose a username without setting a password. Registration grants no administrative role.
+- Follow the [access model](docs/architecture.md). Authority verifies identity and decides admission per application. The application controls its own operations. First-time external sign-ins create an account with an editable generated username and no password. Never link accounts by email. Registration grants no administrative role.
 - Preserve policy order, default deny for unbound apps and saved regression cases. Show affected apps before editing shared rules. Check both default and restricted client registration when shared rules change. Preserve existing data and append migrations under [drizzle](drizzle).
 - Use the approved frames, shared components and semantic colors. Keep the eight SVG themes, portrait and landscape compositions, logo and controls in sync. Match skeletons to the loaded layout. For embedded sign-in, mount one SDK surface and keep credentials in the issuer frame.
 - After confirmation, ask for verification only when required. Respect enrolled methods, user preference and platform defaults. Offer eligible one-time passwords or security keys. Reveal token values only at creation. For MCP, provide local configuration and a secret-free agent prompt.

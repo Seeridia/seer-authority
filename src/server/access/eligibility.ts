@@ -5,6 +5,7 @@ import type { Database } from "../db";
 import { oauthClient, session, twoFactor, user } from "../db/auth-schema";
 import { clientPolicy, grantVersion, membership, principal } from "../db/schema";
 import { usableIdentity } from "../identity/address";
+import { authorizationSource } from "../identity/connection-policy";
 import { activeMembership, membershipAllows, published } from "./rules";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -76,7 +77,13 @@ export async function loginVersion(tx: Tx, userId: string, clientId: string) {
 
 // Decisions and revocations serialize on the account. The shared lock on
 // policy/session prevents a concurrent disable or logout during a decision.
-export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), apps?: Catalog) {
+export async function eligible(
+  tx: Tx,
+  actor: Actor,
+  clock = () => new Date(),
+  apps?: Catalog,
+  stage: "authorize" | "granted" = "authorize",
+) {
   const { userId, clientId, sessionId } = actor;
   const [account] = await tx
     .select()
@@ -89,6 +96,10 @@ export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), a
     (account.emailChangeUntil && account.emailChangeUntil > clock())
   )
     return;
+  // A planned connection shutdown blocks new grants. Existing tokens and
+  // admissions still require every account, session and application check.
+  const connectionVersion = stage === "granted" ? null : await authorizationSource(tx, actor);
+  if (connectionVersion === undefined) return;
   const [current] = await tx
     .select({
       id: user.id,
@@ -151,6 +162,7 @@ export async function eligible(tx: Tx, actor: Actor, clock = () => new Date(), a
   return {
     ...actor,
     ...app,
+    connectionVersion,
     proofRequired,
     privateRequired,
     minutes: configured.minutes,

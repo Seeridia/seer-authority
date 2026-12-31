@@ -9,6 +9,7 @@ import { record } from "../admin/audit";
 import type { Catalog } from "../admin/catalog";
 import type { Database } from "../db";
 import { pending } from "../db/schema";
+import { recordLoginSource } from "../identity/connection-policy";
 import type { Flow } from "./browser-step";
 import type { Incoming } from "./flow";
 import { digest, fingerprint, parseStored, signedFields } from "./request";
@@ -99,6 +100,9 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
             ? current.flow
             : undefined;
         }
+        // The native password path supplies this callback only for the final
+        // session, including after native MFA. SSO must retain its old source.
+        if (ctx.passwordLogin) await recordLoginSource(tx, session.id, "password");
         const access = await eligible(tx, {
           clientId: fields.client_id,
           userId: user.id,
@@ -130,6 +134,7 @@ export function postLogin(db: Database): NonNullable<OAuthOptions<string[]>["pos
           securityVersion: access.securityVersion,
           policyVersion: access.policyVersion,
           grantVersion: access.grantVersion,
+          connectionVersion: access.connectionVersion,
           state: needsProof ? ("pending" as const) : ("verified" as const),
           verifiedAt: provedHere ? now : null,
           requestHash: fingerprint(fields),
@@ -334,7 +339,13 @@ export function userInfoClaims(
     )
       throw unauthorized();
     const current = await db.transaction(async (tx) => {
-      const access = await eligible(tx, { userId: user.id, clientId, sessionId }, undefined, apps);
+      const access = await eligible(
+        tx,
+        { userId: user.id, clientId, sessionId },
+        undefined,
+        apps,
+        "granted",
+      );
       if (!access) return;
       const [flow] = await tx
         .select()

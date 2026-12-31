@@ -11,6 +11,7 @@ import { accessChange, accessRead, closeClientSessions } from "./access";
 import { fault, referenceId, result } from "./audit";
 import { clientChange } from "./clients";
 import { command, prove, VerificationExpired } from "./commands";
+import { manageConnections, PolicyError } from "./connections";
 import { directoryChange } from "./directory";
 import { browserOrigin, isPrivate } from "./ingress";
 import { beginLogin, finishLogin } from "./login";
@@ -65,6 +66,8 @@ async function dispatch(app: Identity, req: Request, path: string, id: string) {
     }
     return await app.db.transaction((tx) =>
       withAdmin(tx, app, req, id, body, async (ctx) => {
+        if (path === "connections" || path === "connections/test")
+          return manageConnections(ctx, path, body);
         if (path === "tokens" || path.startsWith("tokens/")) return tokenConsole(ctx, path, body);
         if (path === "verification") {
           if (new URL(req.url).search) return fault(400, "invalid_query", id);
@@ -106,6 +109,8 @@ async function dispatch(app: Identity, req: Request, path: string, id: string) {
     );
   } catch (error) {
     // Let the transaction roll back before responding with a retryable expiry.
+    if (error instanceof PolicyError)
+      return fault(error.message === "version_conflict" ? 412 : 409, error.message, id);
     if (error instanceof VerificationExpired)
       return fault(403, error.sessionEnded ? "admin_session_required" : "challenge_expired", id);
     return fault(503, "unavailable", id);

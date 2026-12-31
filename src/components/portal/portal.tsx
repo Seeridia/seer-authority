@@ -25,12 +25,14 @@ export function AccountPortal({
   profile: initial,
   security,
   edit,
+  result,
 }: {
   section: Section;
   welcome: boolean;
   profile: Profile;
   security?: { remaining?: number; devices: number; keys: PublicKeyInfo[] };
   edit?: string;
+  result?: "linked" | "unlinked";
 }) {
   useRestoreGuard();
   const [profile, setProfile] = useState(initial);
@@ -57,13 +59,15 @@ export function AccountPortal({
             latest.password !== profile.password ||
             latest.mfa !== profile.mfa ||
             latest.passkeys !== profile.passkeys ||
-            latest.github !== profile.github
+            latest.mail !== profile.mail ||
+            JSON.stringify(latest.connections) !== JSON.stringify(profile.connections)
           )
             location.reload();
           else
             setProfile((current) => ({
               ...current,
               verification: latest.verification,
+              recentExternal: latest.recentExternal,
               recentGithub: latest.recentGithub,
               recentEmail: latest.recentEmail,
             }));
@@ -89,7 +93,8 @@ export function AccountPortal({
     profile.password,
     profile.mfa,
     profile.passkeys,
-    profile.github,
+    profile.mail,
+    profile.connections,
     savingCodes,
   ]);
 
@@ -163,12 +168,18 @@ export function AccountPortal({
           (edit === "check" ? (
             <SecurityCheck profile={profile} remaining={security.remaining} />
           ) : (
-            <Security profile={profile} {...security} edit={edit} onCodes={setSavingCodes} />
+            <Security
+              profile={profile}
+              {...security}
+              edit={edit}
+              result={result}
+              onCodes={setSavingCodes}
+            />
           ))}
         {section === "sessions" && <Devices profile={profile} logout={setLogout} />}
         {section === "apps" && <Applications profile={profile} />}
         {section === "consents" && <Consents />}
-        {section === "activity" && <AccountActivity />}
+        {section === "activity" && <AccountActivity connections={profile.connections} />}
       </main>
       {logout && (
         <Task

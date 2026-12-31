@@ -21,6 +21,7 @@ import {
   outbox,
 } from "../src/server/db/schema";
 import { bindFixtureClient, registerClient, registerUser } from "../tests/support/fixtures";
+import { interceptGoogle } from "../tests/support/google-browser";
 import { laboratory } from "../tests/support/https";
 import { testDatabase } from "../tests/support/postgres";
 
@@ -273,6 +274,8 @@ async function main() {
         await record(db, { action, actor: op.id, target: target.id, decision: "allowed", reason });
       mark("launch");
       await lab.start(test.url, secret, {
+        GOOGLE_CLIENT_ID: "loopback-google",
+        GOOGLE_CLIENT_SECRET: randomBytes(32).toString("hex"),
         SEER_PRIVATE_INGRESS_KEY: ingress,
         SEER_ALLOWED_CALLBACKS: callbacks,
         SEER_FRAME_ORIGIN: lab.reader,
@@ -317,9 +320,7 @@ async function main() {
               res.status(),
             );
         });
-        await context.route("**/*", (route) =>
-          new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
-        );
+        const approvals = await interceptGoogle(context, origin, [origin]);
         mark("failed login audit");
         await page.goto(`${origin}/sign-in`);
         await button(page, "使用用户名和密码").click();
@@ -1019,6 +1020,34 @@ async function main() {
         await waitForContent(page, ".adm-metrics");
         mark("default method draft and keyboard cancellation");
         await page.goto(`${origin}/admin/settings`);
+        mark("Google configuration and isolated test");
+        await page.getByText("尚未启用 · 未测试").waitFor();
+        await button(page, "查看设置").click();
+        assert.ok(await button(page, "启用登录").isDisabled());
+        await page.keyboard.press("Escape");
+        const pending = context.waitForEvent("page", { timeout: 15000 });
+        await button(page, "测试授权").click();
+        const popup = await pending;
+        await popup.getByText(/测试已结束/).waitFor({ timeout: 15000 });
+        assert.equal(approvals(), 1);
+        await popup.close();
+        const panel = page.locator(".sa-panel").filter({ hasText: "第三方登录" });
+        await panel.getByRole("button", { name: "刷新", exact: true }).click();
+        await page.getByText("尚未启用 · 测试通过").waitFor();
+        await button(page, "查看设置").click();
+        await page.getByRole("checkbox", { name: /全部应用/ }).uncheck();
+        assert.equal(await button(page, "启用登录").isDisabled(), false);
+        const size = page.viewportSize();
+        assert.ok(size);
+        for (const width of [1440, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await capture(page, "google-" + width);
+        }
+        await page.setViewportSize(size);
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        console.log("PASS Google admin test, gated activation and scope picker at 1440/360");
+        mark("default method draft and keyboard cancellation");
         await button(page, "设置默认方式").click();
         const key = page.getByRole("radio", { name: /安全密钥/ });
         const save = button(page, "保存设置");

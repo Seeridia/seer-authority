@@ -1,3 +1,4 @@
+import type { LoginConnection } from "../identity-ui";
 import type { Verification } from "../verification";
 
 export const sections = {
@@ -10,6 +11,8 @@ export const sections = {
   profile: "个人资料",
 };
 export type Section = keyof typeof sections;
+
+export type AccountConnection = LoginConnection & { bound: boolean; enabled: boolean };
 
 export type Profile = {
   name: string;
@@ -24,8 +27,8 @@ export type Profile = {
   mfa: boolean;
   verification: Verification;
   password: boolean;
-  github: boolean;
-  githubAvailable: boolean;
+  connections: AccountConnection[];
+  recentExternal: boolean;
   recentGithub: boolean;
   recentEmail: boolean;
   loginAlerts: boolean;
@@ -33,6 +36,21 @@ export type Profile = {
   createdAt: string;
   avatar: string | null;
 };
+
+export function hasBackup(profile: Profile, target: string) {
+  return (
+    profile.password ||
+    profile.passkeys > 0 ||
+    (profile.confirmed && profile.mail) ||
+    profile.connections.some(({ id, bound, enabled }) => id !== target && bound && enabled)
+  );
+}
+
+export function soleConnection(profile: Profile) {
+  return profile.connections.find(
+    ({ id, bound, enabled }) => bound && enabled && !hasBackup(profile, id),
+  );
+}
 
 export type Device = {
   label: string;
@@ -74,7 +92,7 @@ export type Activity = {
   description: string;
   decision: "allowed" | "denied";
   device: string | null;
-  method: "email" | "github" | "passkey" | "password" | null;
+  method: string | null;
   createdAt: string;
 };
 export type ActivityPage = { items: Activity[]; next: string | null };

@@ -6,6 +6,7 @@ import { createAuthority } from "@/server/authority";
 import { account, twoFactor } from "@/server/db/auth-schema";
 import type { GithubIdentity, GithubProvider } from "@/server/identity/github";
 import { registerClient, registerUser } from "./support/fixtures";
+import { authorize, beginLink, link, ticket as readTicket, targetProof } from "./support/link";
 import { enroll, memberLab, memberOrigin, password } from "./support/member";
 import { agent, inProcess, relyingParty } from "./support/protocol";
 
@@ -48,7 +49,19 @@ async function setup(t: TestContext) {
     url.searchParams.set("iss", githubIssuer);
     return url;
   }
+  async function prepare() {
+    const linkTicket = await beginLink(device, true);
+    return readTicket(
+      await device.request("/api/v1/identity/sign-in", { ...owner.credentials, linkTicket }),
+    );
+  }
+  async function bind() {
+    const ticket = await targetProof(device, await prepare());
+    assert.equal((await link(device, "confirm", ticket)).status, 200);
+  }
   return {
+    prepare,
+    bind,
     lab,
     owner,
     device,
@@ -64,51 +77,47 @@ async function setup(t: TestContext) {
 }
 
 test("V08 · GitHub never merges matching addresses, binds on reauthentication, and unlinks with session invalidation", async (t) => {
-  const { device, owner, browser, start, proof, exchanges, profile, server } = await setup(t);
+  const { device, owner, browser, start, prepare, exchanges, profile, server } = await setup(t);
   const client = browser();
-  const initial = await start(client);
-  const unlinked = await client.visit(initial);
-  assert.equal(unlinked.searchParams.get("result"), "unlinked");
-  const ticket = unlinked.searchParams.get("ticket");
-  assert.ok(ticket);
-  assert.equal((await client.request("/api/v1/me/sessions")).status, 403);
-  assert.equal(
-    (await device.request(`${base}start`, { link: true, password: password() })).status,
-    403,
-  );
-  const callback = await start(device, { link: true, ...proof });
+  const callback = await authorize(device, await prepare());
   assert.equal((await client.visit(callback)).pathname, "/sign-in/github");
+  assert.equal(exchanges(), 0);
+  const next = await device.visit(callback);
+  const id = next.searchParams.get("ticket");
+  assert.ok(id);
+  assert.equal((await device.visit(callback)).searchParams.get("result"), "failed");
   assert.equal(exchanges(), 1);
-  assert.equal((await device.visit(callback)).pathname, "/account/security");
-  assert.equal((await device.visit(callback)).pathname, "/sign-in/github");
-  assert.equal(exchanges(), 2);
+  assert.equal((await link(device, "confirm", id)).status, 200);
   const [row] = await server.db.select().from(account).where(eq(account.providerId, "github"));
   assert.ok(row && !row.accessToken && !row.refreshToken);
   profile({ id: "941" });
   assert.equal((await client.visit(await start(client))).pathname, "/account/overview");
   assert.equal((await client.request("/api/v1/me/sessions")).status, 200);
-  assert.equal((await device.request(`${base}unlink`, proof)).status, 200);
+  const linkTicket = await beginLink(device, true, null, "unlink");
+  const confirm = await readTicket(
+    await device.request("/api/v1/identity/sign-in", { ...owner.credentials, linkTicket }),
+  );
+  assert.equal((await link(device, "confirm", confirm)).status, 200);
   assert.equal((await client.request("/api/v1/me/sessions")).status, 403);
-  // An outstanding ticket from before the link cannot become usable again.
-  assert.equal((await client.request(`${base}pending`, { ticket })).status, 400);
+  assert.equal((await link(device, "confirm", id)).status, 400);
   profile({ id: "941", email: owner.email });
-  assert.equal((await client.visit(await start(client))).pathname, "/sign-in/github");
-  assert.equal((await device.request("/api/v1/identity/remove-credential", proof)).status, 404);
+  assert.equal((await client.visit(await start(client))).pathname, "/account/overview");
+  const [fresh] = await server.db.select().from(account).where(eq(account.providerId, "github"));
+  assert.ok(fresh && fresh.userId !== row.userId);
+  assert.equal((await device.request("/api/v1/identity/remove-credential", {})).status, 404);
 });
 
-test("V08 · missing verified primary email requires explicit confirmation by the bound site session", async (t) => {
-  const { lab, device, start, proof, profile, browser } = await setup(t);
+test("V08 · missing upstream email still requires explicit confirmation by the initiating browser", async (t) => {
+  const { device, prepare, profile, browser, server } = await setup(t);
   profile({ id: "174" });
-  const callback = await start(device, { link: true, ...proof });
-  assert.equal((await device.visit(callback)).searchParams.get("result"), "verify");
-  const token = await lab.deliver();
-  assert.equal(lab.inbox.at(-1)?.kind, "github");
-  const client = browser();
-  assert.equal((await client.visit(await start(client))).pathname, "/sign-in/github");
-  assert.equal((await client.request(`${base}confirm`, { token })).status, 403);
-  assert.equal((await device.request(`${base}confirm`, { token })).status, 200);
-  assert.equal((await device.request(`${base}confirm`, { token })).status, 400);
-  assert.equal((await client.visit(await start(client))).pathname, "/account/overview");
+  const proof = await targetProof(device, await prepare());
+  assert.equal((await link(browser(), "confirm", proof)).status, 400);
+  assert.equal(
+    (await server.db.select().from(account).where(eq(account.providerId, "github"))).length,
+    0,
+  );
+  assert.equal((await link(device, "confirm", proof)).status, 200);
+  assert.equal((await link(device, "confirm", proof)).status, 400);
 });
 
 test("V08 · GitHub requires a single exact issuer before consuming login or denial state", async (t) => {
@@ -132,34 +141,35 @@ test("V08 · GitHub requires a single exact issuer before consuming login or den
       assert.equal((await client.visit(invalid)).searchParams.get("result"), "failed");
       assert.equal(exchanges(), 0);
     }
-    assert.equal(
-      (await client.visit(valid)).searchParams.get("result"),
-      denial ? "cancel" : "unlinked",
-    );
+    const next = await client.visit(valid);
+    if (denial) assert.equal(next.searchParams.get("result"), "cancel");
+    else assert.equal(next.pathname, "/account/overview");
     assert.equal((await client.visit(valid)).searchParams.get("result"), "failed");
     assert.equal(exchanges(), denial ? 0 : 1);
   }
 });
 
 test("V08 · cancelled or stale GitHub callbacks have no exchange or binding effect", async (t) => {
-  const { device, start, proof, exchanges, browser } = await setup(t);
-  const callback = await start(device, { link: true, ...proof });
+  const { device, prepare, proof, exchanges, server } = await setup(t);
+  const callback = await authorize(device, await prepare());
   const denied = new URL(callback);
   denied.searchParams.delete("code");
   denied.searchParams.set("error", "access_denied");
   assert.equal((await device.visit(denied)).searchParams.get("result"), "cancel");
-  assert.equal((await device.visit(callback)).pathname, "/sign-in/github");
+  assert.equal((await device.visit(callback)).searchParams.get("result"), "failed");
   assert.equal(exchanges(), 0);
-  const stale = await start(device, { link: true, ...proof });
+  const stale = await authorize(device, await prepare());
   assert.ok((await device.request("/api/v1/me/logout-all", proof)).ok);
-  assert.equal((await device.visit(stale)).pathname, "/sign-in/github");
-  const client = browser();
-  assert.equal((await client.visit(await start(client))).pathname, "/sign-in/github");
+  assert.equal((await device.visit(stale)).searchParams.get("result"), "failed");
+  assert.equal(
+    (await server.db.select().from(account).where(eq(account.providerId, "github"))).length,
+    0,
+  );
 });
 
 test("V08 · GitHub returns to the same sealed OIDC client through consent, state, nonce and PKCE", async (t) => {
-  const { server, device, start, proof, browser } = await setup(t);
-  await device.visit(await start(device, { link: true, ...proof }));
+  const { server, bind, start, browser } = await setup(t);
+  await bind();
   const registrar = await registerUser(server, "registrar");
   const reader = await registerClient(server, registrar, "reader", "https://reader.test");
   const rp = await relyingParty(`${memberOrigin}/api/auth`, reader, inProcess(server.handle));
@@ -174,8 +184,8 @@ test("V08 · GitHub returns to the same sealed OIDC client through consent, stat
 });
 
 test("V09 · GitHub cannot start a manager session without TOTP, and revocation interrupts an issued challenge", async (t) => {
-  const { server, device, start, proof, browser } = await setup(t);
-  await device.visit(await start(device, { link: true, ...proof }));
+  const { server, device, bind, start, proof, browser } = await setup(t);
+  await bind();
   const [linked] = await server.db
     .select({ id: account.userId })
     .from(account)
@@ -242,46 +252,38 @@ test("GitHub signup · password ownership and a separate confirmation link only 
   const { owner, server, start, browser, profile, device } = await setup(t);
   const user = browser();
   profile({ id: "811", login: "lin-works" });
-  const initial = await user.visit(await start(user));
-  const ticket = initial.searchParams.get("ticket");
-  assert.ok(ticket);
-  assert.deepEqual(await (await user.request(`${base}pending`, { ticket })).json(), {
-    login: "lin-works",
-    account: null,
-  });
-  assert.equal((await device.request(`${base}pending`, { ticket })).status, 400);
-  assert.equal((await user.request(`${base}associate`, { ticket })).status, 400);
-  const signIn = (pw: string) =>
+  const linkTicket = await beginLink(user);
+  assert.equal((await link(device, "inspect", linkTicket)).status, 400);
+  assert.equal((await link(user, "authorize", linkTicket)).status, 403);
+  const verify = (pw: string) =>
     user.request("/api/v1/identity/sign-in", {
       identifier: owner.username,
       password: pw,
-      githubTicket: ticket,
+      linkTicket,
     });
-  assert.equal((await signIn(password())).status, 401);
-  const checked = await signIn(owner.phrase);
-  assert.equal(checked.status, 200);
-  const location = new URL((await checked.json()).location, memberOrigin);
-  assert.equal(location.searchParams.get("result"), "check");
-  const next = location.searchParams.get("ticket");
-  assert.ok(next && next !== ticket);
-  assert.equal((await user.request(`${base}pending`, { ticket })).status, 400);
+  assert.equal((await verify(password())).status, 401);
+  const next = await readTicket(await verify(owner.phrase));
+  assert.notEqual(next, linkTicket);
+  assert.equal((await link(user, "inspect", linkTicket)).status, 400);
   assert.equal((await user.request("/api/v1/me/sessions")).status, 403);
+  const proof = await targetProof(user, next);
+  const preview = await (await link(user, "inspect", proof)).json();
+  assert.equal(preview.stage, "confirm");
+  assert.equal(preview.account.username, owner.username);
+  assert.equal(preview.login, "lin-works");
   assert.equal(
     (await server.db.select().from(account).where(eq(account.providerId, "github"))).length,
     0,
   );
-  const input = { ticket: next };
-  const preview = await (await user.request(`${base}pending`, input)).json();
-  assert.deepEqual(preview, {
-    login: "lin-works",
-    account: { name: owner.username, username: owner.username, email: "o•••@example.test" },
-  });
-  assert.equal((await user.request(`${base}signup`, { ...input, username: "wrong" })).status, 400);
-  assert.equal((await device.request(`${base}associate`, input)).status, 400);
-  const accepted = await user.request(`${base}associate`, input);
+  assert.equal(
+    (await user.request(base + "signup", { ticket: proof, username: "wrong" })).status,
+    400,
+  );
+  assert.equal((await link(device, "confirm", proof)).status, 400);
+  const accepted = await link(user, "confirm", proof);
   assert.equal(accepted.status, 200);
   assert.equal((await accepted.json()).location, "/account/overview");
-  assert.equal((await user.request(`${base}associate`, input)).status, 400);
+  assert.equal((await link(user, "confirm", proof)).status, 400);
   assert.equal((await device.request("/api/v1/me/sessions")).status, 403);
   assert.equal((await user.request("/api/v1/me/sessions")).status, 200);
   const returning = browser();
@@ -289,7 +291,7 @@ test("GitHub signup · password ownership and a separate confirmation link only 
 });
 
 test("GitHub signup · MFA, explicit confirmation and the original client survive the link's own version rotation", async (t) => {
-  const { server, start, browser } = await setup(t);
+  const { server, browser } = await setup(t);
   const owner = await registerUser(server, "second-factor", { totp: true });
   const registrar = await registerUser(server, "new-registrar");
   const rpClient = await registerClient(server, registrar, "reader", "https://reader.test");
@@ -297,31 +299,25 @@ test("GitHub signup · MFA, explicit confirmation and the original client surviv
   const client = browser();
   const oidc = await rp.begin("login");
   const login = await client.visit(oidc.url);
-  const callback = await client.visit(
-    await start(client, { flow: login.searchParams.get("flow") }),
-  );
-  const githubTicket = callback.searchParams.get("ticket");
+  const linkTicket = await beginLink(client, false, login.searchParams.get("flow"));
   const signed = await client.request("/api/v1/identity/sign-in", {
     identifier: owner.email,
     password: owner.password,
-    githubTicket,
+    linkTicket,
   });
   assert.equal(signed.status, 202);
   const challenge = new URL((await signed.json()).location, memberOrigin);
   const ticket = challenge.searchParams.get("ticket");
-  assert.equal((await client.request(`${base}associate`, { ticket: githubTicket })).status, 400);
+  assert.equal((await link(client, "confirm", linkTicket)).status, 400);
   assert.equal((await client.request("/api/v1/me/sessions")).status, 403);
   const mfa = await client.request("/api/v1/identity/complete-login", {
     ticket,
     code: owner.totp?.generate(),
   });
   assert.equal(mfa.status, 200);
-  const checked = new URL((await mfa.json()).location, memberOrigin);
-  assert.equal(checked.searchParams.get("result"), "check");
+  const checked = await readTicket(mfa);
   assert.equal((await client.request("/api/v1/me/sessions")).status, 403);
-  const linked = await client.request(`${base}associate`, {
-    ticket: checked.searchParams.get("ticket"),
-  });
+  const linked = await link(client, "confirm", await targetProof(client, checked));
   assert.equal(linked.status, 200);
   const consent = new URL((await linked.json()).location, memberOrigin);
   assert.equal(consent.pathname, "/consent");
@@ -331,24 +327,21 @@ test("GitHub signup · MFA, explicit confirmation and the original client surviv
 });
 
 test("GitHub signup · revoked target, changed browser session, expired proof and cancellation cannot bind", async (t) => {
-  const { server, start, browser, owner, lab } = await setup(t);
+  const { server, browser, owner, lab } = await setup(t);
   const client = browser();
-  const begin = async () => (await client.visit(await start(client))).searchParams.get("ticket");
+  const begin = () => beginLink(client);
   const cancelled = await begin();
-  assert.equal((await client.request(`${base}cancel`, { ticket: cancelled })).status, 200);
-  assert.equal((await client.request(`${base}pending`, { ticket: cancelled })).status, 400);
+  assert.equal((await link(client, "cancel", cancelled)).status, 200);
+  assert.equal((await link(client, "inspect", cancelled)).status, 400);
   const expired = await begin();
   await lab.pool.query(
-    "UPDATE verification SET expires_at=(now() at time zone 'UTC')-interval '5 seconds' WHERE identifier LIKE 'seer.github-signup.%'",
+    "UPDATE verification SET expires_at=(now() at time zone 'UTC')-interval '5 seconds' WHERE identifier LIKE 'seer.link.%'",
   );
-  assert.equal(
-    (await client.request(`${base}signup`, { username: "taken", ticket: expired })).status,
-    400,
-  );
-  const githubTicket = await begin();
+  assert.equal((await link(client, "inspect", expired)).status, 400);
+  const linkTicket = await begin();
   const next = await client.request("/api/v1/identity/sign-in", {
     ...owner.credentials,
-    githubTicket,
+    linkTicket,
   });
   const ticket = new URL((await next.json()).location, memberOrigin).searchParams.get("ticket");
   const { rows } = await lab.pool.query('SELECT id FROM "user" WHERE username=$1', [
@@ -356,19 +349,16 @@ test("GitHub signup · revoked target, changed browser session, expired proof an
   ]);
   await server.disableAccount(rows[0].id, true);
   await server.disableAccount(rows[0].id, false);
-  assert.equal((await client.request(`${base}associate`, { ticket })).status, 400);
+  assert.equal((await link(client, "inspect", ticket ?? "")).status, 400);
   const swapped = await begin();
   assert.equal((await client.request("/api/v1/identity/sign-in", owner.credentials)).status, 200);
-  assert.equal(
-    (await client.request(`${base}signup`, { username: "taken", ticket: swapped })).status,
-    400,
-  );
+  assert.equal((await link(client, "inspect", swapped)).status, 400);
   const changed = await begin();
   await lab.pool.query(
     "UPDATE access_principal SET security_version=security_version+1 WHERE user_id=$1",
     [rows[0].id],
   );
-  assert.equal((await client.request(`${base}pending`, { ticket: changed })).status, 400);
+  assert.equal((await link(client, "inspect", changed)).status, 400);
   assert.equal(
     (await server.db.select().from(account).where(eq(account.providerId, "github"))).length,
     0,

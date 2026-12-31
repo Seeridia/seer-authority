@@ -1,8 +1,8 @@
 import { and, eq, gt, isNotNull } from "drizzle-orm";
+import { z } from "zod";
 import type { Tx } from "../access/eligibility";
 import { retireIdentity } from "../access/revocation";
 import { account, verification } from "../db/auth-schema";
-import { githubBound } from "./address";
 import {
   allowAttempts,
   currentMember,
@@ -18,6 +18,7 @@ import {
   putProof,
 } from "./common";
 import { recentEmail } from "./email-proof";
+import { externalSource, type Source, validSource } from "./link-proof";
 import { enqueue } from "./outbox";
 import { proofId } from "./proof-state";
 import { type FactorProof, factorFields, verifyFactor } from "./verification";
@@ -26,44 +27,60 @@ export const sensitiveFields = { password: proofFields.password, ...factorFields
 export const setupFields = { password: proofFields.password.optional(), ...factorFields };
 type SetupProof = FactorProof & { password?: string };
 
-const binding = (device: string, version: number) => ({ device, version });
-
-// Session age alone cannot prove the login method. Only a completed GitHub
-// login can set this independent cookie, bound to the device and version.
-export async function rememberGithub(tx: Tx, secret: string, actor: Member, device: string) {
+const recentProof = z.strictObject({
+  device: z.string(),
+  version: z.int(),
+  source: externalSource,
+  clientId: z.string().optional(),
+});
+// Bind a short setup proof to the verified session and the exact upstream
+// binding. Keep the existing cookie name for compatibility with email setup.
+export async function rememberExternal(
+  tx: Tx,
+  secret: string,
+  actor: Member,
+  device: string,
+  source: Source,
+  clientId?: string,
+) {
   if (await hasCredential(tx, actor.member.id)) return;
   const proof = await putProof(
     tx,
     secret,
-    "github-recent",
+    "external-recent",
     actor.member.id,
-    binding(device, actor.p.securityVersion),
+    { device, version: actor.p.securityVersion, source, clientId },
     300_000,
   );
   return proofCookie(githubProofCookie, proof.token, 300);
 }
-
-export async function recentGithub(tx: Tx, app: Identity, actor: Device) {
-  const { secret, github } = app.settings;
+export async function recentExternal(tx: Tx, app: Identity, actor: Device) {
   const { member, p, device } = actor;
-  if (!github || !actor.githubProofHash || (p.emailChangeUntil && p.emailChangeUntil > new Date()))
+  if (!actor.githubProofHash || (p.emailChangeUntil && p.emailChangeUntil > new Date()))
     return false;
   const [proof] = await tx
-    .select({ id: verification.id })
+    .select({ value: verification.value })
     .from(verification)
     .where(
       and(
-        eq(verification.id, proofId(secret, "github-recent", member.id)),
-        eq(verification.identifier, `seer.github-recent.${actor.githubProofHash}`),
-        eq(verification.value, JSON.stringify(binding(device.id, p.securityVersion))),
+        eq(verification.id, proofId(app.settings.secret, "external-recent", member.id)),
+        eq(verification.identifier, `seer.external-recent.${actor.githubProofHash}`),
         gt(verification.expiresAt, new Date()),
       ),
     );
-  return !!proof && (await githubBound(tx, member.id)) && !(await hasCredential(tx, member.id));
+  if (!proof) return false;
+  const parsed = recentProof.safeParse(JSON.parse(proof.value));
+  return (
+    parsed.success &&
+    parsed.data.device === device.id &&
+    parsed.data.version === p.securityVersion &&
+    (await validSource(tx, app, parsed.data.source, member.id, parsed.data.clientId)) &&
+    !(await hasCredential(tx, member.id))
+  );
 }
 
 export async function recentSetup(tx: Tx, app: Identity, actor: Device) {
-  return (await recentGithub(tx, app, actor)) || recentEmail(tx, app, actor);
+  return (await recentExternal(tx, app, actor)) || recentEmail(tx, app, actor);
 }
 
 // All supported personal actions have flat JSON bodies. Preserve the exact

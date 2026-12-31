@@ -17,6 +17,7 @@ import {
   random,
   secretToken,
 } from "../identity/common";
+import { recordLoginSource } from "../identity/connection-policy";
 import { factorQuery, methodsFor, verifyFactor } from "../identity/verification";
 import { fault, record, result } from "./audit";
 import {
@@ -169,6 +170,7 @@ export async function finishLogin(app: Identity, req: Request, body: unknown, re
       .for("update");
     if (!device || device.expiresAt <= new Date())
       throw new Error("Unconfirmed administrator device");
+    await recordLoginSource(tx, device.id, "password");
     return openAdmin(tx, app, requestId, { ...actor, device }, role.revision, raw);
   });
   if (!action) response.headers.append("set-cookie", proofCookie(challengeCookie, "", 0));

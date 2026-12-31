@@ -219,6 +219,11 @@ export async function accountBrowser(
     assert.equal(start?.status(), 200);
     await button(page, "使用用户名和密码").waitFor();
     await button(page, "使用 GitHub 继续").waitFor();
+    await page.getByText(/自动注册 SEER 账户/).waitFor();
+    await button(page, "关联已有账号").click();
+    await button(page, "关联 GitHub").waitFor();
+    await button(page, "返回登录").click();
+    await page.locator("#address:enabled").waitFor();
     await page.evaluate(() => document.fonts.ready);
     console.log("PASS mobile landscape", await checkArtwork(page), "bytes");
     for (const [name, size] of [
@@ -241,7 +246,7 @@ export async function accountBrowser(
       const endY = await button(page, "使用通行密钥").evaluate(
         (node) => node.getBoundingClientRect().y,
       );
-      assert.ok(Math.abs(startY - endY) < 2);
+      assert.ok(Math.abs(startY - endY) < 2, `${name} login methods moved after returning`);
       await button(page, "使用用户名和密码").click();
       assert.ok((await page.locator("#password").inputValue()) === "");
       await safeScreenshot(page, `password-${name}`);
@@ -357,7 +362,7 @@ export async function accountBrowser(
     await security(page, lab);
     await page.setViewportSize(mobile);
     console.log("PASS V07 change address, old-session retirement and confirmed email login");
-    await githubCancel(page, lab, phrase, phase);
+    await githubCancel(page, lab, email, phrase, phase);
     await fixtures.ageSession(email);
     await credentialBrowser(page, lab, phrase, username, phase, fixtures);
     phase("reset link");
@@ -690,7 +695,13 @@ async function enrollDevice(page: Page) {
   return { device, backup };
 }
 
-async function githubCancel(page: Page, lab: Lab, phrase: string, phase: (name: string) => void) {
+async function githubCancel(
+  page: Page,
+  lab: Lab,
+  email: string,
+  phrase: string,
+  phase: (name: string) => void,
+) {
   phase("GitHub cancellation");
   const unboundSession = () =>
     page.evaluate(async () => {
@@ -699,6 +710,10 @@ async function githubCancel(page: Page, lab: Lab, phrase: string, phase: (name: 
       return response.ok &&
         info.github === false &&
         info.githubAvailable === true &&
+        info.connections.some(
+          (c: { id: string; enabled: boolean; bound: boolean }) =>
+            c.id === "github" && c.enabled && !c.bound,
+        ) &&
         info.confirmed === true &&
         info.password === true &&
         typeof info.context === "string"
@@ -725,14 +740,40 @@ async function githubCancel(page: Page, lab: Lab, phrase: string, phase: (name: 
     callback.searchParams.set("error", "access_denied");
     await route.fulfill({ status: 302, headers: { location: callback.href } });
   });
-  await page.getByRole("button", { name: /^GitHub/ }).click();
+  const start = async () => {
+    await page.getByRole("button", { name: /^GitHub.*关联后/ }).click();
+    await button(page, "继续验证").click();
+    await page.getByRole("heading", { name: "验证已有账户" }).waitFor();
+    await button(page, "使用已验证的邮箱").waitFor();
+    assert.equal(await button(page, "使用 GitHub 继续").count(), 0);
+    assert.equal(await button(page, "创建账户").count(), 0);
+  };
+  await start();
+  await button(page, "使用已验证的邮箱").click();
+  const ticket = new URL(page.url()).searchParams.get("ticket");
+  assert.ok(ticket);
+  await page.locator("#address").fill(email);
+  // Even an unexpected signup response must not turn verification into registration.
+  const endpoint = `${lab.origin}/api/v1/identity/email/start`;
+  await page.route(endpoint, (route) => route.fulfill({ json: { signup: true } }), { times: 1 });
+  const sent = page.waitForRequest(endpoint);
+  await button(page, "发送邮箱验证码").click();
+  assert.deepEqual((await sent).postDataJSON(), { email, linkTicket: ticket, loginOnly: true });
+  await page.locator('[data-slot="alert"]').waitFor();
+  assert.equal(await button(page, "创建账户").count(), 0);
+  await button(page, "取消").click();
+  await page.waitForURL(`${lab.origin}/account/security`);
+  assert.ok(initial === (await unboundSession()));
+  await start();
+  await button(page, "使用用户名和密码").click();
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill(phrase);
+  await button(page, "验证已有账户").click();
   await button(page, "前往 GitHub 授权").click();
-  await page.locator("#proof-pw").fill(phrase);
-  await button(page, "验证并前往 GitHub 授权").click();
-  await page.getByRole("heading", { name: "已取消 GitHub 授权" }).waitFor();
+  await page.getByRole("heading", { name: "已取消授权" }).waitFor();
   assert.ok(intercepted);
   assert.ok(initial === (await unboundSession()));
-  await page.goto(`${lab.origin}/account/security`);
+  await page.getByRole("link", { name: "返回登录与安全" }).click();
   await page.getByRole("button", { name: /^GitHub.*关联后/ }).waitFor();
   console.log(
     "PASS V08 intercepted GitHub cancellation, S256 and active binding session unchanged",

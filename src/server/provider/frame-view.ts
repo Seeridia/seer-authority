@@ -74,8 +74,8 @@ function permissions(scopes: string[]) {
 }
 
 function help(app: FrameApp, blocked = false) {
-  return `${lead("只用过 GitHub？", "此登录框无法读取你的 GitHub 登录状态。")}
-  <div class="step"><code>01</code><div class="lead"><strong>登录原账户</strong><p>在当前浏览器中打开 SEER 账户中心，用 GitHub 登录。</p></div></div>
+  return `${lead("只用过第三方登录？", "关闭登录框后，可从网站的登录方式中选择原来的平台。")}
+  <div class="step"><code>01</code><div class="lead"><strong>登录原账户</strong><p>在当前浏览器中打开 SEER 账户中心，用原来绑定的平台登录。</p></div></div>
   <div class="step"><code>02</code><div class="lead"><strong>添加登录方式</strong><p>在「登录与安全」中设置密码。若支持邮箱登录，也可验证邮箱。</p></div></div>
   <div class="note">${icon("info")}请为原账户添加登录方式，避免重复注册。</div>
   ${blocked ? link("blocked", "返回", "outline") : app.mail ? link("bound", "用已验证的邮箱登录", "") : link("password", "使用密码登录", "outline")}
@@ -221,7 +221,7 @@ function panels(app: FrameApp, view: FrameView) {
             ? form("email", mail(app.managed ? "已验证的邮箱" : "邮箱") + submit("使用邮箱继续"))
             : "") +
           link("password", "使用密码", app.mail ? "link" : "") +
-          link("help", `只用过 GitHub？${icon("help")}`),
+          link("help", `只用过第三方登录？${icon("help")}`),
       );
       add(
         "password",

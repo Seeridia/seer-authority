@@ -112,6 +112,7 @@ services:
       SEER_PRIVATE_FRAME_ORIGIN: &private-frame-origin ${SEER_PRIVATE_FRAME_ORIGIN:-}
       SEER_ALLOW_PERMANENT_TOKENS: "${SEER_ALLOW_PERMANENT_TOKENS:-false}"
       SEER_ALLOWED_CALLBACKS: &callbacks ${SEER_ALLOWED_CALLBACKS:-}
+      SEER_CONNECTIONS: "${SEER_CONNECTIONS:-[]}"
       SEER_REGISTRATION_MODE: &registration-mode ${SEER_REGISTRATION_MODE:-}
     volumes:
       - ./.state/web:/run/secrets:ro

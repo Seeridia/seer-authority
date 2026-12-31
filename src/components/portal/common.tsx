@@ -62,8 +62,8 @@ export function Initial({ name, avatar }: { name: string; avatar?: string | null
   );
 }
 
-export function GithubMark() {
-  return <Icon name="github" />;
+export function ConnectionIcon({ id }: { id: string }) {
+  return <Icon name={id === "github" ? "github" : "link"} />;
 }
 
 export type Tone = "info" | "neutral" | "success" | "warning" | "danger";

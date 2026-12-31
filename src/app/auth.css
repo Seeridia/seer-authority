@@ -260,6 +260,31 @@
 .auth-content [data-slot="input-group"]:has([aria-invalid="true"]) {
   border-color: var(--destructive);
 }
+/* Official mark and light button. https://developers.google.com/identity/branding-guidelines */
+.google-mark {
+  flex: none;
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff url("/visuals/google.png") center / contain no-repeat;
+}
+.auth-content button[data-connection="google"],
+.auth-content button[data-connection="google"]:hover {
+  padding-inline: 12px;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid #747775;
+  border-radius: 999px;
+  color: #1f1f1f;
+  font:
+    500 14px / 20px "Google Sans",
+    system-ui,
+    sans-serif;
+}
+.auth-content button[data-connection="google"]:hover {
+  box-shadow: inset 0 0 0 100px rgb(48 98 171 / 8%);
+}
 .auth-content .submit-action,
 .grant-actions [data-slot="button"] {
   width: 100%;
@@ -343,7 +368,7 @@
   border-radius: 12px;
 }
 .auth-heading .step-icon,
-.github-proof[data-verified="true"] :is(.grant-badge, .grant-tile) {
+.connection-proof[data-verified="true"] :is(.grant-badge, .grant-tile) {
   color: var(--success);
   background: var(--success-soft);
 }
@@ -363,7 +388,7 @@
 }
 .account-row,
 .auth-help-row,
-.github-proof,
+.connection-proof,
 .grant-list li {
   display: flex;
   align-items: center;
@@ -385,7 +410,7 @@
 .auth-help-row > svg {
   color: var(--muted-foreground);
 }
-.github-proof,
+.connection-proof,
 .auth-help-row,
 .grant-list li {
   padding-block: 12px;
@@ -408,7 +433,7 @@
   font-weight: 400;
 }
 .account-row .account-row-content,
-.github-proof .account-row-content {
+.connection-proof .account-row-content {
   font-size: 15px;
 }
 .grant-badge {
@@ -529,15 +554,6 @@
     border-radius: 14px;
     background: var(--brand-wash) var(--artwork-wide) center / cover no-repeat;
   }
-  .github-enrollment .auth-terms {
-    order: 1;
-  }
-  .github-enrollment :is(.submit-action, .auth-link, .auth-back, [data-slot="alert"]) {
-    order: 2;
-  }
-  .github-enrollment [data-slot="field"]:not([data-invalid]) [data-slot="field-description"] {
-    display: none;
-  }
   .grant-list li + li {
     padding-top: 16px;
   }
@@ -609,12 +625,20 @@
   outline-offset: 3px;
 }
 
+.connection-hint,
 .auth-hint {
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 20px;
   text-align: center;
   margin-top: -8px;
+}
+.connection-hint {
+  text-align: start;
+}
+.connection-hint .auth-link {
+  min-height: 28px;
+  font-size: 14px;
 }
 .auth-form.grant-card {
   gap: 24px;
@@ -663,6 +687,7 @@
 
 .auth-content .method-choices {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-top: 1px solid var(--border);
 }
 .auth-content .method-row,
@@ -684,6 +709,7 @@
   min-height: 64px;
   height: auto;
   text-align: left;
+  white-space: normal;
   font-size: 14px;
   font-weight: 500;
 }

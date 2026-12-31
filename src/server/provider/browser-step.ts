@@ -11,7 +11,10 @@ const envelope = z.strictObject({
   id: flowId,
   query: z.string(),
   choose: z.boolean().optional(),
-  method: z.enum(["passkey", "github"]).optional(),
+  method: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .optional(),
   stage: z.enum(["login", "consent", "totp"]),
   ticket: z.string().optional(),
   snapshot: z.strictObject({ userId: z.string(), version: z.string() }).optional(),

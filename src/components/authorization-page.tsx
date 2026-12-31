@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { AuthForm } from "@/components/auth-form";
 import { Expired, Unavailable } from "@/components/status";
+import { allowedConnections } from "@/server/identity/connection-policy";
 import { loginPreference } from "@/server/identity/portal-events";
 import { type DisplayStep, describeStep } from "@/server/provider/presentation";
 import { getRuntime } from "@/server/runtime";
@@ -22,22 +23,35 @@ export async function AuthorizationPage({
   )
     return <Expired />;
   const direct = stage === "login" && flow === undefined;
-  let mail = false;
-  let github = false;
   const request = await headers();
   const last = loginPreference(request);
-  let step: DisplayStep | undefined;
   try {
     const { server, settings } = getRuntime();
     if (request.get("host") !== new URL(settings.origin).host) return <Expired />;
-    mail = !!settings.mailer;
-    github = !!settings.github;
-    if (direct) return <AuthForm github={github} mail={mail} last={last} mode={mode} />;
-    if (typeof flow !== "string") return <Expired />;
-    step = await describeStep(server, settings.secret, request, flow);
+    let step: DisplayStep | undefined;
+    if (!direct) {
+      if (typeof flow !== "string") return <Expired />;
+      step = await describeStep(server, settings, request, flow);
+      if (!step || step.stage !== stage) return <Expired />;
+    }
+    const connections =
+      stage === "login"
+        ? (await allowedConnections(server.db, settings, step?.clientId)).map(({ id, label }) => ({
+            id,
+            label,
+          }))
+        : [];
+    return (
+      <AuthForm
+        key={step?.id}
+        connections={connections}
+        mail={!!settings.mailer}
+        last={last}
+        step={step}
+        mode={mode}
+      />
+    );
   } catch {
     return <Unavailable />;
   }
-  if (!step || step.stage !== stage) return <Expired />;
-  return <AuthForm key={step.id} github={github} mail={mail} last={last} step={step} mode={mode} />;
 }

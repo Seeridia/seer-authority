@@ -22,6 +22,30 @@ export async function postIdentity(action: string, body: object) {
   }
 }
 
+export type LoginConnection = { id: string; label: string };
+
+type ConnectionAction =
+  | {
+      action: "begin";
+      target: string;
+      flow?: string;
+      operation: "link" | "unlink";
+      portal: boolean;
+    }
+  | { action: "authorize" | "confirm" | "cancel"; ticket: string };
+
+export function connectionFailure(status: number, code: unknown) {
+  const result = status === 409 && code === "identity_taken" ? "occupied" : "failed";
+  window.location.replace(`/sign-in/link?result=${result}`);
+}
+
+export async function connectionAction(body: ConnectionAction) {
+  const { ok, status, data } = await postIdentity("connections", body);
+  if (!ok || typeof data.location !== "string") return connectionFailure(status, data.code);
+  if (body.action === "begin") window.location.assign(data.location);
+  else window.location.replace(data.location);
+}
+
 export function problem(status: number) {
   if (status === 429) return "尝试次数过多，请稍后再试。";
   if (status === 401 || status === 403) return "身份验证未通过，请核对验证信息或重新登录。";

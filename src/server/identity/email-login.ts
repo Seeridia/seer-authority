@@ -28,7 +28,7 @@ import {
   unavailable,
   username,
 } from "./common";
-import { loginContext, pendingSignup, sameBrowser } from "./github-pending";
+import { loginContext, pendingLink, sameBrowser } from "./link-proof";
 import { afterFirstFactor, loginStep } from "./login";
 import { enqueue } from "./outbox";
 import { registerVerified } from "./registration";
@@ -36,7 +36,7 @@ import { registerVerified } from "./registration";
 const start = z.strictObject({
   email: domainEmail,
   flow: flowId.optional(),
-  githubTicket: flowId.optional(),
+  linkTicket: flowId.optional(),
   loginOnly: z.literal(true).optional(),
 });
 const ticket = z.strictObject({ ticket: flowId });
@@ -49,7 +49,7 @@ const challenge = context.extend({
   owner: z
     .strictObject({ id: z.string(), version: z.int().nullable(), verified: z.boolean() })
     .nullable(),
-  githubTicket: flowId.optional(),
+  linkTicket: flowId.optional(),
   loginOnly: z.boolean().optional(),
 });
 const proof = z.union([challenge, context]);
@@ -61,16 +61,16 @@ const codeTag = (secret: string, id: string, code: string) =>
   keyed(secret, JSON.stringify([kind, id, code]));
 
 async function begin(app: Identity, req: Request, input: z.infer<typeof start>) {
-  const { email, flow, githubTicket, loginOnly } = input;
-  if (flow && githubTicket) return rejected();
+  const { email, flow, linkTicket, loginOnly } = input;
+  if (flow && linkTicket) return rejected();
   if (flow && !(await loginStep(app.db, app, req.headers, flow))) return expired();
   if (!(await allowAttempts(app, req, "mail", email, 4))) return limited();
   const signed = await app.auth.api.getSession({ headers: req.headers });
   return app.db.transaction(async (tx) => {
     const prior = signed && (await currentMember(tx, app, req.headers));
     if (signed && prior?.device.id !== signed.session.id) return denied();
-    if (githubTicket) {
-      const pending = await pendingSignup(tx, app, req.headers, githubTicket);
+    if (linkTicket) {
+      const pending = await pendingLink(tx, app, req.headers, linkTicket);
       if (!pending || pending.data.account) return rejected(400, "invalid_link");
     }
     // Capture ownership at send time. Always enqueue the same message and
@@ -90,7 +90,7 @@ async function begin(app: Identity, req: Request, input: z.infer<typeof start>) 
       id,
       email,
       flow,
-      githubTicket,
+      linkTicket,
       loginOnly,
       owner: owner ?? null,
       previous: prior?.device.id ?? null,
@@ -115,7 +115,7 @@ async function checkCode(tx: Tx, app: Identity, req: Request, token: string, cod
   const current = await inspectProof(tx, kind, token, challenge);
   if (!current) return invalid();
   const data = current.data;
-  const { id, email, owner, previous, previousVersion, flow, githubTicket } = data;
+  const { id, email, owner, previous, previousVersion, flow, linkTicket } = data;
   const expected = codeTag(app.settings.secret, id, code);
   if (!timingSafeEqual(Buffer.from(data.tag), Buffer.from(expected))) {
     if (++data.failures >= 5) {
@@ -143,9 +143,9 @@ async function checkCode(tx: Tx, app: Identity, req: Request, token: string, cod
       (actor.p.emailChangeUntil && actor.p.emailChangeUntil > new Date())
     )
       return invalidLogin();
-    return afterFirstFactor(tx, app, actor, req, "email", { ...intent, githubTicket });
+    return afterFirstFactor(tx, app, actor, req, "email", { ...intent, linkTicket });
   }
-  if (githubTicket || data.loginOnly || (await findIdentity(tx, email))) return invalidLogin();
+  if (linkTicket || data.loginOnly || (await findIdentity(tx, email))) return invalidLogin();
   // A fresh, browser-only proof can now create one account, never sign in to
   // an address claimed by another registration in the meantime.
   const saved = await putProof(

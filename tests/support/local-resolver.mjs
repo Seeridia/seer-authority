@@ -4,8 +4,10 @@ import dns from "node:dns";
 import { syncBuiltinESMExports } from "node:module";
 
 import { installGithubFixture } from "./github-fixture.mjs";
+import { installGoogleFixture } from "./google-fixture.mjs";
 
 installGithubFixture();
+installGoogleFixture();
 const lookup = dns.lookup;
 dns.lookup = (host, ...args) => {
   const local = [

@@ -19,6 +19,7 @@ import { isPrivate, trusted } from "./admin/ingress";
 import { connect, type Database } from "./db";
 import * as authSchema from "./db/auth-schema";
 import { findIdentity } from "./identity/common";
+import { connectionSettings, connectionVersion } from "./identity/connection-policy";
 import { deviceRequest, logout } from "./identity/devices";
 import { identityRequest } from "./identity/endpoint";
 import type { GithubProvider } from "./identity/github";
@@ -26,6 +27,7 @@ import type { Mailer } from "./identity/mail";
 import { deliverMail } from "./identity/outbox";
 import { identityPlugins } from "./identity/plugins";
 import { portal } from "./identity/portal";
+import type { Connection } from "./identity/providers";
 import { allowNewSession, factorWindow, proveStepUp, recordFailure } from "./identity/totp";
 import { managementAPI } from "./management/endpoint";
 import { monitor } from "./ops/health";
@@ -57,6 +59,7 @@ export type Settings = {
   catalog?: Catalog;
   mailer?: Mailer;
   github?: GithubProvider;
+  connections?: Connection[];
   trustClientIp?: boolean;
   allowPermanentTokens?: boolean;
 };
@@ -191,7 +194,7 @@ export function createAuthority(pool: Pool, settings: Settings) {
         const hint = searchParams.get("seer_method");
         if (hint !== null) {
           if (
-            (hint !== "passkey" && hint !== "github") ||
+            (hint !== "passkey" && !/^[a-z][a-z0-9-]{0,31}$/.test(hint)) ||
             searchParams.getAll("seer_method").length !== 1 ||
             searchParams.getAll("prompt").length > 1 ||
             (searchParams.has("prompt") && searchParams.get("prompt") !== "login")
@@ -211,6 +214,12 @@ export function createAuthority(pool: Pool, settings: Settings) {
             isPrivate(settings, req.headers),
             settings.catalog,
           ))
+        )
+          return Response.json({ error: "invalid_request" }, { status: 400 });
+        if (
+          hint &&
+          hint !== "passkey" &&
+          !(await connectionVersion(db, settings, hint, searchParams.get("client_id") ?? ""))
         )
           return Response.json({ error: "invalid_request" }, { status: 400 });
         const request =
@@ -306,7 +315,8 @@ export function createAuthority(pool: Pool, settings: Settings) {
     }
   }
   return {
-    handle: (req: Request) => health.observe(req, () => handle(req)),
+    handle: (req: Request) =>
+      connectionSettings.run(settings, () => health.observe(req, () => handle(req))),
     privateRequest: (headers: Headers) => isPrivate(settings, headers),
     catalog: settings.catalog,
     deliverMail: () => deliverMail(identity),

@@ -7,7 +7,6 @@ import { authorization, loginBinding } from "../provider/authorization";
 import { flowId, forgetPreviousSteps, readStep } from "../provider/browser-step";
 import { navigate } from "../provider/flow";
 import { signedFields, validateRequest } from "../provider/request";
-import { githubBound } from "./address";
 import { confirmed } from "./center";
 import {
   allowAttempts,
@@ -28,17 +27,21 @@ import {
   reply,
   secretToken,
 } from "./common";
+import { recordLoginSource } from "./connection-policy";
 import { logout } from "./devices";
 import { rememberEmail } from "./email-proof";
 import {
-  beginSignup,
-  clearSignup,
-  pendingSignup,
+  beginLink,
+  canVerify,
+  clearLink,
+  externalSource,
+  pendingLink,
   sameBrowser,
-  spendSignup,
-} from "./github-pending";
+  spendLink,
+  validSource,
+} from "./link-proof";
 import { eventDevice, portalLogin } from "./portal-events";
-import { rememberGithub } from "./security";
+import { rememberExternal } from "./security";
 import { factorFields, oneFactor, verifyFactor } from "./verification";
 
 const ticketSchema = z.strictObject({
@@ -47,16 +50,17 @@ const ticketSchema = z.strictObject({
   previous: z.string().nullable(),
   previousVersion: z.int().nullable().optional(),
   version: z.number().int(),
-  method: z.enum(["password", "github", "passkey", "email"]),
+  method: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  source: externalSource.optional(),
   flow: flowId.optional(),
   policy: z.string().optional(),
-  githubTicket: flowId.optional(),
+  linkTicket: flowId.optional(),
 });
 type Ticket = z.infer<typeof ticketSchema>;
 const cookieName = (id: string) => `__Host-seer.factor.${id}`;
 const login = z.strictObject({
   identifier: loginIdentifier,
-  githubTicket: flowId.optional(),
+  linkTicket: flowId.optional(),
   password: z.string().min(1).max(128),
 });
 
@@ -87,7 +91,7 @@ export async function signIn(app: Identity, req: Request, raw: unknown) {
       return invalidLogin();
     }
     return afterFirstFactor(tx, app, actor, req, "password", {
-      githubTicket: input.data.githubTicket,
+      linkTicket: input.data.linkTicket,
     });
   });
 }
@@ -120,21 +124,22 @@ export async function afterFirstFactor(
   actor: Member,
   req: Request,
   method: Ticket["method"],
-  intent: Partial<Pick<Ticket, "flow" | "previous" | "previousVersion" | "githubTicket">> = {},
+  intent: Partial<
+    Pick<Ticket, "flow" | "previous" | "previousVersion" | "linkTicket" | "source">
+  > = {},
 ) {
-  const { githubTicket, previousVersion } = intent;
+  const { linkTicket, previousVersion } = intent;
   let { flow, previous } = intent;
   const userId = actor.member.id;
   if (actor.member.twoFactorEnabled && !(await readyFactor(tx, userId))) return invalidLogin();
-  if (githubTicket) {
-    const pending = await pendingSignup(tx, app, req.headers, githubTicket);
+  if (linkTicket) {
+    const pending = await pendingLink(tx, app, req.headers, linkTicket);
     if (
       !pending ||
       pending.data.account ||
-      method === "github" ||
+      !(await canVerify(tx, app, req.headers, pending.data, actor, method)) ||
       flow ||
-      (actor.p.emailChangeUntil && actor.p.emailChangeUntil > new Date()) ||
-      (await githubBound(tx, userId))
+      (actor.p.emailChangeUntil && actor.p.emailChangeUntil > new Date())
     )
       return rejected(400, "invalid_link");
     flow = pending.data.flow;
@@ -151,7 +156,8 @@ export async function afterFirstFactor(
     previous: existing?.session.id ?? null,
     previousVersion,
     method,
-    githubTicket,
+    source: intent.source,
+    linkTicket,
     version: actor.p.securityVersion,
     flow,
     policy,
@@ -253,20 +259,21 @@ export async function issue(
   const bound = flow ? await loginStep(tx, app, req.headers, flow) : undefined;
   if (flow && (!bound || !policy || policy !== (await loginVersion(tx, userId, bound.clientId))))
     return rejected(403, "expired_flow");
+  if (ticket.source && !(await validSource(tx, app, ticket.source, userId, bound?.clientId)))
+    return invalidLogin();
   // Authentication for linking stops at a separate confirmation. It grants
   // neither a session nor an authorization until the user explicitly accepts.
-  if (ticket.githubTicket) {
-    const pending = await pendingSignup(tx, app, req.headers, ticket.githubTicket);
+  if (ticket.linkTicket) {
+    const pending = await pendingLink(tx, app, req.headers, ticket.linkTicket);
     if (
       !pending ||
       pending.data.account ||
       pending.data.flow !== flow ||
-      ticket.method === "github" ||
-      (await githubBound(tx, userId)) ||
-      !(await spendSignup(tx, pending))
+      !(await canVerify(tx, app, req.headers, pending.data, actor, ticket.method)) ||
+      !(await spendLink(tx, pending))
     )
       return rejected(400, "invalid_link");
-    const result = await beginSignup(
+    const result = await beginLink(
       tx,
       app,
       {
@@ -275,13 +282,14 @@ export async function issue(
           userId,
           version: actor.p.securityVersion,
           method: ticket.method,
+          source: ticket.source,
           verified,
           policy,
         },
       },
       pending.expiresAt,
     );
-    result.headers.append("set-cookie", clearSignup(ticket.githubTicket));
+    result.headers.append("set-cookie", clearLink(ticket.linkTicket));
     return result;
   }
   if (bound && !(await bound.step.claim())) return rejected(403, "expired_flow");
@@ -297,8 +305,16 @@ export async function issue(
   );
   if (!session.response.sessionId || !session.headers.has("set-cookie"))
     throw new Error("Session unavailable");
-  if (ticket.method === "github") {
-    const fresh = await rememberGithub(tx, app.settings.secret, actor, session.response.sessionId);
+  await recordLoginSource(tx, session.response.sessionId, ticket.method, ticket.source);
+  if (ticket.source) {
+    const fresh = await rememberExternal(
+      tx,
+      app.settings.secret,
+      actor,
+      session.response.sessionId,
+      ticket.source,
+      bound?.clientId,
+    );
     if (fresh) session.headers.append("set-cookie", fresh);
   }
   if (ticket.method === "email") {

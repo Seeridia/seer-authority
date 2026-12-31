@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useResource } from "@/components/workspace";
 import { RecentActivity } from "./activity";
 import { AppShortcuts } from "./applications";
 import { Icon, Initial, More, Panel, Row, shortTime } from "./common";
-import type { Device, Profile } from "./sections";
+import { type Device, type Profile, soleConnection } from "./sections";
 
 export function Overview({ profile, welcome }: { profile: Profile; welcome: boolean }) {
   const sessions = useResource<{ items: Device[] }>("me/sessions");
@@ -14,11 +14,10 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
     .filter((d) => !d.current && Date.parse(d.createdAt) > Date.now() - 86400_000)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   const [joined, setJoined] = useState(welcome);
-  const githubOnly =
-    profile.github &&
-    !profile.password &&
-    !profile.passkeys &&
-    !(profile.confirmed && profile.mail);
+  useEffect(() => {
+    if (history.state?.dismissedWelcome) setJoined(false);
+  }, []);
+  const only = soleConnection(profile);
   const email = profile.mail && !profile.confirmed;
   const backup = `/account/security?edit=${email ? "email" : "passkey"}`;
   return (
@@ -38,7 +37,7 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
       </header>
       <AppShortcuts />
       <div className="ac-columns ac-home">
-        <RecentActivity />
+        <RecentActivity connections={profile.connections} />
         <div className="ac-alerts">
           {latest && (
             <Panel title="安全提醒">
@@ -50,12 +49,11 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
               />
             </Panel>
           )}
-          {githubOnly ? (
+          {only ? (
             <Panel title="添加备用登录方式" className="ac-backup">
               <p>
-                {email
-                  ? "目前只能用 GitHub 登录。验证邮箱后，也能用邮箱验证码登录。"
-                  : "目前只能用 GitHub 登录。"}
+                目前只能用 <bdi>{only.label}</bdi> 登录。
+                {email && "验证邮箱后，也能用邮箱验证码登录。"}
               </p>
               <a className="ac-link ac-mobile" href={backup}>
                 {email ? "添加邮箱" : "添加通行密钥"}
@@ -65,12 +63,19 @@ export function Overview({ profile, welcome }: { profile: Profile; welcome: bool
                 <Icon name={email ? "mail-action" : "fingerprint"} />
                 {email ? "验证邮箱" : "添加通行密钥"}
               </Button>
+              <a className="ac-link" href="/account/security?edit=password">
+                设置登录密码
+              </a>
               {joined ? (
                 <button
                   className="ac-link"
                   type="button"
                   onClick={() => {
-                    history.replaceState(history.state, "", "/account/overview");
+                    history.replaceState(
+                      { ...history.state, dismissedWelcome: true },
+                      "",
+                      "/account/overview",
+                    );
                     setJoined(false);
                   }}
                 >

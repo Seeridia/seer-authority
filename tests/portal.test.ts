@@ -378,7 +378,12 @@ test("Site login methods are UI choices only, mutually exclusive with silent and
     identifier: owner.email,
     password: owner.password,
   });
-  for (const method of ["github", "passkey"]) {
+  for (const method of ["github", "google", "qq", "unknown", "https://example.test"]) {
+    const { url } = await rp.begin();
+    url.searchParams.set("seer_method", method);
+    assert.equal((await browser.request(url)).status, 400);
+  }
+  for (const method of ["passkey"]) {
     const { url, checks } = await rp.begin();
     url.searchParams.set("seer_method", method);
     const signIn = await browser.visit(url);

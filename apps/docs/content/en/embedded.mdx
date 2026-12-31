@@ -4,3 +4,9 @@ description: Sign in from a Blog article without losing your draft. Set up the p
 ---
 
 <EmbeddedGuide />
+
+## Choose a provider on the same page
+
+With matching development builds of Authority and the SDK, call `auth.signIn({ mode: 'embedded' })` on a Blog sign-in click. If any external methods are available, the SDK offers them in the same panel. Choosing “Use a SEER account” opens the issuer frame. Clicking GitHub or Google opens a separate authorization window. The article and its draft stay in place. External providers never run inside the iframe.
+
+If the browser blocks the popup, allow popups for the site and retry. Keep the draft on cancellation or close. Submit only after the site confirms the session. For older versions, use the existing embedded flow or hosted sign-in page. See [sign-in shortcuts](/sdk).

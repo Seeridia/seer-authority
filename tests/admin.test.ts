@@ -1157,6 +1157,11 @@ test("A0 · password and TOTP create only a private, device-bound management ses
   assert.ok(opened);
   const info = await opened.json();
   assert.equal(info.userId, admin.id);
+  const loginMethods = await database.pool.query(
+    "SELECT method FROM login_source JOIN session ON session.id=login_source.session_id WHERE session.user_id=$1",
+    [admin.id],
+  );
+  assert.deepEqual(loginMethods.rows, [{ method: "password" }]);
   assert.ok(Date.parse(info.verifiedAt) <= Date.now());
   assert.equal((await verify()).status, 403);
   const cookies = opened.headers.getSetCookie().filter((cookie) => !cookie.includes("Max-Age=0"));

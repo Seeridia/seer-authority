@@ -26,6 +26,8 @@ const summaries = {
   "email.cancel": ["取消邮箱变更", "账户邮箱未更改"],
   "password.reset": ["重置密码", "通过邮件重置登录密码"],
   "password.change": ["设置密码", "已更新登录密码"],
+  "external.link": ["关联第三方账号", "已添加第三方登录方式"],
+  "external.unlink": ["解除第三方关联", "已移除第三方登录方式"],
   "github.link": ["关联 GitHub", "已添加 GitHub 登录方式"],
   "github.unlink": ["解除 GitHub 关联", "已移除 GitHub 登录方式"],
   "passkey.add": ["添加通行密钥", "可以使用新的通行密钥登录"],
@@ -40,11 +42,15 @@ const summaries = {
 const filter = z.strictObject({
   result: z.enum(["allowed", "denied"]).optional(),
   category: z.enum(["login", "security", "applications"]).optional(),
-  method: z.enum(["github", "passkey", "password", "email"]).optional(),
+  method: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .optional(),
   before: z.uuid().optional(),
 });
 const methods = {
   email: { allowed: "使用邮箱验证码登录", denied: "邮箱验证码登录未成功" },
+  google: { allowed: "使用 Google 登录", denied: "Google 登录未成功" },
   github: { allowed: "使用 GitHub 登录", denied: "GitHub 登录未成功" },
   passkey: { allowed: "使用通行密钥登录", denied: "通行密钥登录未成功" },
   password: { allowed: "使用密码登录", denied: "密码登录未成功" },
@@ -149,7 +155,11 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
             ? "如果这次尝试与你无关，请检查登录方式和在线设备。"
             : description,
         decision,
-        method,
+        method:
+          method ??
+          (action === "login" && resource && /^[a-z][a-z0-9-]{0,31}$/.test(resource)
+            ? resource
+            : null),
         device,
         createdAt,
       };

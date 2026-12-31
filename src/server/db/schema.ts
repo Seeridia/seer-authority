@@ -105,6 +105,7 @@ export const pending = pgTable(
     sessionId: text("session_id").notNull(),
     requestHash: text("request_hash").notNull(),
     nonceHash: text("nonce_hash").notNull(),
+    connectionVersion: text("connection_version"),
     securityVersion: integer("security_version").notNull(),
     policyVersion: integer("policy_version").notNull(),
     grantVersion: integer("grant_version").notNull(),
@@ -341,6 +342,7 @@ export const accessTests = pgTable("access_tests", {
   version: integer("version").notNull(),
   cases: jsonb("cases").$type<import("../../lib/policy").TestCase[]>().notNull(),
 });
+export { connectionPolicy, loginSource } from "./connection-schema";
 export { managementRequest, personalToken } from "./management-schema";
 export { portalEvent, portalFavorite, portalPreference } from "./portal-schema";
 export {

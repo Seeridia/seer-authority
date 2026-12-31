@@ -6,14 +6,8 @@ import { Issue, postIdentity, problem, ReturnLink, Submit } from "@/components/i
 import { Status } from "@/components/status";
 import { AuthField, AuthHeading, UsernameField } from "./auth-fields";
 
-type Kind = "github" | "loading" | "invalid" | "verify" | "change" | "reset";
-export function ConfirmLink({
-  reset = false,
-  github = false,
-}: {
-  reset?: boolean;
-  github?: boolean;
-}) {
+type Kind = "loading" | "invalid" | "verify" | "change" | "reset";
+export function ConfirmLink({ reset = false }: { reset?: boolean }) {
   const proof = useRef<string | null>(null);
   const [handle, setHandle] = useState("");
   const generation = useRef(0);
@@ -42,10 +36,6 @@ export function ConfirmLink({
         return;
       }
       proof.current = token;
-      if (github) {
-        setKind("github");
-        return;
-      }
       void postIdentity("inspect-email", { token }).then(({ ok, status, data }) => {
         if (version !== generation.current) return;
         if (ok && (reset ? data.kind === "reset" : ["change", "verify"].includes(data.kind))) {
@@ -77,7 +67,7 @@ export function ConfirmLink({
       window.removeEventListener("hashchange", readLink);
       window.removeEventListener("pagehide", forget);
     };
-  }, [reset, github]);
+  }, [reset]);
   const change = kind === "change";
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,20 +76,14 @@ export function ConfirmLink({
     const form = event.currentTarget;
     setError("");
     const data = new FormData(form);
-    if (!github && !change && data.get("password") !== data.get("confirmPassword")) {
+    if (!change && data.get("password") !== data.get("confirmPassword")) {
       setError("两次输入的密码不一致，请重新输入。");
       document.getElementById("confirm-password")?.focus();
       return;
     }
     data.delete("confirmPassword");
     setBusy(true);
-    const action = github
-      ? "github/confirm"
-      : change
-        ? "confirm-change"
-        : reset
-          ? "reset-password"
-          : "verify-email";
+    const action = change ? "confirm-change" : reset ? "reset-password" : "verify-email";
     const res = await postIdentity(action, {
       token: proof.current,
       ...Object.fromEntries(data),
@@ -134,17 +118,10 @@ export function ConfirmLink({
           {error || "链接可能已过期或已使用。请打开最新邮件中的完整链接，或重新申请。"}
         </Status>
         <ReturnLink
-          label={github ? "返回登录与安全" : reset ? "重新申请重置链接" : "前往注册"}
-          href={github ? "/account/security" : reset ? "/forgot-password" : "/sign-up"}
+          label={reset ? "重新申请重置链接" : "前往注册"}
+          href={reset ? "/forgot-password" : "/sign-up"}
         />
         <ReturnLink />
-      </>
-    );
-  if (complete && github)
-    return (
-      <>
-        <Status title="GitHub 已关联">下次可以使用这个 GitHub 账户登录。</Status>
-        <ReturnLink label="返回登录与安全" href="/account/security" />
       </>
     );
   const back = resume ? `/sign-in?flow=${resume.flow}` : "/sign-in";
@@ -161,18 +138,12 @@ export function ConfirmLink({
   return (
     <form method="post" onSubmit={submit} className="auth-form">
       {kind === "verify" && <span className="grant-badge self-center">确认链接有效</span>}
-      <AuthHeading
-        title={
-          github ? "确认关联 GitHub" : change ? "确认新邮箱" : reset ? "设置新密码" : "设置登录密码"
-        }
-      >
-        {github
-          ? "仅在你本人刚刚授权 GitHub 时，用发起关联的浏览器确认。关联后其他设备需重新登录，应用需重新授权。"
-          : change
-            ? "仅在你本人申请更换邮箱时确认。确认后，所有设备都会退出登录。"
-            : reset
-              ? "保存后，请用新密码重新登录 SEER。"
-              : "确认用户名并设置密码，即可完成注册。"}
+      <AuthHeading title={change ? "确认新邮箱" : reset ? "设置新密码" : "设置登录密码"}>
+        {change
+          ? "仅在你本人申请更换邮箱时确认。确认后，所有设备都会退出登录。"
+          : reset
+            ? "保存后，请用新密码重新登录 SEER。"
+            : "确认用户名并设置密码，即可完成注册。"}
       </AuthHeading>
       {kind === "verify" && (
         <UsernameField
@@ -183,7 +154,7 @@ export function ConfirmLink({
           disabled={busy}
         />
       )}
-      {!change && !github && (
+      {!change && (
         <>
           <AuthField
             type="password"
@@ -221,10 +192,7 @@ export function ConfirmLink({
         </>
       )}
       <Issue message={error} />
-      <Submit
-        label={github ? "确认关联" : change ? "确认更换邮箱" : reset ? "保存新密码" : "创建账户"}
-        busy={busy}
-      />
+      <Submit label={change ? "确认更换邮箱" : reset ? "保存新密码" : "创建账户"} busy={busy} />
       <ReturnLink href={back} />
     </form>
   );

@@ -6,6 +6,7 @@ import { account, user, verification } from "@/server/db/auth-schema";
 import { mailJob, membership } from "@/server/db/schema";
 import { githubProofCookie } from "@/server/identity/common";
 import { registerClient, registerUser } from "./support/fixtures";
+import { beginLink, link, ticket as readTicket, targetProof } from "./support/link";
 import { enroll, memberLab, memberOrigin, password } from "./support/member";
 import { agent, inProcess, relyingParty } from "./support/protocol";
 
@@ -221,35 +222,23 @@ test("Email · GitHub association requires existing mailbox proof and explicit c
   });
   const client = agent(memberOrigin, server.handle);
   const post: Post = (name, body) => client.request(base + name, body);
-  const start = await post("github/start", {});
-  const state = new URL((await start.json()).location).searchParams.get("state");
-  const callback = new URL(`${base}github/callback`, memberOrigin);
-  callback.search = new URLSearchParams({
-    state: state ?? "",
-    code: password(),
-    iss: "https://github.com/login/oauth",
-  }).toString();
-  const githubTicket = (await client.visit(callback)).searchParams.get("ticket");
-  const input = await begin(lab, post, owner.email, { githubTicket });
-  const next = await post("email/verify", input);
-  const confirm = new URL((await next.json()).location, memberOrigin);
-  assert.equal(confirm.searchParams.get("result"), "check");
+  const verify = async () => {
+    const linkTicket = await beginLink(client);
+    const input = await begin(lab, post, owner.email, { linkTicket });
+    return readTicket(await post("email/verify", input));
+  };
   const links = () => server.db.select().from(account).where(eq(account.providerId, "github"));
+  const first = await verify();
   assert.equal((await links()).length, 0);
   assert.equal((await client.request("/api/v1/me/profile")).status, 401);
-  const original = confirm.searchParams.get("ticket");
-  const back = await post("github/back", { ticket: original });
-  const returned = new URL((await back.json()).location, memberOrigin);
-  assert.equal(returned.searchParams.get("result"), "unlinked");
-  assert.equal((await post("github/associate", { ticket: original })).status, 400);
-  const retry = returned.searchParams.get("ticket");
-  assert.notEqual(retry, original);
-  assert.equal((await post("github/associate", { ticket: retry })).status, 400);
+  assert.equal((await link(client, "cancel", first)).status, 200);
+  assert.equal((await link(client, "confirm", first)).status, 400);
+  const next = await verify();
+  assert.notEqual(first, next);
+  assert.equal((await link(client, "confirm", next)).status, 400);
+  const proof = await targetProof(client, next);
   assert.equal((await links()).length, 0);
-  const fresh = await begin(lab, post, owner.email, { githubTicket: retry });
-  const verified = await post("email/verify", fresh);
-  const ticket = new URL((await verified.json()).location, memberOrigin).searchParams.get("ticket");
-  assert.ok((await post("github/associate", { ticket })).ok);
+  assert.ok((await link(client, "confirm", proof)).ok);
   assert.equal((await links())[0]?.userId, owner.id);
-  assert.equal((await post("github/associate", { ticket })).status, 400);
+  assert.equal((await link(client, "confirm", proof)).status, 400);
 });

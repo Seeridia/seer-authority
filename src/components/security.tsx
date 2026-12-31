@@ -3,23 +3,80 @@
 import { useState } from "react";
 import { Credentials, type PublicKeyInfo } from "./credentials";
 import { FactorSettings } from "./factor-settings";
-import { Issue, postIdentity, problem } from "./identity-ui";
-import { Icon, More, Panel, Row, StatusBadge, Task, TaskActions } from "./portal/common";
-import type { Profile } from "./portal/sections";
+import { connectionAction, Issue, postIdentity, problem } from "./identity-ui";
+import {
+  ConnectionIcon,
+  Icon,
+  More,
+  Panel,
+  Row,
+  StatusBadge,
+  Task,
+  TaskActions,
+} from "./portal/common";
+import { type AccountConnection, hasBackup, type Profile, soleConnection } from "./portal/sections";
 import { PersonalPreference, SecurityKeys } from "./portal/security-methods";
 import { Button } from "./ui/button";
-import { DialogFooter } from "./ui/dialog";
 import { methodName } from "./verification";
 import { Notice } from "./workspace";
 
 type PanelId =
-  "github" | "passkey" | "password" | "email" | "factor" | "codes" | "securityKey" | "preference";
+  | AccountConnection
+  | "passkey"
+  | "password"
+  | "email"
+  | "factor"
+  | "codes"
+  | "securityKey"
+  | "preference";
 function initialPanel(edit: string | undefined, profile: Profile) {
   if (edit === "securityKey" || edit === "preference") return edit;
   if (edit === "password" || edit === "factor" || edit === "passkey") return edit;
   if (edit === "email" && (profile.mail || profile.changing)) return edit;
-  if (edit === "github" && (profile.github || profile.githubAvailable)) return edit;
   if (edit === "codes" && profile.mfa) return edit;
+  return profile.connections.find(
+    ({ id, bound, enabled }) => (enabled || bound) && edit === `connection-${id}`,
+  );
+}
+
+function ConnectionTask({
+  connection,
+  close,
+}: {
+  connection: AccountConnection;
+  close: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const { id, label, bound } = connection;
+  return (
+    <Task
+      title={bound ? `解除 ${label} 关联` : `关联 ${label}`}
+      description={
+        bound
+          ? "请先用其他登录方式验证当前账户。确认解除后，将无法再用这个平台账号登录。"
+          : "请先验证当前账户，再授权要关联的平台账号。最后一步需要你确认。"
+      }
+      close={close}
+      busy={busy}
+    >
+      <form
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          void connectionAction({
+            action: "begin",
+            target: id,
+            operation: bound ? "unlink" : "link",
+            portal: true,
+          });
+        }}
+      >
+        <TaskActions busy={busy} cancel={close} label="继续验证" />
+      </form>
+    </Task>
+  );
 }
 
 function PendingEmail({ close, profile }: { close: () => void; profile: Profile }) {
@@ -92,12 +149,14 @@ export function Security({
   keys,
   devices,
   edit,
+  result,
   onCodes,
 }: {
   profile: Profile;
   keys: PublicKeyInfo[];
   devices: number;
   edit?: string;
+  result?: "linked" | "unlinked";
   onCodes: (saving: boolean) => void;
 }) {
   const [panel, setPanel] = useState<PanelId | undefined>(() => initialPanel(edit, profile));
@@ -112,44 +171,36 @@ export function Security({
     panel === "factor" ||
     panel === "codes" ||
     (panel === "securityKey" && profile.mfa) ||
-    (panel === "preference" && profile.mfa) ||
-    (panel === "github" && profile.github);
+    (panel === "preference" && profile.mfa);
   function dialog() {
     if (!panel) return null;
     if (profile.changing) return <PendingEmail close={close} profile={profile} />;
-    if (
-      panel === "github" &&
-      profile.github &&
-      !profile.confirmed &&
-      !profile.password &&
-      !profile.passkeys
-    ) {
+    if (typeof panel === "object") {
+      if (!panel.bound || hasBackup(profile, panel.id))
+        return <ConnectionTask connection={panel} close={close} />;
       return (
         <Task
-          icon="github-dialog"
           title="暂时不能解除关联"
           close={close}
-          description={
-            profile.mail
-              ? "GitHub 是你唯一的登录方式。请先验证联系邮箱并设置密码。"
-              : "GitHub 是你唯一的登录方式。可先添加备用通行密钥。解除关联还需验证邮箱并设置密码。"
-          }
+          description={`解除 ${panel.label} 关联前，请先添加一种可用的备用登录方式。`}
         >
-          <DialogFooter>
-            <Button variant="outline" onClick={close}>
-              取消
+          <div className="grid gap-2">
+            <Button variant="outline" onClick={() => setPanel("passkey")}>
+              添加通行密钥
             </Button>
-            <Button onClick={() => setPanel(profile.mail ? "email" : "passkey")}>
-              {profile.mail ? "验证邮箱" : "添加通行密钥"}
-            </Button>
-          </DialogFooter>
+            {profile.mail && (
+              <Button variant="outline" onClick={() => setPanel("email")}>
+                验证邮箱
+              </Button>
+            )}
+            <Button onClick={() => setPanel("password")}>设置密码</Button>
+          </div>
         </Task>
       );
     }
     if (
       (needsAnchor && (!profile.confirmed || !profile.password)) ||
-      (panel === "email" && profile.confirmed && !profile.password) ||
-      (panel === "github" && !profile.password)
+      (panel === "email" && profile.confirmed && !profile.password)
     ) {
       const needMail = !profile.confirmed;
       return (
@@ -189,7 +240,7 @@ export function Security({
     preference === "Default"
       ? `跟随平台设置，当前首选${methodName[platformDefault]}。`
       : `优先使用${preferredName}。`;
-  const onlyGithub = profile.github && !profile.password && !profile.passkeys && !profile.confirmed;
+  const only = soleConnection(profile);
   const openKey = () => {
     setAddKey(true);
     setPanel("passkey");
@@ -202,6 +253,10 @@ export function Security({
           安全检查
         </a>
       </div>
+      {result === "linked" && <Notice message="已关联平台账号。下次登录时可以直接使用。" />}
+      {result === "unlinked" && (
+        <Notice message="已解除关联。如需更换账号，请在下方选择平台，重新关联。" />
+      )}
       {profile.changing && (
         <>
           <Notice message="请确认新邮箱。确认前，新的应用授权会暂停。" />
@@ -214,20 +269,31 @@ export function Security({
         <div className="ac-stack">
           <Panel title="登录方式">
             <div className="ac-rows">
-              {(profile.githubAvailable || profile.github) && (
-                <Row
-                  icon={<Icon name="github" />}
-                  tone={profile.github ? "success" : "info"}
-                  title="GitHub"
-                  detail={profile.github ? "可以使用 GitHub 登录" : "关联后可以使用 GitHub 登录。"}
-                  trailing={
-                    <StatusBadge tone={profile.github ? "success" : "info"}>
-                      {profile.github ? "已关联" : "关联"}
-                    </StatusBadge>
-                  }
-                  onClick={() => setPanel("github")}
-                />
-              )}
+              {profile.connections.map((connection) => {
+                const { id, label, enabled, bound } = connection;
+                const tone = !enabled ? "neutral" : bound ? "success" : "info";
+                return (
+                  <Row
+                    key={id}
+                    icon={<ConnectionIcon id={id} />}
+                    tone={tone}
+                    title={<bdi>{label}</bdi>}
+                    detail={
+                      !enabled
+                        ? "登录暂不可用"
+                        : bound
+                          ? `可以使用 ${label} 登录`
+                          : `关联后可以使用 ${label} 登录。`
+                    }
+                    trailing={
+                      <StatusBadge tone={tone}>
+                        {bound ? "已关联" : enabled ? "关联" : "未启用"}
+                      </StatusBadge>
+                    }
+                    onClick={bound || enabled ? () => setPanel(connection) : undefined}
+                  />
+                );
+              })}
               {(profile.mail || profile.changing || profile.confirmed) && (
                 <Row
                   icon={<Icon name="mail" />}
@@ -335,8 +401,8 @@ export function Security({
           </Panel>
           <Panel title="保护你的账户">
             <p>
-              {onlyGithub
-                ? "GitHub 是你唯一的登录方式。建议再添加一种备用方式。"
+              {only
+                ? `${only.label} 是你唯一的登录方式。建议再添加一种备用方式。`
                 : profile.mfa
                   ? "已开启双重验证。请妥善保存恢复码。"
                   : "在受信任的设备上添加通行密钥，也可以使用设备解锁方式登录。"}

@@ -7,7 +7,7 @@ import { principal } from "../db/schema";
 import { placeholderEmail } from "./address";
 import { findIdentity, rejected } from "./common";
 
-// Called inside the transaction that spends the email or GitHub proof.
+// Called inside the transaction that spends the email or external identity proof.
 // The namespace lock also serializes existing activation links. A collision
 // rolls back proof consumption so the user can choose a different handle.
 export async function registerVerified(tx: Tx, handle: string, email?: string) {

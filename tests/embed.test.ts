@@ -296,15 +296,7 @@ test("Embed · first GitHub authorization creates a username-only account and re
     code: randomUUID(),
     iss: "https://github.com/login/oauth",
   }).toString();
-  const pending = await center.visit(callback);
-  const ticket = pending.searchParams.get("ticket");
-  assert.ok(ticket);
-  const created = await center.request("/api/v1/identity/github/signup", {
-    ticket,
-    username: "orbitreader",
-  });
-  assert.equal(created.status, 200);
-  const consent = new URL((await created.json()).location, origin);
+  const consent = await center.visit(callback);
   assert.equal(consent.pathname, "/consent");
   assert.equal(consent.searchParams.get("flow"), flow);
   const returned = await center.submit(consent, { action: "consent", accept: true });
@@ -312,7 +304,7 @@ test("Embed · first GitHub authorization creates a username-only account and re
   await reader.visit(returned);
   const info = await (await job.finish()).json();
   assert.equal(info.status, "signed-in");
-  assert.equal(info.profile.username, "orbitreader");
+  assert.match(info.profile.username, /^user_[a-f0-9]{16}$/);
   assert.doesNotMatch(JSON.stringify(info), /email|\.invalid|@/);
 });
 

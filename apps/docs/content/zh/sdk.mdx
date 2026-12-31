@@ -69,6 +69,28 @@ npx create-authority doctor --offline
 
 服务端 `createAuth` 从 `SEER_ISSUER`、`SEER_CLIENT_ID`、`SEER_CLIENT_SECRET`、`SEER_APP_URL` 读取默认值。`basePath` 默认 `/auth`，修改时必须同时更新浏览器、代理、挂载点和回调。可用 `scopes` 增加已登记字段。若需在轮换客户端密钥后保持公开 ID，单独安全保管稳定的 `publicIdSecret`。
 
+### 在 Blog 添加快捷登录
+
+以下示例需要配套的 Authority 和浏览器、后端 SDK 开发版。已发布版本请继续使用对应版本的接口。加载 SDK 后读取当前应用可用的方式，只给用户展示返回的选项。
+
+```js
+import { createAuth } from '@seeridia/authority'
+import '@seeridia/authority/style.css'
+
+const auth = createAuth()
+for (const { id, label } of await auth.getConnections()) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'seer-button seer-secondary'
+  button.dataset.seerConnection = id
+  button.textContent = '使用 ' + label + ' 继续'
+  button.onclick = () => auth.signIn({ method: id, mode: 'popup' })
+  document.querySelector('#sign-in-options').append(button)
+}
+```
+
+页面需提供 `<div id="sign-in-options" class="seer-choices"></div>`，并保留普通登录按钮。目录为空时使用统一登录页，读取失败时提示重试。使用者点击按钮后打开弹窗，应用只凭本站后端确认的会话放行。浏览器不接触上游密钥。参阅[关联与恢复](/identity)。
+
 ## 持久存储
 
 为站点单独准备 PostgreSQL 数据库并安全注入 `DATABASE_URL`。安装 `pg` 和 server 包后，将下列模块保存为 `setup-store.mjs`，在部署阶段用有建表权限的角色运行一次 `node setup-store.mjs`。

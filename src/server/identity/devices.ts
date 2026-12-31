@@ -93,6 +93,7 @@ async function personalDevices(tx: Tx, app: Identity, userId: string, id: string
       { userId, sessionId, clientId },
       undefined,
       app.settings.catalog,
+      "granted",
     );
     if (!access || reference(access) !== reference(flow)) continue;
     apps.push({ id: clientId, name, application, createdAt: flow.createdAt.toISOString() });

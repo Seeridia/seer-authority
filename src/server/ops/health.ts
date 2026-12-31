@@ -37,7 +37,7 @@ function category(path: string) {
   if (path === "/internal/v1/access/notices") return "notices";
   if (path.startsWith("/internal/v1/access/")) return "admission";
   if (path === "/api/auth/oauth2/token") return "token";
-  if (path.includes("/github/callback")) return "callback";
+  if (/^\/api\/v1\/identity\/[a-z][a-z0-9-]{0,31}\/callback$/.test(path)) return "callback";
   if (path === "/api/v1/identity/sign-in" || path === "/api/v1/identity/complete-login")
     return "login";
   if (path.startsWith("/api/v1/identity/")) return "identity";
