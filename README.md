@@ -22,13 +22,13 @@ Use the opened browser. Start a draft, sign in using the prefilled test identity
 
 ## Self-host and connect a site
 
-For Linux AMD64, use the [v0.2.0 images](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) with the matching Git tag. [Verify the attestations and checksums](docs/images.md) before [installing from GHCR or the offline archive](https://authority-docs.seeridia.top/en/self-host/). The [historical v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) lacks embedded sign-in and these attestations.
+For Linux AMD64, use the [v0.2.1 images](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) with the matching Git tag. [Verify the attestations and checksums](docs/images.md) before [installing from GHCR or the offline archive](https://authority-docs.seeridia.top/en/self-host/). The [historical v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) lacks embedded sign-in and these attestations.
 
 Start with [the operator guide](docs/self-host.md). The Compose setup binds TLS listeners on loopback. Supply your own HTTPS origin, certificates, SMTP credentials and private access controls before use. Follow the one-time first administrator procedure. There is no default administrator or universal password.
 
 In the operator console, create a client per environment. Grant only the necessary scopes, register the exact callback URL, deliver credentials out of band and explicitly enable the client. The issuer is the configured HTTPS origin followed by `/api/auth`. Read its discovery document at `/api/auth/.well-known/openid-configuration`. Standard web clients use authorization code with S256 PKCE, state and nonce. The [Spring Security sample](examples/standard-oidc) uses standard middleware. The [SDKs](https://github.com/Seeridia/seer-sdk) support PostgreSQL or Redis sessions, Python, and optional [enhanced admission](docs/contracts/access.openapi.yaml).
 
-New accounts inherit the application’s default access decision. New clients start closed. Bind an access policy before sending users to the application. For embedded sign-in, use Authority v0.2.0 with matching browser and backend SDKs, version 0.2.0 or later. See the [integration notes](docs/architecture.md).
+New accounts inherit the application’s default access decision. New clients start closed. Bind an access policy before sending users to the application. For embedded sign-in, use Authority v0.2.0 or later with matching browser and backend SDKs, version 0.2.0 or later. See the [integration notes](docs/architecture.md).
 
 Set `SEER_FRAME_ORIGIN` for the public frame and `SEER_PRIVATE_FRAME_ORIGIN` for the private frame on both Web and the gateway. Use separate HTTPS hosts. A public frame cannot prove private access. Private apps need the private frame and its WebAuthn related origin. Each app backend sets only `SEER_FRAME_ORIGIN` to the [selected frame](https://authority-docs.seeridia.top/en/self-host/#embedded-host).
 

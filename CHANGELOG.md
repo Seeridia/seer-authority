@@ -1,6 +1,15 @@
 # Changes
 
-## Main branch
+## [0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) · Console setup
+
+- Generate browser, backend and MCP setup instructions for SDK 0.5.0. The SDK guides and console now check the same recommended version.
+- Keep SDK 0.4.1 pinned for older management servers. The update from 0.2.0 requires no database or policy changes.
+
+## [0.2.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) · Unified application registration
+
+- Publish the management API contract used by the TypeScript and Python clients, CLI and MCP. Choose open or restricted application registration independently of user registration.
+- Use separate sign-in frame origins for public and private applications. The web service and gateway use the same release image.
+- Verify release provenance, image digests and migration history with the [release manifest](docs/images.md).
 
 - Add application access policies, saved checks and a personal account portal. Newly registered applications start disabled.
 - Support same-page sign-in with SDK 0.2.0 through a dedicated HTTPS origin.

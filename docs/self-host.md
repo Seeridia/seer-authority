@@ -1,6 +1,6 @@
 # SEER Authority 单机自托管
 
-以下镜像安装步骤使用 [v0.2.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
+以下镜像安装步骤使用 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
 
 此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
 
@@ -94,7 +94,7 @@ curl --noproxy '*' -fsS --cacert "$state/authority/tls.ca" \
 
 ### 同页登录（可选）
 
-使用 Authority v0.2.0，前后端 SDK 使用相同版本，至少 0.2.0。同页使用安全密钥需要 SDK 0.3.0 或更高版本。
+使用 Authority v0.2.0 或更高版本，前后端 SDK 使用相同版本，至少 0.2.0。同页使用安全密钥需要 SDK 0.3.0 或更高版本。
 
 在 `deploy/.env` 按需设置以下来源。Web（`web`）和网关（`edge`）必须读取相同的配置。更改后重新创建这两个服务。未配置的入口保持关闭。
 

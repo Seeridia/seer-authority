@@ -22,10 +22,10 @@ npm run demo:sso
 
 ## 部署与接入
 
-Linux AMD64 可使用 [v0.2.0 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
+Linux AMD64 可使用 [v0.2.1 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
 
 请先阅读[自托管指南](docs/self-host.md)。管理入口和服务准入分别使用受限的 TLS 入口，首次管理员需要离线授权和多项凭据验证。没有默认管理员。新应用默认停用，按环境登记完整回调、绑定访问策略并单独交付凭据。新账户自动适用每个应用的默认访问设置。支持标准 OIDC 客户端和[官方 SDK](https://github.com/Seeridia/seer-sdk/blob/main/README.zh-CN.md)。
 
-同页登录使用 Authority v0.2.0 和版本一致的前后端 SDK（至少 0.2.0）。Web 和网关都要按需设置公网 `SEER_FRAME_ORIGIN` 和私网 `SEER_PRIVATE_FRAME_ORIGIN`，两者使用独立的 HTTPS 主机。公网登录框不能获得私网证明。私网应用需要私网登录框及对应的 WebAuthn 关联来源。每个应用后端只把[选中的登录框来源](https://authority-docs.seeridia.top/self-host/#embedded-host)填入 `SEER_FRAME_ORIGIN`。
+同页登录使用 Authority v0.2.0 或更高版本，配合版本一致的前后端 SDK（至少 0.2.0）。Web 和网关都要按需设置公网 `SEER_FRAME_ORIGIN` 和私网 `SEER_PRIVATE_FRAME_ORIGIN`，两者使用独立的 HTTPS 主机。公网登录框不能获得私网证明。私网应用需要私网登录框及对应的 WebAuthn 关联来源。每个应用后端只把[选中的登录框来源](https://authority-docs.seeridia.top/self-host/#embedded-host)填入 `SEER_FRAME_ORIGIN`。
 
 已有部署应先使用脱敏环境演练迁移，明确检查所有权限和撤销路径。文档入口位于 [apps/docs](apps/docs)，发布使用 GitHub Actions。请通过[私密安全入口](SECURITY.md)报告漏洞。

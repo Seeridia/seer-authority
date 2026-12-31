@@ -51,12 +51,12 @@ Read the [changelog](/releases). Back up configuration and data, rehearse migrat
 
 ## Initialize a new instance
 
-These commands target the [v0.2.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0) on Linux AMD64. Wait until the tag and assets are available. To build a reviewed source revision in the meantime, follow the [repository guide](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md).
+These commands target the [v0.2.1 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) on Linux AMD64. To build from source, follow the [repository guide](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md).
 
 Use an unprivileged account with Node.js 24, OpenSSL 3, Docker Engine 25+ and Compose 2.24+. Start in an empty directory. Replace the example with an HTTPS origin you control, without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/Seeridia/seer-authority.git
+git clone --branch v0.2.1 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
 ```
@@ -68,14 +68,14 @@ Run from the repository root with `curl`, `sha256sum` and an authenticated, read
 ```bash
 (
   set -eu
-  base=https://github.com/Seeridia/seer-authority/releases/download/v0.2.0
+  base=https://github.com/Seeridia/seer-authority/releases/download/v0.2.1
   mkdir -p dist/authority
   cd dist/authority
   for file in release.json SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
     curl -fLsS "$base/$file" -o "$file"
   done
-  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
-  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
+  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.1 --deny-self-hosted-runners
+  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.1 --deny-self-hosted-runners
   sha256sum -c SHA256SUMS
 )
 ```

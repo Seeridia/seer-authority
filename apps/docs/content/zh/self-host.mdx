@@ -51,12 +51,12 @@ npm run demo:blog
 
 ## 初始化新实例
 
-以下命令用于 Linux AMD64 上的 [v0.2.0 发行版](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.0)。等标签和附件齐备后再执行。若要提前从已审查的源码构建，按[仓库自托管指南](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md)操作。
+以下命令用于 Linux AMD64 上的 [v0.2.1 发行版](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1)。如需从源码构建，按[仓库自托管指南](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md)操作。
 
 使用非 root 用户，准备 Node.js 24、OpenSSL 3、Docker Engine 25+ 和 Compose 2.24+。从空目录开始，将示例地址替换为自己控制的 HTTPS 来源，不含路径或尾斜杠。服务入口默认使用 `access.` 加公开主机名。初始化生成 `deploy/.env` 和私有的 `deploy/.state/`，已有配置时会拒绝覆盖。
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/Seeridia/seer-authority.git
+git clone --branch v0.2.1 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
 ```
@@ -68,14 +68,14 @@ node deploy/setup.mjs --origin https://id.example.com
 ```bash
 (
   set -eu
-  base=https://github.com/Seeridia/seer-authority/releases/download/v0.2.0
+  base=https://github.com/Seeridia/seer-authority/releases/download/v0.2.1
   mkdir -p dist/authority
   cd dist/authority
   for file in release.json SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
     curl -fLsS "$base/$file" -o "$file"
   done
-  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
-  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.0 --deny-self-hosted-runners
+  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.1 --deny-self-hosted-runners
+  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.2.1 --deny-self-hosted-runners
   sha256sum -c SHA256SUMS
 )
 ```

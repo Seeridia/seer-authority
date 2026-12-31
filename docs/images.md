@@ -9,7 +9,7 @@ Use GitHub CLI with an authenticated read-only session. Set the version to the t
 ```sh
 set -eu
 repo=Seeridia/seer-authority
-version=v0.2.0
+version=v0.2.1
 gh release download "$version" --repo "$repo"
 for asset in release.json SHA256SUMS; do
   gh attestation verify "$asset" --repo "$repo" \
@@ -30,7 +30,7 @@ For offline installation, use `docker load --input seer-authority-linux-amd64.ta
 ```sh
 set -eu
 . ./images.env
-target=registry.example.org/identity/web:v0.2.0
+target=registry.example.org/identity/web:v0.2.1
 skopeo copy --preserve-digests "docker://$SEER_IMAGE" "docker://$target"
 skopeo inspect --raw "docker://$target" > manifest.json
 test "sha256:$(sha256sum manifest.json | cut -d ' ' -f 1)" = "${SEER_IMAGE##*@}"
