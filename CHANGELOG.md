@@ -1,5 +1,11 @@
 # Changes
 
+## [0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) · External sign-in connections
+
+- Add Google and configurable OpenID Connect providers. Administrators test a connection before enabling it and can restrict it to selected applications. QQ remains reserved.
+- Keep existing GitHub credentials, callback URLs and account bindings. Users can link another sign-in method after verifying their existing account. Matching emails never merge accounts.
+- Back up and rehearse the upgrade before applying migration `0016` and the matching grants. Restart any unfinished external authorization after the upgrade.
+
 ## [0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) · Console setup
 
 - Generate browser, backend and MCP setup instructions for SDK 0.5.0. The SDK guides and console now check the same recommended version.
