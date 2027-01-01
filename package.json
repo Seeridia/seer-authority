@@ -91,7 +91,7 @@
     "auth": "1.7.31",
     "drizzle-kit": "0.31.11",
     "embedded-postgres": "18.7.0-beta.19",
-    "esbuild": "0.25.12",
+    "esbuild": "0.28.2",
     "openid-client": "6.9.1",
     "postcss": "8.5.35",
     "tailwindcss": "4.3.5",
