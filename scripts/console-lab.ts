@@ -532,6 +532,9 @@ async function main() {
           await authority.auth.api.getSession({ headers: new Headers({ cookie: target.cookie }) }),
           null,
         );
+        // The list can refresh while the device and verification dialogs are still closing.
+        await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1);
+        await page.getByRole("dialog", { name: "用户详情" }).waitFor();
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "hidden" });
         mark("keyboard focus and stale write");
