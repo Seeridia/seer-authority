@@ -18,7 +18,7 @@ export function Brand({ size = "header" }: { size?: "full" | "header" | "compact
 }
 
 export function ThemeToggle() {
-  const { dark, setMode } = useAppearance();
+  const { dark, mode, setMode } = useAppearance();
   const label = dark ? "切换到浅色模式" : "切换到深色模式";
   return (
     <Button
@@ -26,6 +26,7 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       className="seer-theme-button"
+      disabled={!mode}
       aria-label={label}
       title={label}
       onClick={() => setMode(dark ? "light" : "dark")}

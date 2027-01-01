@@ -100,6 +100,7 @@ export function Row({
   trailing,
   href,
   onClick,
+  disabled,
   label,
 }: {
   icon: ReactNode;
@@ -109,6 +110,7 @@ export function Row({
   trailing?: ReactNode;
   href?: string;
   onClick?: () => void;
+  disabled?: boolean;
   label?: string;
 }) {
   const body = (
@@ -127,7 +129,13 @@ export function Row({
     );
   if (onClick)
     return (
-      <button type="button" className="ac-row" aria-label={label} onClick={onClick}>
+      <button
+        type="button"
+        className="ac-row"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+      >
         {body}
       </button>
     );

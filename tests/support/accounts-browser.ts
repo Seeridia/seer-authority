@@ -76,6 +76,7 @@ async function themes(page: Page, name: string) {
   if (account) {
     await navigate(page, "个人资料");
     await page.locator("main").getByRole("button", { name: /^外观/ }).click();
+    assert.equal(await button(page, "深色").getAttribute("aria-pressed"), "true");
     await button(page, "跟随系统").click();
     await page.goto(original);
   } else {

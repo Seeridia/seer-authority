@@ -206,7 +206,12 @@ export function AccountPortal({
     <Row
       icon={<Icon name="moon" />}
       title="外观"
-      detail={modes[preference.mode][0] + (preference.localOnly ? " · 仅此页生效" : "")}
+      detail={
+        preference.mode
+          ? modes[preference.mode][0] + (preference.localOnly ? " · 仅此页生效" : "")
+          : "正在读取…"
+      }
+      disabled={!preference.mode}
       onClick={() => present("appearance")}
     />
   );

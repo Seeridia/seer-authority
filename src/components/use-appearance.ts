@@ -16,7 +16,7 @@ export type Illustration = keyof typeof illustrations;
 export type Mode = "system" | "dark" | "light";
 
 export function useAppearance() {
-  const [mode, select] = useState<Mode>("system");
+  const [mode, select] = useState<Mode>();
   const [dark, setDark] = useState(false);
   const [visual, setVisual] = useState<Illustration>("a");
   const [fixed, pin] = useState(false);
@@ -43,7 +43,7 @@ export function useAppearance() {
         if (pinned) root.dataset.visual = theme;
       } catch {
         limit(true);
-        setDark(root.classList.contains("dark"));
+        apply("system");
       }
       setVisual(root.dataset.visual as Illustration);
     }
