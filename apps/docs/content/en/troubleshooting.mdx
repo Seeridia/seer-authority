@@ -3,14 +3,31 @@ title: Troubleshoot sign-in
 description: Locate the failing step. Keep secrets, verification codes, tokens and complete callback parameters private.
 ---
 
+<div className="task-links">
+
+- [Callback mismatch](#callback)
+- [Frame fails to open](#frame-check)
+- [Still signed out](#session-check)
+- [Denied or pending](#access-denied-or-under-review)
+- [Install fails](#install-fails)
+- [Service unavailable](#verification-unavailable)
+
+</div>
+
 <h2 id="callback"><span className="error-code">invalid_request</span> Callback URL mismatch</h2>
 
 Check that the client is enabled. Match the callback exactly. The request below has an extra trailing slash.
 
 ```text
-Registered    https://blog.example.org/auth/callback
-Requested     https://blog.example.org/auth/callback/
+Registered    https://blog.example.com/auth/callback
+Requested     https://blog.example.com/auth/callback/
 ```
+
+Check Blog’s environment in [registration](/manage#register-app). Compare the request’s `redirect_uri` with the backend’s `SEER_APP_URL` and mounted path. Correct the mismatch and start a fresh login. Upstream callbacks for GitHub and Google point to Authority, separately from the Blog callback.
+
+## Diagnose the result [#session-check]
+
+Request [`GET /auth/session`](/reference#response) from Blog’s own origin. If you receive HTML or a 404, check the [same-origin proxy](/quickstarts#route-requests-through-one-origin). For a 200 response inspect `status`. Only `authenticated` confirms a local session.
 
 | Symptom | Check |
 | --- | --- |
@@ -41,6 +58,12 @@ For FastAPI, check for Python 3.11+ and quote `'seer-authority[fastapi]'`. Run `
 ## Same-origin endpoints return 400 or 403
 
 For `invalid_origin` compare the browser Origin with `SEER_APP_URL`. Never forge Origin at the proxy. For a FastAPI `400 invalid_request` on session reads, check the trusted proxy's Host, scheme and path. The app must see the public HTTPS URL. A signed-out request to `/auth/session` should return `200` and `anonymous`.
+
+## The embedded frame fails to open [#frame-check]
+
+1. Check that the browser and backend use matching SDK versions with [embedded support](/embedded). For an older release, try popup sign-in in the [quickstart](/quickstarts#configure).
+2. Check the registered parent origin, such as `https://blog.example.com`, without a path. The backend’s `SEER_FRAME_ORIGIN` must point to a [separate frame host](/self-host#embedded-host). Verify the public or private listener and embedding permissions.
+3. Reload the backend configuration and start a fresh login from Blog. Closing the frame should leave the article open. After success, [read the session again](/reference#response) before resuming the task.
 
 ## Still anonymous after return
 

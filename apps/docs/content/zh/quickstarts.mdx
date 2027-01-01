@@ -5,6 +5,8 @@ description: 选择技术栈，在 Blog 登录并读取本站会话。
 
 <Quickstart />
 
+<section className="guide-more">
+
 矩阵仅列已收录的组合。第 5 步后的验证记录注明了测试版本和范围。使用 Spring Security 等现有登录库时，参见[标准 OIDC 与 Spring 实测](/oidc)。
 
 ## 配置同源代理
@@ -34,3 +36,5 @@ location ~ ^/(auth|api)/ {
 4. 取消弹窗后再让旧回调到达，确认没有新会话。禁用弹窗再试整页登录。退出本站后重新访问受保护接口，应该恢复 `401`。
 
 如在回调前失败，先核对[应用登记](/manage)。若已有登录界面但仍被拒，按[错误码排查](/troubleshooting)检查会话、账号映射与准入。
+
+</section>

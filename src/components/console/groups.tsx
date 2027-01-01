@@ -2,40 +2,64 @@
 
 import {
   AppWindow,
+  ArrowLeft,
   ArrowRight,
   ChevronRight,
   ChevronsUpDown,
   ContactRound,
   PenLine,
   Plus,
-  Search as SearchIcon,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Placeholder } from "@/components/ui/skeleton";
-import { api, explain, Loading, Nothing, Notice, useResource } from "@/components/workspace";
+import {
+  ApiIssue,
+  api,
+  explain,
+  Loading,
+  Nothing,
+  Notice,
+  ResourceAccessLost,
+  useResource,
+} from "@/components/workspace";
 import { membershipReview } from "@/lib/membership";
-import { Matrix, MatrixSkeleton } from "./application-pages";
-import { type Snapshot, TableList, verdict } from "./blocks";
+import { type Snapshot, useSnapshot, verdict } from "./blocks";
 import {
   AvatarName,
+  Choice,
   Details,
   fields,
-  Heading,
-  Hint,
   RowPlaceholders,
   Search,
+  Status,
   Task,
   Tile,
 } from "./common";
-import { type Command, type Group, groupLabel, type Page, short, type User } from "./model";
+import styles from "./directory.module.css";
+import {
+  accessEstimate,
+  accessLog,
+  currentMember,
+  groupForLink,
+  membershipImpact,
+} from "./directory-model";
+import {
+  type Command,
+  distinctLabel,
+  type Group,
+  groupLabel,
+  type Page,
+  short,
+  type User,
+} from "./model";
 import { useAdmin } from "./proof";
-import { Screen } from "./screen";
+import { DirectoryTabs, Screen } from "./screen";
 
 function applications(group: Group) {
   return (
@@ -43,81 +67,313 @@ function applications(group: Group) {
   );
 }
 
+function localExpiry(value: string) {
+  return new Date(value).toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  });
+}
+
+export function membershipTerm(user: User, key: string) {
+  if (user.expirations === undefined) return "有效期未知";
+  const expiry = user.expirations?.[key];
+  return expiry ? `临时成员 · ${localExpiry(expiry.until)} 到期` : "长期有效";
+}
+
+const accessTones = {
+  allow: "success",
+  deny: "destructive",
+  verify: "warning",
+  unknown: "muted",
+} as const;
+
+export function AccessSkeleton({ group = false }: { group?: boolean }) {
+  return (
+    <section className="adm-card">
+      <h2>{group ? "成员与应用" : "各应用的访问依据"}</h2>
+      <Placeholder className="sk-sub" />
+      <RowPlaceholders status />
+    </section>
+  );
+}
+
+export function ApplicationAccess({
+  user,
+  group,
+}: { user: User; group?: never } | { group: Group; user?: never }) {
+  const { refresh } = useAdmin();
+  const result = useSnapshot();
+  const data = result.data;
+  const section = useRef<HTMLElement>(null);
+  const ready = !!data;
+  useEffect(() => {
+    if (!ready || !section.current || !location.hash.startsWith("#application-access")) return;
+    const entry = document.getElementById(location.hash.slice(1));
+    const target = entry && section.current.contains(entry) ? entry : section.current;
+    const group = target.closest("details");
+    if (group) group.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }, [ready]);
+  const member = data && user && currentMember(data.people, user);
+  const people = group
+    ? (data?.people.filter((person) => person.groups.includes(group.key)) ?? [])
+    : member
+      ? [member]
+      : [];
+  const stale = group ? people.length !== group.members : !member;
+  return (
+    <Loading {...result} skeleton={<AccessSkeleton group={!!group} />}>
+      {data && (
+        <section
+          ref={section}
+          id="application-access"
+          tabIndex={-1}
+          className={`adm-card ${styles.access}`}
+        >
+          <div className="adm-between">
+            <h2>{group ? "成员与应用" : "各应用的访问依据"}</h2>
+            {user && (
+              <a className="adm-link" href={accessLog(user.id)}>
+                查看访问记录
+              </a>
+            )}
+          </div>
+          {stale ? (
+            <>
+              <p role="status">成员信息已变化，暂时无法判断。请刷新后核对。</p>
+              <Button variant="outline" disabled={result.refreshing} onClick={refresh}>
+                刷新成员信息
+              </Button>
+            </>
+          ) : !people.length || !data.apps.length ? (
+            <p className="adm-note">
+              {!people.length ? "添加成员后可查看各应用的预计结果。" : "暂无可供判断的应用。"}
+            </p>
+          ) : (
+            <>
+              <p className="adm-note">
+                按已发布策略预计，未指定网络和本次验证状态。
+                {group ? "展开应用可查看每位成员的依据。" : "实际登录请查看访问记录。"}
+              </p>
+              <div className={styles.estimates}>
+                {data.apps.map((app) => {
+                  const name = distinctLabel(app, data.apps) || app.id;
+                  const anchor = `application-access-${app.id}`;
+                  const rows = people.map((person) => ({
+                    person,
+                    ...accessEstimate(data.book, app, person),
+                  }));
+                  const results = () =>
+                    rows.map(({ person, verdict: value, reason }) => (
+                      <div className={styles.estimate} key={person.id}>
+                        <a
+                          id={group ? undefined : anchor}
+                          className={styles.subject}
+                          href={group ? `/admin/users/${person.id}` : `/admin/clients/${app.id}`}
+                        >
+                          {group ? person.name : name}
+                          {group && <small>{person.username || short(person.id)}</small>}
+                        </a>
+                        <Status tone={accessTones[value]}>{verdict[value]}</Status>
+                        <span className={styles.reason}>{reason}</span>
+                        <div className={styles.actions}>
+                          <a
+                            className="adm-link"
+                            href={`/admin/tests?${new URLSearchParams({ app: app.id, user: person.id })}`}
+                            aria-label={`测试访问 · ${person.username || person.name} · ${name}`}
+                          >
+                            测试访问
+                          </a>
+                          <a
+                            className="adm-link"
+                            href={accessLog(person.id, app.id, group?.key)}
+                            aria-label={`访问记录 · ${person.username || person.name} · ${name}`}
+                          >
+                            访问记录
+                          </a>
+                        </div>
+                      </div>
+                    ));
+                  if (!group) return <div key={app.id}>{results()}</div>;
+                  const counts = rows.reduce(
+                    (counts, row) => {
+                      counts[row.verdict]++;
+                      return counts;
+                    },
+                    { allow: 0, deny: 0, verify: 0, unknown: 0 },
+                  );
+                  return (
+                    <MemberResults
+                      key={app.id}
+                      anchor={anchor}
+                      name={name}
+                      counts={counts}
+                      render={results}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </Loading>
+  );
+}
+
+function MemberResults({
+  anchor,
+  name,
+  counts,
+  render,
+}: {
+  anchor: string;
+  name: string;
+  counts: Record<keyof typeof verdict, number>;
+  render: () => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary id={anchor}>
+        <strong>{name}</strong>
+        <small>
+          {(Object.keys(counts) as (keyof typeof counts)[])
+            .filter((key) => counts[key] > 0)
+            .map((key) => `${verdict[key]} ${counts[key]}`)
+            .join(" · ")}
+        </small>
+        <ChevronRight aria-hidden />
+      </summary>
+      {open && render()}
+    </details>
+  );
+}
+
 function MembershipImpact({
   person,
   review,
+  expiry,
 }: {
   person: Pick<User, "id" | "name">;
   review: ReturnType<typeof membershipReview>;
+  expiry: boolean;
 }) {
-  const { rows, results } = review;
+  const { rows, results, conflict } = review;
   const failed = results.filter((test) => !test.passed);
+  const { gained, lost, changes, unchanged } = membershipImpact(review);
+  function entry({ app, before, after, shadowed }: (typeof rows)[number]) {
+    return (
+      <div className={styles.impact} key={app.id}>
+        <a
+          className="adm-link"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={`/admin/tests?${new URLSearchParams({ app: app.id, user: person.id, network: "private", proof: "verified" })}`}
+        >
+          {app.name || app.id}
+          <span className="sr-only">（在新标签页测试当前策略）</span>
+        </a>
+        <span data-loss={lost.has(app.id)}>
+          {verdict[before.verdict]} → {verdict[after.verdict]}
+        </span>
+        <small>
+          {before.reason === after.reason ? after.reason : `${before.reason} → ${after.reason}`}
+        </small>
+        {!!shadowed.length && (
+          <>
+            <Notice danger message={shadowed.join(" ")} />
+            <a
+              className="adm-link"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`/admin/clients/${app.id}?tab=access`}
+            >
+              检查策略顺序<span className="sr-only">（新标签页）</span>
+            </a>
+          </>
+        )}
+      </div>
+    );
+  }
+  const next = expiry ? "到期后" : "调整后";
   return (
-    <div className="grid gap-3">
-      {rows
-        .filter((row) => row.gained || row.shadowed.length)
-        .map(({ app, before, after, gained, shadowed }) => (
-          <div key={app.id}>
-            <strong className={shadowed.length ? "text-destructive" : undefined}>
-              {person.name} · {app.name} · {verdict[before.verdict]} → {verdict[after.verdict]}
-            </strong>
-            {gained && <p>按当前测试条件，「{after.reason}」将允许访问。</p>}
-            {!!shadowed.length && (
-              <>
-                <Notice danger message={shadowed.join(" ")} />
-                <a className="adm-link" href={`/admin/clients/${app.id}?tab=access`}>
-                  检查策略顺序
-                </a>
-              </>
-            )}
-          </div>
-        ))}
+    <div className={styles.review}>
+      {conflict && (
+        <Notice
+          danger
+          message={
+            conflict === "policy_shadowed"
+              ? "此变更会使阻止规则失效。请先检查策略顺序。"
+              : "此变更会导致回归测试失败。请返回编辑。"
+          }
+        />
+      )}
+      <h2>{next}的访问变化</h2>
+      <small>
+        假设已连接私网并完成本次双重验证。
+        {expiry && "按当前策略模拟到期时移出此组，其他分组保持不变。"}
+      </small>
+      <p>
+        预计新增 {gained} 个应用的访问权限，失去 {lost.size} 个。
+      </p>
+      {changes.map(entry)}
+      {!!unchanged.length && (
+        <details className={styles.unchanged}>
+          <summary>访问结果与依据未变的应用（{unchanged.length}）</summary>
+          {unchanged.map(entry)}
+        </details>
+      )}
+      {!rows.length && <p>暂无可判断的应用。</p>}
       <h2>已保存的回归测试</h2>
       <p>
         {results.length
-          ? `${results.length - failed.length} 项通过，${failed.length} 项未通过。`
+          ? `按各自保存的条件检查，${results.length - failed.length} 项通过，${failed.length} 项未通过。`
           : "此用户暂无已保存的测试。"}
       </p>
       {failed.map((test) => (
         <div key={test.id}>
-          <a className="adm-link" href={`/admin/tests?case=${test.id}`}>
+          <a
+            className="adm-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={`/admin/tests?case=${test.id}`}
+          >
             {test.name}
+            <span className="sr-only">（新标签页）</span>
           </a>
           <p className="text-destructive">
-            {test.failedNow ? "调整后失败" : "调整前也未通过"} · 预期
+            {test.failedNow ? `${next}失败` : "调整前也未通过"} · 预期
             {verdict[test.expected]}，实际
             {verdict[test.verdict]} · {test.reason}
           </p>
         </div>
       ))}
-      <h2>各应用的访问依据</h2>
-      <small>下表假设用户已连接私网并通过本次验证。回归测试按各自保存的条件判断。</small>
-      <TableList
-        heads={["应用", "当前", "调整后", "依据"]}
-        empty="暂无可判断的应用。"
-        rows={rows.map(({ app, before, after }) => ({
-          id: app.id,
-          cells: [
-            <a key="app" href={`/admin/tests?app=${app.id}&user=${person.id}`}>
-              {app.name}
-            </a>,
-            verdict[before.verdict],
-            verdict[after.verdict],
-            after.reason,
-          ],
-        }))}
-      />
+      {!conflict && <small>尚未保存。确认后，如需验证身份，系统会提示你继续。</small>}
     </div>
   );
 }
 
-function useMembershipReview() {
-  const { confirm } = useAdmin();
+function useMembershipReview(discard: () => void) {
+  const { confirm, refresh } = useAdmin();
+  const onAccessLost = useContext(ResourceAccessLost);
   const [blocked, setBlocked] = useState<ReactNode>();
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  async function check(user: User, groups: string[], command: Command) {
+  function cancel() {
+    pending.current?.abort();
+    pending.current = null;
+    setBusy(false);
+  }
+  async function check(user: User, groups: string[], command: Command, expiry = false) {
+    if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -126,29 +382,70 @@ function useMembershipReview() {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      const person = data.people.find((p) => p.id === user.id);
-      if (
-        !person ||
-        person.version !== user.version ||
-        person.groups.length !== user.groups.length ||
-        person.groups.some((key) => !user.groups.includes(key))
-      ) {
-        setBlocked(<Notice danger message="成员信息已变化，请刷新后重新检查。" />);
+      const person = currentMember(data.people, user);
+      if (!person) {
+        setBlocked(
+          <>
+            <Notice danger message="成员信息已变化，请刷新后重新检查。" />
+            <Button
+              variant="outline"
+              onClick={() => {
+                setBlocked(undefined);
+                discard();
+                refresh();
+              }}
+            >
+              刷新成员信息
+            </Button>
+          </>,
+        );
         return;
       }
       const impact = membershipReview(data.book, data.apps, person, groups, data.tests);
       const review = (
         <>
           {command.review}
-          <MembershipImpact person={person} review={impact} />
+          <MembershipImpact person={person} review={impact} expiry={expiry} />
         </>
       );
       if (impact.conflict) setBlocked(review);
       else confirm({ ...command, review });
     } catch (error) {
-      if (!controller.signal.aborted) setBlocked(<Notice danger message={explain(error)} />);
+      if (controller.signal.aborted) return;
+      if (
+        onAccessLost &&
+        error instanceof ApiIssue &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        onAccessLost(error.detail.code);
+        return;
+      }
+      setBlocked(
+        <>
+          <Notice
+            danger
+            message={
+              error instanceof ApiIssue && error.detail.code === "unavailable"
+                ? "暂时无法加载访问策略，请重试。"
+                : explain(error)
+            }
+          />
+          <Button
+            variant="outline"
+            onClick={() => {
+              setBlocked(undefined);
+              void check(user, groups, command, expiry);
+            }}
+          >
+            重新检查
+          </Button>
+        </>,
+      );
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   }
   const close = () => setBlocked(undefined);
@@ -165,7 +462,7 @@ function useMembershipReview() {
       </DialogFooter>
     </Task>
   );
-  return { check, busy, problem };
+  return { check, busy, problem, cancel };
 }
 
 export function EditMembership({
@@ -177,7 +474,7 @@ export function EditMembership({
   groups: Group[];
   close: () => void;
 }) {
-  const { check, busy, problem } = useMembershipReview();
+  const { check, busy, problem } = useMembershipReview(close);
   const [selected, select] = useState(user.groups);
   const changed = groups.filter(
     (group) => selected.includes(group.key) !== user.groups.includes(group.key),
@@ -186,8 +483,10 @@ export function EditMembership({
   const oversized = selected.length > 100;
   const unknown = user.groups.some((key) => !groups.some((group) => group.key === key));
   function review() {
-    const affected = changed.flatMap((group) =>
-      group.clients.map((client) => client.name || client.id),
+    const affected = new Map(
+      changed.flatMap((group) =>
+        group.clients.map((client) => [client.id, client.name || client.id] as const),
+      ),
     );
     void check(user, selected, {
       title: "检查分组变更",
@@ -199,7 +498,7 @@ export function EditMembership({
             ["用户", user.name],
             ["原分组", names(user.groups)],
             ["调整为", names(selected)],
-            ["关联应用", affected.join("、") || "无"],
+            ["关联应用", [...affected.values()].join("、") || "无"],
           ]}
         />
       ),
@@ -236,11 +535,12 @@ export function EditMembership({
               <span className="adm-label">
                 <strong>{group.name}</strong>
                 <small>{applications(group)}</small>
+                {user.expirations?.[group.key] && <small>{membershipTerm(user, group.key)}</small>}
               </span>
             </FieldLabel>
             <Checkbox
               id={`check-${group.key}`}
-              disabled={selected.length >= 100 && !selected.includes(group.key)}
+              disabled={busy || (selected.length >= 100 && !selected.includes(group.key))}
               checked={selected.includes(group.key)}
               onCheckedChange={(checked) =>
                 select(checked ? [...selected, group.key] : selected.filter((k) => k !== group.key))
@@ -249,6 +549,14 @@ export function EditMembership({
           </Field>
         ))}
       </FieldSet>
+      {!groups.length && (
+        <p>
+          暂无权限组。
+          <a className="adm-link" href="/admin/groups">
+            管理权限组
+          </a>
+        </p>
+      )}
       {selected.length >= 100 && (
         <p role="alert">每位用户最多加入 100 个权限组。请取消勾选多余的组。</p>
       )}
@@ -257,7 +565,11 @@ export function EditMembership({
         <Button variant="outline" onClick={close}>
           取消
         </Button>
-        <Button disabled={busy || !changed.length || unknown || oversized} onClick={review}>
+        <Button
+          aria-disabled={busy}
+          disabled={!changed.length || unknown || oversized}
+          onClick={review}
+        >
           {busy ? "检查中…" : "检查变更"}
         </Button>
       </DialogFooter>
@@ -348,10 +660,18 @@ function MemberList({
   choose: (mode: "all" | "add") => void;
 }) {
   const { revision } = useAdmin();
-  const { check, busy, problem } = useMembershipReview();
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
   const [editing, setEditing] = useState<User>();
+  const { check, busy, problem, cancel } = useMembershipReview(() => setEditing(undefined));
+  function closeEditor() {
+    cancel();
+    setEditing(undefined);
+  }
+  function clearSearch() {
+    setQuery("");
+    setPages([]);
+  }
   const [limited, limit] = useState(true);
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -370,7 +690,7 @@ function MemberList({
     if (!editing || busy) return;
     const d = new Date(date);
     if (limited && !(d.getTime() > Date.now())) return warn("到期时间必须晚于当前时间。");
-    const when = limited ? d.toLocaleString("zh-CN", { timeZoneName: "short" }) : "长期有效";
+    const when = limited ? localExpiry(d.toISOString()) : "长期有效";
     void check(
       editing,
       limited ? editing.groups.filter((key) => key !== group.key) : editing.groups,
@@ -384,7 +704,8 @@ function MemberList({
             items={[
               ["成员", editing.name],
               ["权限组", group.name],
-              ["有效期", when],
+              ["原有效期", membershipTerm(editing, group.key)],
+              ["调整为", when],
               ...(limited && note.trim() ? [["备注", note.trim()] as [string, string]] : []),
             ]}
           />
@@ -398,7 +719,9 @@ function MemberList({
         },
         success: limited ? "已设置成员有效期。" : "已改为长期有效。",
         after: () => setEditing(undefined),
+        back: "返回编辑",
       },
+      limited,
     );
   }
   const add = mode === "add";
@@ -420,13 +743,14 @@ function MemberList({
     void check(person, groups, {
       title: add ? "添加成员？" : `将「${person.name}」移出「${group.name}」？`,
       summary: add
-        ? "加入后，用户可访问的应用可能变化。若失去访问资格，系统会撤回对应授权。平台角色不变。"
+        ? "新成员默认长期有效。添加后可设置有效期。若失去访问资格，系统会撤回对应授权。平台角色不变。"
         : "移出后，用户可访问的应用可能变化。若失去访问资格，系统会撤回对应授权。平台角色不变。",
       review: (
         <Details
           items={[
             ["用户", person.name],
             ["权限组", group.name],
+            ["有效期", add ? "长期有效" : membershipTerm(person, group.key)],
             ["关联应用", applications(group)],
           ]}
         />
@@ -444,130 +768,187 @@ function MemberList({
   const data = result.data;
   return (
     <>
-      {problem}
       {editing && (
         <Task
           open
-          close={() => setEditing(undefined)}
+          close={closeEditor}
           title="设置有效期"
-          description={editing.name + " / " + group.name}
+          description={`${editing.name} / ${group.name}`}
         >
-          <form className="grid gap-5" onSubmit={reviewTerm}>
-            <label className="grid gap-2">
-              有效期
-              <select
-                className="h-10 rounded-lg border px-3"
-                value={limited ? "date" : "never"}
-                onChange={(e) => limit(e.target.value === "date")}
-              >
-                <option value="date">指定日期和时间</option>
-                <option value="never">长期有效</option>
-              </select>
-            </label>
-            {limited && (
-              <>
-                <label htmlFor="member-until" className="grid gap-2">
-                  到期时间（{Intl.DateTimeFormat().resolvedOptions().timeZone}）
-                  <Input
-                    id="member-until"
-                    type="datetime-local"
-                    required
-                    value={date}
-                    onChange={(e) => {
-                      setDate(e.target.value);
-                      warn("");
-                    }}
-                  />
-                </label>
-                <label htmlFor="member-note" className="grid gap-2">
-                  备注（可选）
-                  <Input
-                    id="member-note"
-                    maxLength={128}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            {error && limited && <Notice message={error} danger />}
+          <form className="adm-form" onSubmit={reviewTerm}>
+            <FieldGroup className={styles.term}>
+              <Field>
+                <FieldLabel htmlFor="member-term">有效期</FieldLabel>
+                <Choice
+                  id="member-term"
+                  label="有效期"
+                  disabled={busy}
+                  value={limited ? "date" : "never"}
+                  onChange={(e) => limit(e.target.value === "date")}
+                  items={{ date: "指定日期和时间", never: "长期有效" }}
+                />
+                <small>当前为{membershipTerm(editing, group.key)}</small>
+              </Field>
+              {limited ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="member-until">
+                      到期时间（{Intl.DateTimeFormat().resolvedOptions().timeZone}）
+                    </FieldLabel>
+                    <Input
+                      id="member-until"
+                      type="datetime-local"
+                      required
+                      disabled={busy}
+                      aria-invalid={!!error}
+                      aria-describedby={error ? "member-error" : undefined}
+                      value={date}
+                      onChange={(e) => {
+                        setDate(e.target.value);
+                        warn("");
+                      }}
+                    />
+                    {error && (
+                      <p role="alert" id="member-error" className="text-destructive">
+                        {error}
+                      </p>
+                    )}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="member-note">备注（可选）</FieldLabel>
+                    <Input
+                      id="member-note"
+                      maxLength={128}
+                      disabled={busy}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                  </Field>
+                  <small>
+                    到期后，系统将按剩余权限组重新检查访问资格。查看影响不会立即移出成员。
+                  </small>
+                </>
+              ) : (
+                <small>
+                  {editing.expirations?.[group.key]
+                    ? "保存后将清除到期时间和备注。"
+                    : "该成员已经长期有效。"}
+                </small>
+              )}
+            </FieldGroup>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>
+              <Button type="button" variant="outline" onClick={closeEditor}>
                 取消
               </Button>
-              <Button disabled={busy} type="submit">
-                查看影响
+              <Button
+                aria-disabled={busy}
+                disabled={!limited && !editing.expirations?.[group.key]}
+                type="submit"
+              >
+                {busy ? "检查中…" : "查看影响"}
               </Button>
             </DialogFooter>
           </form>
         </Task>
       )}
+      {problem}
       <form
         method="post"
-        className={preview ? "adm-wide" : undefined}
+        autoComplete="off"
+        key={query}
         onSubmit={(e) => {
           e.preventDefault();
+          if (busy) return;
           setQuery(fields(e.currentTarget).q?.trim() ?? "");
           setPages([]);
         }}
       >
         <Search
           label={add ? "查找用户" : "查找组内成员"}
-          placeholder="姓名、用户名或邮箱"
+          placeholder={add ? "姓名、用户名或邮箱" : "查找组内成员"}
           submit="查找"
+          disabled={busy}
+          defaultValue={query}
           onChange={(e) => {
-            if (!e.target.value) {
-              setQuery("");
-              setPages([]);
-            }
+            if (!e.target.value) clearSearch();
           }}
         />
       </form>
+      {busy && !editing && (
+        <div className="adm-between">
+          <span role="status">正在检查成员变更…</span>
+          <button className="adm-link" type="button" onClick={cancel}>
+            取消检查
+          </button>
+        </div>
+      )}
       <Loading {...result} skeleton={<RowPlaceholders people />}>
         {data &&
           (!data.items.length ? (
-            <Nothing title={query ? "没有匹配的用户" : "暂无成员"} />
+            <div className={styles.empty}>
+              <Nothing title={query ? "没有匹配的用户" : add ? "暂无可添加的用户" : "暂无成员"} />
+              {query && (
+                <Button variant="outline" onClick={clearSearch}>
+                  清空搜索
+                </Button>
+              )}
+            </div>
           ) : (
-            <div className="adm-rows adm-member-rows">
+            <div className={`adm-rows ${styles.members}`}>
               {data.items.map((user) => {
-                const included = add && user.groups.includes(group.key);
+                const included = user.groups.includes(group.key);
                 const expiry = user.expirations?.[group.key];
                 return (
                   <div className="adm-row" key={user.id}>
                     <a href={`/admin/users/${user.id}`} className="adm-grow">
-                      <AvatarName name={user.name} subtitle={user.username ?? short(user.id)} />
+                      <AvatarName
+                        name={user.name}
+                        subtitle={
+                          <>
+                            {user.username || short(user.id)}
+                            {included && (
+                              <span className={styles.termLabel} data-temporary={!!expiry}>
+                                {membershipTerm(user, group.key)}
+                              </span>
+                            )}
+                          </>
+                        }
+                      />
                     </a>
-                    {!add && (
+                    <div className={styles.actions}>
+                      {!add && (
+                        <button
+                          type="button"
+                          className="adm-link"
+                          disabled={busy || result.refreshing || user.expirations === undefined}
+                          aria-label={`${user.name} · 设置有效期`}
+                          onClick={() => editTerm(user)}
+                        >
+                          {expiry ? "改有效期" : "设置有效期"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="adm-link"
-                        disabled={busy}
-                        aria-label={user.name + " · 设置有效期"}
-                        onClick={() => editTerm(user)}
+                        data-danger={!add}
+                        aria-disabled={busy}
+                        disabled={(add && included) || result.refreshing}
+                        onClick={() => change(user)}
                       >
-                        {expiry
-                          ? new Date(expiry.until).toLocaleDateString("zh-CN") + " 到期"
-                          : "有效期"}
+                        {add ? (
+                          included ? (
+                            "已加入"
+                          ) : (
+                            "添加"
+                          )
+                        ) : (
+                          <>
+                            <span className="adm-wide">移出权限组</span>
+                            <span className="adm-narrow">移除</span>
+                          </>
+                        )}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="adm-link"
-                      data-danger={!add}
-                      disabled={included || busy}
-                      onClick={() => change(user)}
-                    >
-                      {included ? (
-                        "已加入"
-                      ) : add ? (
-                        "添加"
-                      ) : (
-                        <>
-                          <span className="adm-wide">移出权限组</span>
-                          <span className="adm-narrow">移除</span>
-                        </>
-                      )}
-                    </button>
+                    </div>
                   </div>
                 );
               })}
@@ -575,24 +956,17 @@ function MemberList({
           ))}
       </Loading>
       {preview ? (
-        <div className="adm-between adm-member-more">
-          <button className="adm-link adm-narrow" type="button" onClick={() => choose("all")}>
-            <SearchIcon />
-            查找成员
-          </button>
-          <button className="adm-link" type="button" onClick={() => choose("all")}>
-            <ArrowRight />
-            <span className="adm-wide">查看完整名单</span>
-            <span className="adm-narrow">完整名单</span>
-          </button>
-        </div>
+        <button className="adm-link" type="button" disabled={busy} onClick={() => choose("all")}>
+          查看完整名单
+          <ArrowRight aria-hidden />
+        </button>
       ) : (
         <>
-          {(!!pages.length || data?.nextCursor) && (
+          {data && (!!pages.length || data.nextCursor) && (
             <div className="adm-between">
               <Button
                 variant="outline"
-                disabled={!pages.length}
+                disabled={busy || !pages.length}
                 onClick={() => setPages(pages.slice(0, -1))}
               >
                 上一页
@@ -600,7 +974,7 @@ function MemberList({
               <span>第 {pages.length + 1} 页</span>
               <Button
                 variant="outline"
-                disabled={!data?.nextCursor}
+                disabled={busy || !data.nextCursor}
                 onClick={() => {
                   if (data?.nextCursor) setPages([...pages, data.nextCursor]);
                 }}
@@ -610,7 +984,12 @@ function MemberList({
             </div>
           )}
           {!add && (
-            <button className="adm-link" type="button" onClick={() => choose("add")}>
+            <button
+              className="adm-link"
+              type="button"
+              disabled={busy}
+              onClick={() => choose("add")}
+            >
               <Plus />
               添加成员
             </button>
@@ -638,94 +1017,113 @@ function GroupList({
     <>
       <Search
         label="搜索权限组"
-        placeholder="组名称或组标识"
+        placeholder="搜索名称或组标识"
         value={query}
         onChange={(e) => filter(e.target.value)}
       />
-      <div className="adm-group-list">
-        {visible.map((g) => {
-          return (
+      {visible.length ? (
+        <div className={styles.groupList}>
+          <div aria-hidden="true">
+            <span>权限组</span>
+            <span>成员</span>
+            <span>应用引用</span>
+          </div>
+          {visible.map((g) => (
             <button
               type="button"
-              className="adm-row"
               key={g.key}
               aria-pressed={current?.key === g.key}
               onClick={() => select(g.key)}
-              title={g.key}
             >
-              <Tile
-                icon={g.clients.length ? AppWindow : ContactRound}
-                tone={g.clients.length ? "info" : "muted"}
-              />
               <span className="adm-label">
                 <strong>{g.name}</strong>
-                <small>{g.members} 位成员</small>
+                <small>{g.key}</small>
               </span>
-              <ChevronRight />
+              <span>{g.members} 人</span>
+              <span>
+                {g.clients.length} 个<span className="sr-only">应用</span>
+              </span>
+              <ChevronRight aria-hidden />
             </button>
-          );
-        })}
-        {!visible.length && <Nothing title="没有匹配的权限组" />}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className={styles.empty}>
+          <Nothing title="没有匹配的权限组" />
+          <Button variant="outline" onClick={() => filter("")}>
+            清空搜索
+          </Button>
+        </div>
+      )}
     </>
   );
 }
 
 export function Groups() {
-  const { revision } = useAdmin();
+  const { revision, message } = useAdmin();
   const params = useSearchParams();
   const result = useResource<{ items: Group[] }>("admin/groups", revision);
   const [mode, setMode] = useState<"new" | "rename" | "all" | "add" | "switch">();
   const groups = result.data?.items;
-  const current = groups?.find((group) => group.key === params.get("group")) ?? groups?.[0];
+  const current = groups && groupForLink(groups, params);
   const close = () => setMode(undefined);
   function select(key: string) {
     window.history.replaceState(null, "", `/admin/groups?group=${encodeURIComponent(key)}`);
     close();
   }
-  const create = () => setMode("new");
-  const rename = () => setMode("rename");
   const showMembers = mode === "all" || mode === "add";
-  const clientId = current?.clients[0]?.id;
-  const link =
-    clientId && current?.clients.length === 1 ? `/admin/clients/${clientId}` : "/admin/clients";
   return (
-    <Screen page="groups">
-      <Heading title="权限组" mobile>
-        <Button onClick={create}>
+    <Screen page="groups" title="权限组">
+      <div className="adm-between flex-wrap">
+        <DirectoryTabs page="groups" />
+        <Button variant="outline" onClick={() => setMode("new")}>
           <Plus data-icon="inline-start" />
           新建权限组
         </Button>
-      </Heading>
+      </div>
       <Loading {...result} skeleton={<GroupsSkeleton />}>
-        {groups &&
-          (!current ? (
-            <Nothing title="暂无权限组" hint="新建权限组后可添加成员。" />
-          ) : (
-            <div className="adm-split adm-group-split">
-              <div className="adm-stack adm-wide">
-                <section className="adm-card">
-                  <div className="adm-between">
-                    <h2>全部权限组</h2>
-                    <span>{groups.length} 个</span>
-                  </div>
-                  <GroupList groups={groups} current={current} select={select} />
-                </section>
-                <Hint title="先检查访问影响" href="/admin/deliveries" label="查看操作与通知">
-                  调整成员可能改变用户能访问的应用。保存前请核对各应用的判断结果，保存后可跟踪撤权通知。
-                </Hint>
-              </div>
-              <div className="adm-stack">
-                <section className="adm-card adm-selected-group">
+        {groups && (current || !result.refreshing) && (
+          <div className={current ? styles.groupLayout : "adm-stack"}>
+            {!current && (
+              <section className={`adm-card ${styles.empty}`}>
+                {params.has("group") ? (
+                  <>
+                    <Nothing
+                      title="未找到此权限组"
+                      hint="链接无效或权限组已不存在。请从目录重新选择。"
+                    />
+                    <a className="adm-link" href="/admin/groups">
+                      查看全部权限组
+                    </a>
+                  </>
+                ) : (
+                  <Nothing title="暂无权限组" hint="新建权限组后可添加成员。" />
+                )}
+              </section>
+            )}
+            {!!groups.length && (
+              <section className={`adm-card ${current ? "adm-wide" : ""}`}>
+                <div className="adm-between">
+                  <h2>全部权限组</h2>
+                  <small>{groups.length} 个</small>
+                </div>
+                <GroupList groups={groups} current={current} select={select} />
+                <a className="adm-link" href="/admin/users">
+                  <ArrowLeft aria-hidden />
+                  查看全部用户
+                </a>
+              </section>
+            )}
+            {current && (
+              <div className="adm-stack" key={current.key}>
+                <section className={`adm-card adm-selected-group ${styles.groupSummary}`}>
                   <div className="adm-between">
                     <div className="adm-label">
                       <h2 title={current.key}>{current.name}</h2>
-                      <small>{current.members} 位成员</small>
+                      <small>
+                        {current.members} 位成员 · {current.clients.length} 个应用引用
+                      </small>
                     </div>
-                    <Button variant="outline" onClick={rename} className="adm-wide">
-                      <PenLine data-icon="inline-start" />
-                      重命名
-                    </Button>
                     <Button
                       variant="outline"
                       onClick={() => setMode("switch")}
@@ -734,48 +1132,67 @@ export function Groups() {
                       <ChevronsUpDown data-icon="inline-start" />
                       切换权限组
                     </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setMode("rename")}
+                      className="adm-wide"
+                    >
+                      <PenLine data-icon="inline-start" />
+                      重命名
+                    </Button>
                   </div>
-                  <div className="adm-rows">
-                    <div className="adm-wide adm-row">
-                      <AppWindow />
-                      <span>关联应用</span>
-                      <strong className="adm-grow">{applications(current)}</strong>
-                      <a className="adm-link" href={link}>
-                        <ArrowRight />
-                        应用管理
-                      </a>
-                    </div>
-                    <a className="adm-row adm-narrow" href={link}>
-                      <Tile icon={AppWindow} tone="info" />
-                      <span className="adm-label">
-                        <strong>关联应用</strong>
-                        <small>{applications(current)}</small>
-                      </span>
-                      <ChevronRight />
-                    </a>
-                    <button type="button" className="adm-row adm-narrow" onClick={rename}>
-                      <Tile icon={PenLine} />
-                      <span className="adm-label">重命名权限组</span>
-                      <ChevronRight />
+                  <div className={styles.references}>
+                    <AppWindow aria-hidden />
+                    {current.clients.length ? (
+                      current.clients.map((client) => (
+                        <a
+                          key={client.id}
+                          className="adm-link"
+                          href={`/admin/clients/${client.id}?tab=access`}
+                        >
+                          {client.name || short(client.id)}
+                          {!client.enabled && "（已停用）"}
+                        </a>
+                      ))
+                    ) : (
+                      <small>暂无关联应用</small>
+                    )}
+                    <button
+                      type="button"
+                      className="adm-link adm-end adm-narrow"
+                      onClick={() => setMode("rename")}
+                    >
+                      重命名
                     </button>
                   </div>
                 </section>
-                <Matrix group={current.key} />
-                <section className="adm-card adm-members">
+                <section className="adm-card">
                   <div className="adm-between">
                     <h2>组内成员</h2>
-                    <button type="button" className="adm-link" onClick={() => setMode("add")}>
+                    <Button onClick={() => setMode("add")}>
+                      <Plus data-icon="inline-start" />
                       添加成员
-                    </button>
+                    </Button>
                   </div>
-                  <MemberList key={current.key} group={current} mode="preview" choose={setMode} />
+                  <MemberList group={current} mode="preview" choose={setMode} />
                 </section>
+                <ApplicationAccess group={current} />
+                <a className="adm-link" href="/admin/deliveries">
+                  查看操作与通知
+                  <ArrowRight aria-hidden />
+                </a>
               </div>
-            </div>
-          ))}
+            )}
+          </div>
+        )}
       </Loading>
       {(mode === "new" || (mode === "rename" && current)) && (
-        <GroupEditor group={mode === "new" ? undefined : current} close={close} done={select} />
+        <GroupEditor
+          key={mode === "new" ? "new" : current?.key}
+          group={mode === "new" ? undefined : current}
+          close={close}
+          done={select}
+        />
       )}
       {current && groups && (
         <Task open={mode === "switch"} close={close} title="切换权限组">
@@ -785,7 +1202,8 @@ export function Groups() {
       {current && showMembers && (
         <Task open close={close} title={mode === "add" ? "添加成员" : "全部组成员"}>
           <Details items={[["所选组", `${current.name} · ${current.members} 位成员`]]} />
-          <MemberList key={mode} group={current} mode={mode} choose={setMode} />
+          {message && <Notice message={message.text} reference={message.reference} />}
+          <MemberList key={`${current.key}.${mode}`} group={current} mode={mode} choose={setMode} />
           <DialogFooter>
             <Button onClick={close}>关闭</Button>
           </DialogFooter>
@@ -797,14 +1215,14 @@ export function Groups() {
 
 function GroupsSkeleton() {
   return (
-    <div className="adm-split adm-group-split">
+    <div className={styles.groupLayout}>
       <section className="adm-card adm-wide">
         <h2>全部权限组</h2>
         <Placeholder className="sk-field" />
         <RowPlaceholders />
       </section>
       <div className="adm-stack">
-        <section className="adm-card adm-selected-group">
+        <section className={`adm-card ${styles.groupSummary}`}>
           <div className="adm-between">
             <div className="adm-label">
               <h2>
@@ -816,33 +1234,17 @@ function GroupsSkeleton() {
             </div>
             <Placeholder className="sk-action" />
           </div>
-          <div className="adm-rows">
-            <div className="adm-row adm-wide">
-              <Placeholder className="sk-icon" />
-              <span>关联应用</span>
-              <span className="adm-grow">
-                <Placeholder />
-              </span>
-              <Placeholder className="sk-tag" />
-            </div>
-            <div className="adm-row adm-narrow">
-              <Placeholder className="adm-tile" />
-              <span className="adm-label">
-                <strong>关联应用</strong>
-                <small>
-                  <Placeholder />
-                </small>
-              </span>
-              <Placeholder className="sk-icon" />
-            </div>
-            <div className="adm-row adm-narrow">
-              <Placeholder className="adm-tile" />
-              <span className="adm-label">重命名权限组</span>
-              <Placeholder className="sk-icon" />
-            </div>
-          </div>
+          <Placeholder className="sk-sub" />
         </section>
-        <MatrixSkeleton />
+        <section className="adm-card">
+          <div className="adm-between">
+            <h2>组内成员</h2>
+            <Placeholder className="sk-action" />
+          </div>
+          <Placeholder className="sk-field" />
+          <RowPlaceholders people />
+        </section>
+        <AccessSkeleton group />
       </div>
     </div>
   );

@@ -18,7 +18,7 @@ async function navigate(page: Page, label: string) {
   if ((page.viewportSize()?.width ?? 0) <= 940) {
     await button(page, "打开导航").click();
     await page.getByRole("dialog").getByRole("link", { name: label, exact: true }).click();
-  } else await page.locator(".ac-top").getByRole("link", { name: label, exact: true }).click();
+  } else await page.locator(".ws-sidebar").getByRole("link", { name: label, exact: true }).click();
 }
 
 async function passwordLogin(page: Page, identifier: string, phrase: string) {
@@ -63,7 +63,7 @@ async function themes(page: Page, name: string) {
   const original = page.url();
   if (account) {
     await navigate(page, "个人资料");
-    await page.getByRole("button", { name: /^外观/ }).click();
+    await page.locator("main").getByRole("button", { name: /^外观/ }).click();
     await button(page, "深色").click();
     await page.goto(original);
   } else {
@@ -75,7 +75,7 @@ async function themes(page: Page, name: string) {
   await safeScreenshot(page, `${name}-dark`);
   if (account) {
     await navigate(page, "个人资料");
-    await page.getByRole("button", { name: /^外观/ }).click();
+    await page.locator("main").getByRole("button", { name: /^外观/ }).click();
     await button(page, "跟随系统").click();
     await page.goto(original);
   } else {
@@ -88,10 +88,7 @@ async function themes(page: Page, name: string) {
 async function checkArtwork(page: Page) {
   const received = await page.evaluate(async () => {
     const phone = innerWidth <= 800;
-    const account = location.pathname.startsWith("/account/");
-    const node = document.querySelector(
-      account ? ".ac-art" : phone ? ".auth-middle" : ".auth-landscape",
-    );
+    const node = document.querySelector(phone ? ".auth-middle" : ".auth-landscape");
     if (!node) return;
     const style = getComputedStyle(node, phone ? "::before" : null);
     const url = style.backgroundImage.match(/url\("([^"]+)"\)/)?.[1];
@@ -100,7 +97,7 @@ async function checkArtwork(page: Page) {
     img.src = url;
     await img.decode();
     const visual = document.documentElement.dataset.visual;
-    const path = `/visuals/${visual}${account || phone ? "-wide" : ""}.svg`;
+    const path = `/visuals/${visual}${phone ? "-wide" : ""}.svg`;
     const item = performance.getEntriesByName(url)[0] as PerformanceResourceTiming | undefined;
     return {
       local: new URL(url).pathname === path,
@@ -159,7 +156,7 @@ async function confirmPassword(page: Page, value: string, submit: string) {
 
 async function overview(page: Page, lab: Lab) {
   await page.waitForURL((url) => url.origin === lab.origin && url.pathname === "/account/overview");
-  await page.locator(".ac-hero h1 bdi").filter({ hasText: /\S/ }).waitFor();
+  await page.locator(".ac-hero h2 bdi").filter({ hasText: /\S/ }).waitFor();
   if ((page.viewportSize()?.width ?? 0) <= 700) await link(page, "设备与会话").waitFor();
   else if (await button(page, "打开导航").isVisible()) await link(page, "编辑个人资料").waitFor();
   else await link(page, "首页").and(page.locator('[aria-current="page"]')).waitFor();
@@ -197,6 +194,70 @@ async function otp(
   assert.ok(await verify.isEnabled());
 }
 
+async function checkResend(
+  browser: Browser,
+  lab: Lab,
+  mail: Awaited<ReturnType<typeof startMailCapture>>,
+) {
+  const page = await browser.newPage({ viewport: mobile });
+  page.setDefaultTimeout(6500);
+  try {
+    // Advance only the visible countdown. The isolated issuer and SMTP server
+    // keep their own clocks, and no code is written to the system clipboard.
+    await page.clock.install();
+    await page.goto(lab.origin + "/sign-in");
+    const address = page.locator("#address");
+    const email = "resend@example.test";
+    const code = page.locator("#code");
+    const verify = button(page, "验证并继续");
+    await address.fill(email);
+    await button(page, "发送验证码").click();
+    await code.waitFor();
+    const first = await mail.waitFor(email, "otp", 10000);
+    await code.focus();
+    await code.evaluate((node, value) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", value.slice(0, 3) + " " + value.slice(3));
+      node.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, first.code);
+    await page.locator("#code:enabled").waitFor();
+    assert.ok((await code.inputValue()) === first.code);
+    assert.ok(await verify.isEnabled());
+    assert.ok(await page.getByRole("button", { name: /秒后可重发/ }).isDisabled());
+    await page.clock.fastForward(61_000);
+    await button(page, "重新发送验证码").click();
+    await page.getByText(/已重新发送/).waitFor();
+    await mail.waitFor(email, "otp", 10000);
+    assert.ok(!(await code.inputValue()));
+    assert.ok(await verify.isDisabled());
+    await safeScreenshot(page, "email-resent");
+    await button(page, "换个邮箱").click();
+    await address.waitFor();
+    assert.equal(await address.inputValue(), email);
+    assert.equal(await code.count(), 0);
+    assert.ok(await page.getByRole("button", { name: /秒后可重发/ }).isDisabled());
+    const other = "another-address@example.test";
+    await address.fill(other);
+    await button(page, "发送验证码").click();
+    await code.waitFor();
+    const latest = await mail.waitFor(other, "otp", 10000);
+    assert.ok(!(await code.inputValue()));
+    await code.focus();
+    await page.keyboard.insertText(latest.code);
+    assert.ok(await verify.isEnabled());
+    assert.ok((await code.inputValue()) === latest.code);
+    await button(page, "换个邮箱").click();
+    await address.waitFor();
+    console.log(
+      "PASS mobile email OTP paste, explicit submit, cooldown, resend reset and address change",
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 export async function accountBrowser(
   browser: Browser,
   lab: Lab,
@@ -214,16 +275,24 @@ export async function accountBrowser(
 
   context.on("weberror", (e) => errors.push(e.error().name));
   try {
+    phase("email OTP paste, resend and change of address");
+    await checkResend(browser, lab, mail);
     phase("signup form");
     const start = await page.goto(`${lab.origin}/sign-in`);
     assert.equal(start?.status(), 200);
+    await page.getByRole("heading", { level: 1, name: "登录或注册", exact: true }).waitFor();
     await button(page, "使用用户名和密码").waitFor();
     await button(page, "使用 GitHub 继续").waitFor();
     await page.getByText(/自动注册 SEER 账户/).waitFor();
+    await page.getByText(/邮箱相同也不会合并/).waitFor();
+    await page.locator("#address").fill(email);
     await button(page, "关联已有账号").click();
-    await button(page, "关联 GitHub").waitFor();
+    await button(page, "关联 GitHub").and(page.locator(":focus")).waitFor();
     await button(page, "返回登录").click();
     await page.locator("#address:enabled").waitFor();
+    await button(page, "关联已有账号").and(page.locator(":focus")).waitFor();
+    assert.ok((await page.locator("#address").inputValue()) === email);
+    await page.locator("#address").clear();
     await page.evaluate(() => document.fonts.ready);
     console.log("PASS mobile landscape", await checkArtwork(page), "bytes");
     for (const [name, size] of [
@@ -238,9 +307,12 @@ export async function accountBrowser(
         (node) => node.getBoundingClientRect().y,
       );
       await button(page, "使用用户名和密码").click();
+      await page.locator("#email:enabled:focus").waitFor();
+      await page.locator("#email").fill(username);
       await page.locator("#password").fill(phrase);
       await button(page, "返回").click();
       await page.locator("#password").waitFor({ state: "detached" });
+      await button(page, "使用用户名和密码").and(page.locator(":focus")).waitFor();
       await button(page, "使用通行密钥").waitFor();
       await page.evaluate(() => document.fonts.ready);
       const endY = await button(page, "使用通行密钥").evaluate(
@@ -248,7 +320,11 @@ export async function accountBrowser(
       );
       assert.ok(Math.abs(startY - endY) < 2, `${name} login methods moved after returning`);
       await button(page, "使用用户名和密码").click();
+      await page.locator("#email:enabled:focus").waitFor();
+      assert.ok((await page.locator("#email").inputValue()) === username);
       assert.ok((await page.locator("#password").inputValue()) === "");
+      assert.equal(await page.locator("#password").getAttribute("type"), "password");
+      await page.locator("#email").clear();
       await safeScreenshot(page, `password-${name}`);
       await button(page, "返回").click();
     }
@@ -261,10 +337,12 @@ export async function accountBrowser(
     const { ticket } = await (await dispatch).json();
     assert.ok(typeof ticket === "string");
     await page.getByRole("heading", { name: "查看邮箱" }).waitFor();
+    await page.locator("#code:enabled:focus").waitFor();
     const confirmation = await mail.waitFor(email, "otp", 10000);
     await otp(page, "code", confirmation.code, "验证并继续");
     await button(page, "验证并继续").click();
     await page.getByRole("heading", { name: "设置用户名" }).waitFor();
+    await page.locator("#username:enabled:focus").waitFor();
     assert.equal(await page.locator("#password").count(), 0);
     await safeScreenshot(page, "register-mobile");
     await page.locator("#username").fill(username);
@@ -272,7 +350,7 @@ export async function accountBrowser(
     await button(page, "创建账户").click();
     await button(page, "进入个人中心").click();
     await overview(page, lab);
-    await page.getByText(`@${username}`, { exact: true }).waitFor();
+    await page.locator(".ac-hero").getByText(`@${username}`, { exact: true }).waitFor();
     const replay = await page.evaluate(
       async (body) => {
         const response = await fetch("/api/v1/identity/email/verify", {
@@ -294,10 +372,15 @@ export async function accountBrowser(
     await page.waitForURL(`${lab.origin}/sign-in`);
     await passwordLogin(page, username, phrase);
     await overview(page, lab);
+    await button(page, "切换账户").click();
+    await button(page, "取消").and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Escape");
+    await button(page, "切换账户").and(page.locator(":focus")).waitFor();
     await themes(page, "account-mobile");
     await page.setViewportSize(desktop);
     await page.getByRole("heading", { name: "最近活动", exact: true }).waitFor();
-    await checkArtwork(page);
+    assert.equal(await page.locator(".ac-art").count(), 0);
+    await page.getByRole("navigation", { name: "账户快捷操作" }).getByText("设备与会话").waitFor();
     await themes(page, "account-desktop");
     phase("personal profile, applications and activity");
     await portalSettings(page, lab, username);
@@ -316,8 +399,15 @@ export async function accountBrowser(
     await button(page, "管理授权 Blog").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(/账户标识.*名称和头像/).waitFor();
+    await button(page, "撤回授权").click();
+    await dialog.getByText(/所有设备.*应用内可能仍保持登录.*其他应用不受影响/).waitFor();
+    await button(page, "确认撤回").waitFor();
+    await button(page, "取消").click();
+    await dialog.getByText(/账户标识.*名称和头像/).waitFor();
+    await button(page, "撤回授权").waitFor();
     await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
     await dialog.waitFor({ state: "detached" });
+    await button(page, "管理授权 Blog").waitFor();
     console.log(
       "PASS new device login alert delivered over TLS, reader consent preserved after logout",
     );
@@ -395,41 +485,201 @@ export async function accountBrowser(
   }
 }
 
+async function editProfile(page: Page, lab: Lab) {
+  const name = page.locator("#display-name");
+  const save = button(page, "保存");
+  const updated = page.getByText("个人资料已更新。");
+  const endpoint = `${lab.origin}/api/v1/me/profile`;
+
+  // Losing the request and the reconciliation read should keep the draft.
+  await name.fill("保留本页输入");
+  await page.route(endpoint, (route) => route.abort(), { times: 2 });
+  await save.click();
+  const reconcile = button(page, "核对保存结果");
+  await reconcile.waitFor();
+  assert.equal(await name.inputValue(), "保留本页输入");
+  assert.ok(await save.isDisabled());
+  await reconcile.click();
+  await page.getByText(/已保留你的输入/).waitFor();
+  assert.equal(await name.inputValue(), "保留本页输入");
+  assert.ok(await save.isEnabled());
+
+  // A successful write whose response is lost must not be sent twice.
+  // Use the lab browser's .test resolver for the actual write. Drop its
+  // acknowledgement only after the issuer has committed the transaction.
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await send(input, init);
+      if (init?.method === "PATCH" && new URL(response.url).pathname === "/api/v1/me/profile") {
+        window.fetch = send;
+        throw new TypeError("Connection interrupted after save");
+      }
+      return response;
+    };
+  });
+  const requests: string[] = [];
+  const record = (request: import("@playwright/test").Request) => {
+    if (request.url() === endpoint) requests.push(request.method());
+  };
+  page.on("request", record);
+  await save.click();
+  await updated.waitFor();
+  page.off("request", record);
+  assert.deepEqual(requests, ["PATCH", "GET"]);
+  assert.ok(await save.isDisabled());
+
+  const peer = await page.context().newPage();
+  peer.setDefaultTimeout(6500);
+  try {
+    const concurrent = async (remote: string, local: string) => {
+      await peer.goto(page.url());
+      await name.fill(local);
+      await peer.locator("#display-name").fill(remote);
+      await button(peer, "保存").click();
+      await peer.getByText("个人资料已更新。").waitFor();
+      await save.click();
+      await button(page, "保留我的输入").and(page.locator(":focus")).waitFor();
+      await page.locator("main bdi").filter({ hasText: remote }).first().waitFor();
+      assert.equal(await name.inputValue(), local);
+      assert.ok(await save.isDisabled());
+    };
+    await concurrent("其他窗口", "第一份草稿");
+    await button(page, "采用最新值").click();
+    assert.equal(await name.inputValue(), "其他窗口");
+    assert.ok(await save.isDisabled());
+    await concurrent("另一次更改", "个人中心测试");
+    await button(page, "保留我的输入").click();
+    assert.equal(await name.inputValue(), "个人中心测试");
+    await save.click();
+    await updated.waitFor();
+    assert.ok(await save.isDisabled());
+  } finally {
+    await peer.close();
+  }
+  console.log(
+    "PASS profile draft after interrupted write and read, lost acknowledgement, both same-field conflict choices",
+  );
+}
+
+async function captureProfile(page: Page, size: string) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.P0_SCREENSHOTS !== "1") return;
+  assert.equal(new URL(page.url()).pathname, "/account/profile");
+  assert.equal(
+    await page.locator("input[type=password],details code,ol code,#codes-saved").count(),
+    0,
+  );
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({
+    path: `.p0/profile-${size}.png`,
+    mask: [page.locator("input:visible"), page.getByText(/@example\.test/)],
+    maskColor: "#e3ebe7",
+    animations: "disabled",
+    fullPage: true,
+  });
+}
+
 async function portalSettings(page: Page, lab: Lab, username: string) {
   await navigate(page, "个人资料");
   assert.equal(await page.locator("#handle").inputValue(), username);
-  await page.locator("#display-name").fill("个人中心测试");
-  await button(page, "保存").click();
-  await page.getByText("个人资料已更新。").waitFor();
+  const displayName = page.locator("#display-name");
+  const originalName = await displayName.inputValue();
+  await displayName.fill("未保存的名称");
+  await button(page, "取消").click();
+  assert.equal(await displayName.inputValue(), originalName);
+  assert.ok(await button(page, "保存").isDisabled());
+  await editProfile(page, lab);
   await page.getByRole("button", { name: /^登录提醒.*未开启/ }).click();
   const alerts = page.getByRole("button", { name: /^登录提醒.*已开启/ });
   await alerts.waitFor();
   await page.reload();
   await alerts.waitFor();
+  await captureProfile(page, "desktop");
+  await page.setViewportSize(mobile);
+  await captureProfile(page, "mobile");
+  await page.setViewportSize(desktop);
+  await page.locator(".ws-sidebar").getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: /登录页主题/ }).click();
+  await button(page, "星轨").click();
+  assert.equal(await page.locator("html").getAttribute("data-visual"), "c");
+  assert.equal(await button(page, "固定主题").getAttribute("aria-pressed"), "true");
+  await page.reload();
+  assert.equal(await page.locator("html").getAttribute("data-visual"), "c");
+  await page.locator(".ws-sidebar").getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: /登录页主题/ }).click();
+  await button(page, "随机").click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("seer.theme")), null);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   await navigate(page, "首页");
   await overview(page, lab);
   await page.getByRole("heading", { name: "个人中心测试" }).waitFor();
 
-  await navigate(page, "应用");
+  await navigate(page, "我的应用");
   const search = page.getByRole("searchbox", { name: "搜索应用" });
+  const manage = link(page, "管理资料授权");
   await button(page, "收藏 Blog").waitFor();
+  assert.equal(await manage.and(page.locator(":focus")).count(), 0);
   assert.equal(await page.getByText(/已登录|Blog-admin|Directory/).count(), 0);
+  await page.setViewportSize(mobile);
+  await button(page, "最近使用").click();
+  await page.getByText("暂无使用记录", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/更换关键词/).count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "最近使用" }).count(), 0);
+  await button(page, "查看全部应用").click();
+  await button(page, "收藏 Blog").waitFor();
+  await page.setViewportSize(desktop);
+  await button(page, "已收藏").click();
+  await page.getByText("还没有收藏应用").waitFor();
+  await button(page, "查看全部应用").click();
   await search.fill("missing-test-app");
   await page.getByText("没有匹配的应用，试试更换关键词或切换分类").waitFor();
+  await button(page, "清除搜索").click();
+  assert.equal(await search.inputValue(), "");
   await search.fill("blog");
   await button(page, "收藏 Blog").click();
   await button(page, "取消收藏 Blog").waitFor();
   await page.reload();
   await button(page, "已收藏").click();
   await button(page, "取消收藏 Blog").waitFor();
+  for (const back of ["link", "browser"]) {
+    await manage.click();
+    await page.getByText("没有已授权的应用").waitFor();
+    if (back === "link") await link(page, "返回我的应用").click();
+    else await page.goBack();
+    await button(page, "取消收藏 Blog").waitFor();
+    await manage.and(page.locator(":focus")).waitFor();
+    assert.equal(await search.inputValue(), "blog");
+    assert.equal(await button(page, "已收藏").getAttribute("aria-pressed"), "true");
+    assert.equal(page.url(), `${lab.origin}/account/apps`);
+  }
+  await search.clear();
   await safeScreenshot(page, "apps-desktop");
 
   await navigate(page, "账户活动");
+  const summary = page.getByLabel("活动分布");
+  await summary.getByText(/账户变更/).waitFor();
+  await safeScreenshot(page, "activity-desktop");
+  await page.setViewportSize(mobile);
+  await safeScreenshot(page, "activity-mobile");
   await button(page, "登录").click();
   await button(page, "筛选").click();
+  await page.getByLabel("时间范围").selectOption("14");
+  await page.keyboard.press("Escape");
+  await button(page, "筛选").and(page.locator(":focus")).waitFor();
+  await page.getByRole("heading", { name: "最近 30 天", exact: true }).waitFor();
+  await button(page, "筛选").click();
+  assert.equal(await page.getByLabel("时间范围").inputValue(), "30");
+  await page.getByLabel("时间范围").selectOption("7");
   await page.getByLabel("操作类型").selectOption("password");
   await page.getByLabel("操作结果").selectOption("allowed");
   await button(page, "查看结果").click();
+  await page.getByRole("heading", { name: "最近 7 天", exact: true }).waitFor();
+  await page.reload();
+  await summary.getByText(/登录/).waitFor();
+  assert.equal(await summary.locator("li").count(), 1);
+  assert.equal(new URL(page.url()).searchParams.get("method"), "password");
   await page
     .getByRole("button", { name: /使用密码登录.*Chrome.*成功/ })
     .first()
@@ -437,6 +687,13 @@ async function portalSettings(page: Page, lab: Lab, username: string) {
   await page.getByRole("dialog").getByText("密码", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
+  await button(page, "清除筛选").click();
+  await page.getByRole("heading", { name: "最近 30 天", exact: true }).waitFor();
+  assert.equal(await button(page, "登录").getAttribute("aria-pressed"), "true");
+  await button(page, "全部").click();
+  await summary.getByText(/账户变更/).waitFor();
+  assert.equal(new URL(page.url()).search, "");
+  await page.setViewportSize(desktop);
   await navigate(page, "首页");
   await overview(page, lab);
   console.log(
@@ -505,10 +762,49 @@ async function credentialBrowser(
     ]);
     assert.equal(apps.status(), 200);
     await overview(page, lab);
+    const stale = await page.context().newPage();
+    await stale.goto(`${lab.origin}/account/profile`);
+    await stale.locator("#display-name").fill("仅存在旧页面的草稿");
+    await stale.locator("#handle").focus();
+    let prompted = false;
+    stale.on("dialog", async (dialog) => {
+      prompted = true;
+      await dialog.dismiss();
+    });
     await button(page, "打开导航").click();
     await page.getByRole("dialog").getByRole("button", { name: "退出", exact: true }).click();
-    await button(page, "退出当前设备").click();
+    const signOut = `${lab.origin}/api/auth/sign-out`;
+    const pending = Promise.withResolvers<void>();
+    await page.route(
+      signOut,
+      async (route) => {
+        await pending.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const [request] = await Promise.all([
+      page.waitForRequest(signOut),
+      button(page, "退出当前设备").click(),
+    ]);
+    try {
+      assert.ok(await request.headerValue("if-match"));
+      await page.keyboard.press("Escape");
+      assert.ok(await button(page, "取消").isDisabled());
+      assert.ok(await page.getByRole("button", { name: /退出当前设备/ }).isDisabled());
+    } finally {
+      pending.resolve();
+    }
     await page.waitForURL(`${lab.origin}/sign-in`);
+    await stale.bringToFront();
+    await stale.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await stale.waitForURL(`${lab.origin}/sign-in`);
+    assert.equal(prompted, false);
+    assert.equal(await stale.locator("#display-name").count(), 0);
+    await stale.close();
+    console.log(
+      "PASS logout holds confirmation while pending, stale profile unloaded without leaking its draft",
+    );
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/me/sessions")).status), 403);
     phase("passkey authentication");
     await submit("使用通行密钥", "passkey/login", 200);
@@ -787,18 +1083,14 @@ async function remoteLogout(
   username: string,
   phrase: string,
 ) {
+  const { appLogin, deviceScopes, logoutReceipts } = await import("./device-browser");
   const remote = await browser.newPage();
   remote.setDefaultTimeout(6500);
   try {
     await remote.goto(`${lab.origin}/sign-in`);
     await passwordLogin(remote, username, phrase);
     await overview(remote, lab);
-    await remote.goto(`${lab.reader}/login`);
-    await button(remote, "允许并继续").waitFor();
-    if (await remote.getByRole("switch", { name: "名称和头像" }).count())
-      await remote.getByRole("switch", { name: "名称和头像" }).check();
-    await button(remote, "允许并继续").click();
-    await remote.waitForURL(`${lab.reader}/account`);
+    await appLogin(remote, lab.reader, true);
     await page.reload();
     await link(page, "设备与会话").click();
     await page.waitForURL(`${lab.origin}/account/sessions`);
@@ -807,14 +1099,33 @@ async function remoteLogout(
       .filter({ hasNotText: "本机" });
     await remoteDevice.waitFor();
     assert.equal(await page.getByRole("button", { name: /^Chrome · / }).count(), 2);
+    await remoteDevice.getByText("退出设备").waitFor();
+    const localDevice = page.getByRole("button", { name: /^Chrome · .*本机.*退出设备/ });
+    await localDevice.waitFor();
+    await page.getByRole("button", { name: /^Blog.*退出应用/ }).waitFor();
     await safeScreenshot(page, "devices-mobile");
+    const dialog = page.getByRole("dialog");
+    await localDevice.click();
+    await dialog.getByText(/本机将退出 SEER.*其他设备不受影响/).waitFor();
+    await dialog.getByText("无关联应用", { exact: true }).waitFor();
+    await button(page, "退出当前设备").waitFor();
+    await button(page, "取消").click();
+    await dialog.waitFor({ state: "detached" });
     await remoteDevice.click();
-    await page.getByRole("dialog").getByText(/Blog/).waitFor();
+    await dialog.getByRole("heading", { name: "退出这台设备？", exact: true }).waitFor();
+    await dialog.getByText("Blog", { exact: true }).waitFor();
+    await dialog.getByText(/这台设备将退出 SEER.*关联应用.*其他设备不受影响/).waitFor();
     await button(page, "确认退出").click();
+    await dialog.getByText(/在 Chrome · .* 上退出 SEER.*这台设备上关联应用/).waitFor();
+    await page.locator("#proof-pw").fill(phrase);
+    await button(page, "取消").click();
+    await button(page, "确认退出").and(page.locator(":focus")).waitFor();
+    await button(page, "确认退出").click();
+    assert.ok(!(await page.locator("#proof-pw").inputValue()));
     await page.locator("#proof-pw").fill(phrase);
     await button(page, "验证并退出").click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
-    await page.getByText(/无法确认应用内是否已退出/).waitFor();
+    await logoutReceipts(page, "退出指定设备", { Blog: lab.reader });
+    await safeScreenshot(page, "logout-notices-mobile");
     const access = await remote.reload();
     assert.equal(access?.status(), 401);
     await remote.goto(`${lab.origin}/account/security`);
@@ -832,4 +1143,5 @@ async function remoteLogout(
   } finally {
     await remote.close();
   }
+  await deviceScopes(passwordLogin);
 }

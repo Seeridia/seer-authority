@@ -2,14 +2,13 @@
 
 import { AlertCircleIcon, CheckmarkCircle02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { PreviewContext } from "./workspace-shell";
+import { PreviewContext } from "./workspace-preview";
 
 export { Brand } from "./brand";
-export { type WorkspaceItem, WorkspaceShell } from "./workspace-shell";
 export type Problem = { code: string; requestId?: string };
 export class ApiIssue extends Error {
   constructor(
@@ -17,6 +16,16 @@ export class ApiIssue extends Error {
     readonly detail: Problem,
   ) {
     super(detail.code);
+  }
+
+  // A failed verification (e.g. invalid_code) can also be a 403 and is retryable.
+  get rejectsSession() {
+    return (
+      this.status === 401 ||
+      ["admin_session_changed", "admin_session_required", "access_denied"].includes(
+        this.detail.code,
+      )
+    );
   }
 }
 export async function api<T>(
@@ -48,9 +57,19 @@ export async function api<T>(
         ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
         : AbortSignal.timeout(12000),
     });
-    const data = response.status === 204 ? {} : await response.json();
-    if (!response.ok) throw new ApiIssue(response.status, data);
-    return data as T;
+    if (!response.ok) {
+      // An intermediary may replace the JSON error. Preserve its HTTP status
+      // so a refused session can never be treated as a temporary disconnect.
+      const detail = await response.json().catch(() => null);
+      const code =
+        response.status === 401
+          ? "login_required"
+          : response.status === 403
+            ? "access_denied"
+            : "unavailable";
+      throw new ApiIssue(response.status, typeof detail?.code === "string" ? detail : { code });
+    }
+    return (response.status === 204 ? {} : await response.json()) as T;
   } catch (error) {
     if (error instanceof ApiIssue) throw error;
     throw new ApiIssue(0, { code: "unavailable" });
@@ -90,7 +109,10 @@ export function explain(error: unknown) {
     "请求未完成，请先核对当前状态再重试。"
   );
 }
+export const ResourceAccessLost = createContext<((code: string) => void) | null>(null);
+
 export function useResource<T>(path: string | null, refresh = 0, readBody?: string) {
+  const onAccessLost = useContext(ResourceAccessLost);
   const [tick, setTick] = useState(0);
   const retry = useCallback(() => setTick((n) => n + 1), []);
   const [state, set] = useState<{ key: string; path: string; data?: T; error?: ApiIssue }>();
@@ -106,11 +128,16 @@ export function useResource<T>(path: string | null, refresh = 0, readBody?: stri
       .then((data) => {
         if (!controller.signal.aborted) set({ data, key, path: resource });
       })
-      .catch((error) => {
-        if (!controller.signal.aborted) set({ error, key, path: resource });
+      .catch((error: ApiIssue) => {
+        if (controller.signal.aborted) return;
+        if (onAccessLost && (error.status === 401 || error.status === 403)) {
+          onAccessLost(error.detail.code);
+          return;
+        }
+        set({ error, key, path: resource });
       });
     return () => controller.abort();
-  }, [path, key, resource, readBody]);
+  }, [path, key, resource, readBody, onAccessLost]);
   return {
     // Preserve the invoking element and its sheet only while revalidating the same resource.
     data: state?.path === resource ? state.data : undefined,

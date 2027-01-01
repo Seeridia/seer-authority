@@ -1,0 +1,341 @@
+.ac-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr);
+  gap: var(--gap-grid);
+}
+.ac-hero {
+  padding: clamp(20px, 2.3vw, 32px);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 22px 10px;
+  min-width: 0;
+}
+.ac-member {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.ac-member .ac-initial {
+  width: 82px;
+  height: 82px;
+  font: var(--type-title);
+}
+.ac-member h2 {
+  font: var(--type-title);
+}
+.ac-member p {
+  margin-top: 3px;
+  font-weight: 500;
+}
+.ac-member [data-slot="button"] {
+  min-height: 46px;
+  padding-inline: 22px;
+}
+.ac-switch,
+.ac-switch button,
+.ac-switch span,
+.ac-quick,
+.ac-quick a,
+.ac-alerts h2 {
+  display: flex;
+  align-items: center;
+}
+.ac-switch {
+  grid-area: 2 / 2;
+  justify-content: flex-end;
+}
+.ac-switch > span {
+  display: none;
+  gap: 8px;
+  color: var(--muted-foreground);
+}
+.ac-switch button,
+.ac-quick a {
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  font-weight: 500;
+}
+.ac-quick {
+  grid-area: 2 / 1;
+  flex-wrap: wrap;
+  column-gap: 20px;
+}
+.ac-quick svg,
+.ac-switch svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ac-quick a:hover,
+.ac-switch button:hover {
+  color: var(--brand);
+}
+.ac-alerts {
+  background: var(--brand-wash);
+  border-radius: var(--radius-card);
+  padding: 12px;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+.ac-alerts .ac-heading {
+  padding: 8px 12px;
+}
+.ac-alerts h2 {
+  gap: 10px;
+}
+.ac-alerts h2 svg {
+  color: var(--brand);
+}
+.ac-alerts .ac-heading span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  background: var(--card);
+  color: var(--brand);
+  font: var(--type-detail);
+  font-weight: 550;
+}
+.ac-reminders {
+  display: grid;
+  align-content: center;
+  padding: 4px var(--pad-compact);
+  border-radius: var(--radius-compact);
+  background: var(--card);
+}
+.ac-backup-actions {
+  display: flex;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  padding-left: 50px;
+}
+.ac-backup-actions .ac-link {
+  min-height: 36px;
+}
+.ac-frequent {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.ac-frequent > .ac-heading {
+  padding: 6px 4px 0;
+}
+.ac-shortcuts:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ac-shortcuts:has(> :nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ac-shortcuts .ac-app-launch {
+  padding: var(--pad-card);
+  min-height: 116px;
+  gap: 4px 16px;
+  grid-template-rows: 1fr 1fr;
+}
+.ac-shortcuts .ac-tile {
+  grid-area: 1 / 1 / 3 / 2;
+  width: 54px;
+  height: 54px;
+  border-radius: var(--radius-field);
+}
+.ac-shortcuts strong {
+  grid-area: 1 / 2;
+  align-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 0;
+  min-height: 0;
+  font: var(--type-label);
+}
+.ac-shortcuts .ac-app-info {
+  grid-area: 2 / 2;
+  align-self: start;
+}
+.ac-shortcuts .ac-app-action,
+.ac-shortcuts .ac-app-launch > .ac-icon-go {
+  grid-area: 1 / 3 / 3 / 4;
+  color: var(--muted-foreground);
+}
+.ac-shortcuts .ac-app-action > :first-child {
+  display: none;
+}
+.ac-home .ac-rows > * + * {
+  border: 0;
+  padding-top: 10px;
+}
+.ac-devices-summary > [data-slot="button"] {
+  margin-top: auto;
+}
+:is(.ac-frequent, .ac-devices-summary, .ac-recent) > .ac-heading .ac-link {
+  font: var(--type-detail);
+  color: var(--muted-foreground);
+}
+@media (width <= 1150px) {
+  .ac-quick {
+    column-gap: 10px;
+  }
+  .ac-member .ac-initial {
+    width: 58px;
+    height: 58px;
+  }
+  .ac-quick svg,
+  .ac-switch button svg {
+    display: none;
+  }
+  .ac-shortcuts .ac-app-launch {
+    padding: 16px;
+    gap: 4px 10px;
+  }
+}
+@media (width <= 800px) {
+  .ac-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-hero {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .ac-member {
+    padding: 0;
+    border: 0;
+    gap: 12px;
+  }
+  .ac-member .ac-initial {
+    width: 48px;
+    height: 48px;
+    font: var(--type-heading);
+  }
+  .ac-member h2 {
+    font: var(--type-heading);
+  }
+  .ac-member p {
+    font: var(--type-detail);
+  }
+  .ac-member [data-slot="button"] {
+    background: transparent;
+    color: var(--foreground);
+    padding-inline: 8px;
+    min-height: 44px;
+  }
+  .ac-member svg {
+    display: none;
+  }
+  .ac-switch {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ac-switch > span {
+    display: flex;
+  }
+  .ac-switch button {
+    margin-left: auto;
+    flex: none;
+    flex-direction: row-reverse;
+  }
+  .ac-switch button svg {
+    display: block;
+  }
+  .ac-quick {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .ac-quick a {
+    font: var(--type-detail);
+    font-weight: 500;
+    background: var(--muted);
+    border-radius: var(--radius-control);
+  }
+  .ac-alerts {
+    order: 2;
+    padding: 8px;
+    gap: 6px;
+  }
+  .ac-alerts .ac-heading {
+    padding: 6px 10px;
+  }
+  .ac-reminders {
+    border-radius: var(--radius-field);
+  }
+  .ac-frequent {
+    order: 1;
+    gap: 6px;
+  }
+  .ac-devices-summary {
+    order: 3;
+  }
+  .ac-recent {
+    order: 4;
+  }
+}
+@media (width <= 650px) {
+  .ac-shortcuts {
+    gap: 8px;
+  }
+  .ac-shortcuts .ac-app-launch {
+    min-height: 92px;
+    grid-template-rows: auto auto;
+  }
+  .ac-shortcuts:has(> :nth-child(2)) .ac-app-launch {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    text-align: center;
+    padding: 12px 6px;
+    gap: 4px;
+  }
+  .ac-shortcuts .ac-tile {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    margin-bottom: 6px;
+  }
+  .ac-shortcuts:has(> :nth-child(2)) .ac-app-action {
+    display: none;
+  }
+  .ac-shortcuts .ac-app-info,
+  .ac-shortcuts .ac-app-environment {
+    font-size: 12px;
+  }
+  .ac-shortcuts:has(> :nth-child(2)) :is(strong, .ac-app-info) {
+    align-self: center;
+    justify-content: center;
+  }
+  .ac-shortcuts:has(> :nth-child(2)) strong {
+    flex-direction: column;
+    align-items: center;
+    font-size: 15px;
+  }
+}
+@media (width < 374px) {
+  .ac-hero {
+    padding: 14px;
+  }
+  .ac-member {
+    gap: 8px;
+  }
+  .ac-quick {
+    gap: 4px;
+  }
+  .ac-quick a {
+    font-size: 12px;
+  }
+}

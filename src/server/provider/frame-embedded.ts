@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { emailCodeLifetimeSeconds, emailResendIntervalMs } from "@/lib/email-code";
 import { registeredFrame } from "../access/rules";
 import type { createAuthority, Settings } from "../authority";
 import { readBody } from "../body";
@@ -50,6 +51,13 @@ function credentials(source: Headers, flow?: string, ticket?: string, session = 
     add(`__Host-seer.key.${ticket}`);
   }
   return rows.join("; ");
+}
+
+function responseCookies(response: Response) {
+  return response.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
 }
 
 function forwardCookies(target: Response, response: Response) {
@@ -179,15 +187,28 @@ async function interaction(
       return;
     result = await identity("complete-login", { ticket, ...factor });
   } else {
+    async function emailProof(source: Headers, id: string) {
+      if (!flowId.safeParse(id).success) return;
+      const token = cookieValue(source, `__Host-seer.email.${id}`);
+      const proof = token && (await inspectProof(server.db, "email-login", token, challenge));
+      if (!proof || proof.data.flow !== flow || proof.data.id !== id) return;
+      // email/start replaces the proof with a fresh five-minute expiry. The row's
+      // creation time survives resends and its update time changes on wrong guesses.
+      const issuedAt = proof.expiresAt.getTime() - emailCodeLifetimeSeconds * 1000;
+      return { ...proof.data, resendAt: issuedAt + emailResendIntervalMs };
+    }
     let email = form.get("email") ?? "";
     let loginOnly = app.managed || action === "bound";
     if (["verify", "resend", "create", "back"].includes(action ?? "")) {
-      if (!flowId.safeParse(ticket).success) return;
-      const token = cookieValue(headers, `__Host-seer.email.${ticket}`);
-      const proof = token && (await inspectProof(server.db, "email-login", token, challenge));
-      if (!proof || proof.data.flow !== flow || proof.data.id !== ticket) return;
-      email = proof.data.email;
-      loginOnly = !!proof.data.loginOnly || app.managed;
+      const proof = await emailProof(headers, ticket);
+      if (!proof) return;
+      email = proof.email;
+      loginOnly = !!proof.loginOnly || app.managed;
+      if (action === "verify" || action === "resend") {
+        view = { step, panel: "email", ticket, address: email, resendAt: proof.resendAt };
+        if (action === "resend" && proof.resendAt > Date.now())
+          return { view, result: new Response(null) };
+      }
     }
     if (action === "email" || action === "bound" || action === "resend") {
       result = await identity("email/start", {
@@ -197,15 +218,15 @@ async function interaction(
       });
       if (result.ok) {
         const id = (await result.json()).ticket;
-        if (!flowId.safeParse(id).success) return;
-        view = { step, panel: "email", ticket: id, address: email };
+        const proof = await emailProof(new Headers({ cookie: responseCookies(result) }), id);
+        if (!proof) return;
+        view = { step, panel: "email", ticket: id, address: proof.email, resendAt: proof.resendAt };
         return { view, result };
       }
     } else if (action === "back") {
       result = await identity("email/cancel", { ticket });
       if (result.ok) return { view, result };
     } else if (action === "verify") {
-      view = { step, panel: "email", ticket, address: email };
       result = await identity("email/verify", { ticket, code });
     } else if (action === "create" && !loginOnly) {
       view = { step, panel: "signup", ticket };
@@ -248,6 +269,7 @@ async function interaction(
     default:
       view = { panel: "expired" };
   }
+  if (view.panel === "password") view.identifier = form.get("email")?.slice(0, 254);
   return { result, view };
 }
 
@@ -511,13 +533,7 @@ export async function embeddedFrame(server: Authority, settings: Settings, req: 
       if (!fresh || !flowId.safeParse(fresh).success || to.searchParams.size !== 1)
         return expired();
       const h = new Headers(headers);
-      h.set(
-        "cookie",
-        result.headers
-          .getSetCookie()
-          .map((c) => c.split(";")[0])
-          .join("; "),
-      );
+      h.set("cookie", responseCookies(result));
       const step = await describeStep(server, settings, h, fresh, callback);
       return step
         ? forwardCookies(embeddedPage(app, { step, panel: "denied" }), result)

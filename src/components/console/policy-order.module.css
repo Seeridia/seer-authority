@@ -1,0 +1,136 @@
+.order,
+.actions,
+.impact {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.order {
+  container-type: inline-size;
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+  background: var(--muted);
+  border-radius: var(--radius-field);
+}
+.rule[data-drag="true"] {
+  outline: 2px solid var(--ring);
+}
+.rule button {
+  min-width: 36px;
+  min-height: 44px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+}
+.rule .name {
+  min-width: 0;
+  color: var(--foreground);
+  justify-items: start;
+  text-align: left;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.rule small {
+  font: var(--type-detail);
+  color: var(--muted-foreground);
+}
+.grip,
+.index {
+  font: 500 12px / 18px var(--font-mono);
+  color: var(--muted-foreground);
+}
+.rule .grip {
+  cursor: grab;
+  grid-auto-flow: column;
+  align-items: center;
+}
+.index {
+  display: none;
+}
+.moves {
+  display: flex;
+  color: var(--muted-foreground);
+}
+.moves button {
+  border-radius: var(--radius-control);
+}
+.actions button {
+  justify-content: flex-start;
+  min-height: 44px;
+}
+.menu [data-slot="dialog-title"] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .menu[data-slot="dialog-content"] {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    translate: -50% 0;
+    gap: 12px;
+    max-height: calc(100dvh - 32px - env(safe-area-inset-bottom));
+  }
+  .menu [data-slot="dialog-header"] {
+    padding-block: 4px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .menu [data-slot="button"] {
+    min-height: 44px;
+  }
+  .actions button[data-variant="secondary"] {
+    color: var(--brand);
+    background: var(--accent);
+  }
+}
+.impact {
+  padding: var(--pad-compact);
+  font: var(--type-body);
+  color: var(--info);
+  background: var(--info-soft);
+  border-radius: var(--radius-compact);
+  overflow-wrap: anywhere;
+}
+.impact[data-changed="true"] {
+  color: var(--destructive);
+  background: var(--destructive-soft);
+}
+.impact p {
+  margin-block: 4px;
+}
+.impact small {
+  color: inherit;
+}
+.impact button {
+  color: var(--foreground);
+  justify-self: start;
+}
+.moves button:disabled {
+  opacity: 0.4;
+}
+.moves button:enabled:hover {
+  color: var(--brand);
+  background: var(--card);
+}
+@container (width < 468px) {
+  .rule {
+    gap: 8px;
+    padding: 12px 6px 12px 10px;
+  }
+  .moves > button {
+    min-width: 44px;
+  }
+  .rule .grip,
+  .moves > button:not(:last-child) {
+    display: none;
+  }
+  .index {
+    display: block;
+  }
+}

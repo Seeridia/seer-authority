@@ -22,6 +22,7 @@ async function themes(page: Page, origin: string) {
   await page.goto(`${origin}/sign-in`);
   assert.match((await page.locator("html").getAttribute("data-visual")) ?? "", /^[a-h]$/);
   const colors = new Set<string>();
+  const controls = new Set<string>();
   for (const visual of "abcdefgh") {
     await page.evaluate((value) => sessionStorage.setItem("seer.visual", value), visual);
     await page.reload();
@@ -44,6 +45,8 @@ async function themes(page: Page, origin: string) {
         swatch.style.color = "var(--primary)";
         document.body.appendChild(swatch);
         const primary = getComputedStyle(swatch).color;
+        swatch.style.color = "var(--brand)";
+        const brand = getComputedStyle(swatch).color;
         swatch.remove();
         return {
           visual: root.dataset.visual,
@@ -51,6 +54,7 @@ async function themes(page: Page, origin: string) {
           url: new URL(src).pathname,
           color,
           primary,
+          brand,
           width: img.naturalWidth,
           height: img.naturalHeight,
         };
@@ -59,18 +63,14 @@ async function themes(page: Page, origin: string) {
       assert.equal(data.dark, mode === "dark");
       assert.equal(data.url, `/visuals/${visual}.svg`);
       assert.deepEqual([data.width, data.height], [734, 1056]);
-      assert.equal(data.primary, data.color);
+      assert.equal(data.brand, data.color);
+      assert.notEqual(data.brand, data.primary);
       colors.add(data.color);
-      await page.waitForFunction(() => {
-        const logo = document.querySelector(".seer-brand");
+      controls.add(data.primary);
+      await page.waitForFunction((primary) => {
         const button = document.querySelector('button[type="submit"]');
-        return (
-          !!logo &&
-          !!button &&
-          getComputedStyle(logo, "::before").backgroundColor ===
-            getComputedStyle(button).backgroundColor
-        );
-      });
+        return !!button && getComputedStyle(button).backgroundColor === primary;
+      }, data.primary);
       await checkPage(page, `visual-${visual}-${mode}`);
       await preferences.click();
       await button(page, mode === "light" ? "切换到深色模式" : "切换到浅色模式").click();
@@ -86,7 +86,7 @@ async function themes(page: Page, origin: string) {
       await image.decode();
       return [new URL(src).pathname, image.naturalWidth, image.naturalHeight, style.height];
     });
-    assert.deepEqual(banner, [`/visuals/${visual}-wide.svg`, 1440, 810, "128px"]);
+    assert.deepEqual(banner, [`/visuals/${visual}-wide.svg`, 1440, 810, "166px"]);
     await checkPage(page, `visual-${visual}-mobile`);
     await page.setViewportSize({ width: 1920, height: 800 });
     const wide = await page
@@ -97,7 +97,8 @@ async function themes(page: Page, origin: string) {
     await page.setViewportSize({ width: 1468, height: 1056 });
   }
   assert.equal(colors.size, 16);
-  console.log("PASS all eight static visuals, matching logo and action, light and dark");
+  assert.equal(controls.size, 2);
+  console.log("PASS eight themed logos, neutral actions, light and dark");
 }
 
 export async function identityBrowser(
@@ -112,7 +113,7 @@ export async function identityBrowser(
     viewport: { width: 1468, height: 1056 },
   });
   page.setDefaultTimeout(7500);
-  let subject: "8517" | "8518" | "8519" | "cancel" = "8517";
+  let subject: "8517" | "8518" | "8519" | "cancel" | "unavailable" = "8517";
   const signIn = `${lab.origin}/sign-in`;
   const context = page.context();
   try {
@@ -190,7 +191,7 @@ export async function identityBrowser(
     await page.goto(signIn);
     await githubButton(page).click();
     await path(page, "/account/overview");
-    await page.getByText("@orbitreader", { exact: true }).waitFor();
+    await page.locator(".ac-hero").getByText("@orbitreader", { exact: true }).waitFor();
     await checkPage(page, "github-repeat");
     console.log("PASS automatic registration, backup required, set password and sign in both ways");
     await context.clearCookies();
@@ -286,16 +287,54 @@ export async function identityBrowser(
     await bound.waitFor();
     await checkPage(page, "github-relinked");
     console.log("PASS independent verification for unlink, portal relink and result notices");
-    phase("direct provider cancellation returns to original RP");
-    subject = "cancel";
+    phase("recover an interrupted external sign-in without losing the client");
+    subject = "unavailable";
     await context.clearCookies();
     const rp = await relyingParty(lab.issuer, client, lab.transport);
     const { url, checks } = await rp.begin();
-    url.searchParams.set("seer_method", "github");
-    const returned = page.waitForRequest((req) => req.url().startsWith(`${client.callback}?`));
     await page.goto(url.href);
-    const params = new URL((await returned).url()).searchParams;
-    assert.equal(params.get("state"), checks.expectedState);
+    await githubButton(page).waitFor();
+    const pending = new URL(page.url()).searchParams.get("flow");
+    assert.ok(pending);
+    await githubButton(page).click();
+    const retry = button(page, "重试 GitHub 登录");
+    await retry.waitFor();
+    assert.ok(pending === new URL(page.url()).searchParams.get("flow"));
+    await checkPage(page, "external-retry");
+    const retryAttempt = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/v1/identity/github/start",
+    );
+    await Promise.all([page.waitForEvent("domcontentloaded"), retryAttempt, retry.click()]);
+    await retry.waitFor();
+    await page.getByRole("link", { name: "使用其他登录方式" }).click();
+    await githubButton(page).waitFor();
+    assert.ok(pending === new URL(page.url()).searchParams.get("flow"));
+    await githubButton(page).click();
+    await retry.waitFor();
+    subject = "cancel";
+    const cancelled = page.waitForRequest((request) =>
+      request.url().startsWith(`${client.callback}?`),
+    );
+    const [callback] = await Promise.all([
+      cancelled,
+      page.waitForURL((url) => url.origin === lab.reader),
+      button(page, "取消并返回应用").click(),
+    ]);
+    const refusal = new URL(callback.url()).searchParams;
+    assert.ok(refusal.get("state") === checks.expectedState);
+    assert.equal(refusal.get("error"), "access_denied");
+    assert.ok(!refusal.has("code"));
+    console.log(
+      "PASS external failure recovery, other methods, original client and confirmed cancellation",
+    );
+    phase("direct provider cancellation returns to original RP");
+    await context.clearCookies();
+    const direct = await rp.begin();
+    direct.url.searchParams.set("seer_method", "github");
+    const returned = page.waitForRequest((req) => req.url().startsWith(`${client.callback}?`));
+    const [response] = await Promise.all([returned, page.goto(direct.url.href)]);
+    const params = new URL(response.url()).searchParams;
+    assert.equal(params.get("state"), direct.checks.expectedState);
     assert.equal(params.get("error"), "access_denied");
     assert.equal(params.get("iss"), lab.issuer);
     assert.ok(!params.has("code"));

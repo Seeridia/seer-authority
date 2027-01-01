@@ -34,7 +34,8 @@ async function checkDisabledMail(databaseUrl: string) {
       assert.ok(!html.includes("<form") && !html.includes("发送验证码"));
       if (path === "forgot-password") assert.ok(html.includes("暂时无法重置密码"));
       else {
-        assert.ok(html.includes("登录或注册"));
+        const heading = html.match(/<h1\b[^>]*>(.*?)<\/h1>/s)?.[1];
+        assert.equal(heading?.replace(/<[^>]+>/g, "").trim(), "登录");
         assert.ok(html.includes("使用用户名和密码"));
       }
     }

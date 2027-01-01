@@ -1,5 +1,5 @@
 "use client";
-import { ChevronRight, CircleHelp, KeyRound, Link2, Mail, Menu, ShieldCheck } from "lucide-react";
+import { ChevronRight, CircleHelp, KeyRound, Link2, Mail, ShieldCheck } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import {
@@ -11,7 +11,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { ThemeToggle } from "./brand";
 
 const topics = {
   terms: {
@@ -116,11 +115,8 @@ export function LoginHelp({ mail, external }: { mail: boolean; external: boolean
       }}
     >
       <DialogTrigger type="button" className="auth-info auth-help" aria-label="帮助">
-        <span className="auth-desktop">
-          帮助
-          <CircleHelp size={15} aria-hidden="true" />
-        </span>
-        <Menu className="auth-mobile" size={18} aria-hidden="true" />
+        <CircleHelp size={17} aria-hidden="true" />
+        <span className="auth-desktop">登录帮助</span>
       </DialogTrigger>
       <DialogContent className="auth-dialog">
         <DialogHeader>
@@ -159,16 +155,9 @@ export function LoginHelp({ mail, external }: { mail: boolean; external: boolean
             detail="用当前密码和一枚未使用的恢复码重新绑定验证器。"
           />
         </div>
-        {!recovery && (
-          <button type="button" className="auth-link" onClick={() => setRecovery(true)}>
-            无法使用原来的登录方式？
-          </button>
-        )}
-        <div className="auth-mobile auth-utility">
-          <AccountInfo topic="terms" />
-          <AccountInfo topic="privacy" />
-          <ThemeToggle />
-        </div>
+        <button type="button" className="auth-link" onClick={() => setRecovery(!recovery)}>
+          {recovery ? "返回登录帮助" : "无法使用原来的登录方式？"}
+        </button>
         <DialogClose className="auth-link">返回登录</DialogClose>
       </DialogContent>
     </Dialog>

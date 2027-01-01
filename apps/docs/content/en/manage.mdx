@@ -3,30 +3,67 @@ title: Administration
 description: Bootstrap an administrator, register clients and verify access changes.
 ---
 
+Already have an administrator? [Register Blog](/manage#register-app) or [check its setup](/manage#check-setup). Run the one-time bootstrap below only on a new instance.
+
 ## First administrator
 
-After [single-host setup](/self-host), verify the target user ID, verified email, password and two-factor status. Keep at least two valid recovery codes. Set `SEER_BOOTSTRAP_USER_ID` in a controlled shell. Run the following from the Authority repository root with Docker access.
+Complete [gateway and mail setup](/self-host#mail-and-first-administrator). Register a dedicated account at the public entry point, verify its email, set a password and enable an authenticator (TOTP). Store recovery codes offline and keep at least two unused codes. Registration order grants no administrative role.
+
+### Find the first administrator ID [#first-admin-id]
+
+The public profile omits internal user IDs. Open a private Bash terminal with Docker access on the deployment host. Run these commands from the Authority repository root in the same shell.
+
+Enter the dedicated account’s exact verified email at the hidden prompt. `bootstrap:lookup` returns an ID only for one eligible account. The command captures it in the shell variable `SEER_BOOTSTRAP_USER_ID`.
 
 ```bash
-: "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+set +x
+unset SEER_BOOTSTRAP_USER_ID
+read -r -s -p 'Verified admin email: ' admin_email
+printf '\n'
+SEER_BOOTSTRAP_USER_ID=$(printf '%s' "$admin_email" |
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T job bootstrap:lookup)
+unset admin_email
+```
+
+Stop on `Lookup failed` or an empty ID. Check the target instance, email spelling and verification, local password, TOTP and enabled account status before retrying. A username, email or public Blog session ID cannot replace this internal ID.
+
+### Issue and complete the grant [#bootstrap-admin]
+
+Confirm the account, then issue the one-time grant. Compose supplies the grant file path. Keep its contents private.
+
+```bash
 bootstrap_admin() {
-  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
-    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" \
-    -e SEER_BOOTSTRAP_FILE=/bootstrap/first-admin \
-    job bootstrap:admin "$1"
+  : "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T \
+    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" job bootstrap:admin "$1"
 }
 bootstrap_admin issue
 ```
 
-Expect `issued`. Within ten minutes, pipe a JSON object with `password`, `code` and `backupCode` into `bootstrap_admin complete` in the same shell. Keep values out of arguments, tickets and logs. Success returns `completed`, consumes one recovery code and seals first-admin bootstrap. Check the role and audit history before acting on an uncertain outcome.
+After `bootstrap: issued`, complete this step within ten minutes. Use Python 3’s hidden prompts to enter the password, a fresh TOTP and one unused recovery code. The pipe keeps all three values out of arguments and logs.
 
-Visit `/admin` through the private listener with the required client certificate. If you use a [separate admin domain](/self-host#admin-origin), sign in there separately. Verify access for the administrator and denial for a regular account. Rehearse alternate administrator and recovery paths.
+```bash
+python3 -c 'import getpass,json
+print(json.dumps(dict(password=getpass.getpass("Password "),
+                      code=getpass.getpass("TOTP "),
+                      backupCode=getpass.getpass("Recovery code ")), ensure_ascii=False))' |
+  bootstrap_admin complete
+unset SEER_BOOTSTRAP_USER_ID
+```
+
+- `bootstrap: completed` consumes one recovery code and seals bootstrap. Verify private access next.
+- For `denied`, check eligibility, the bootstrap seal and grant expiry. Only if the grant has expired, no administrator has been installed and bootstrap is still open, move `deploy/.state/bootstrap/first-admin` to a private quarantine directory and issue a new grant. Keep the database seal record intact.
+- For `cleanup-required`, the database change has committed but grant file cleanup failed. Check the administrator role, the bootstrap seal and the remaining file. Do not issue another grant.
+
+Visit `/admin` through the private listener with the required client certificate. If you use a [separate admin domain](/self-host#admin-origin), sign in there separately. Verify access for the administrator and denial for a regular account. Set up a second administrator and test an independent recovery path.
 
 ## Management and automation [#automation]
 
 Follow the [Management API quickstart](/management) to create a personal access token and [limit its permissions](/management/permissions). Use the [management SDK](/management/sdk) in scripts or [connect a local MCP client](/management/mcp). Review [how to confirm sensitive actions](/verification#confirm).
 
 ## Register a client
+
+### Register Blog [#register-app]
 
 Register a separate application for each environment. Enter the exact HTTPS callback URL without query parameters, fragments, wildcards or duplicate slashes.
 
@@ -44,6 +81,10 @@ When [creating an app](/management/api/createApp), put the single callback URL i
 
 Check approvals, redirect URI and permissions. Request `openid` and add `profile` for display names. Request `email` only when needed and consented to. Handle accounts without email. Recheck registration on environment changes.
 
+Open **Manage environments** in the setup wizard. Use the callback host and client ID to distinguish environments with the same name. When registering another Blog environment, you can reuse the display name, app icon where available, and setup preferences. If the deployment preset has no unused callback URL, ask the operator to add one. [Restricted registration](/self-host#registration-mode) permits only one client per application key.
+
+Select an existing environment and choose **Copy and review** to update its setup preferences in this tab only. Check the target client’s callback, allowed embedding origins, credentials and access policies separately. New environments start disabled.
+
 ## Deliver and rotate credentials
 
 If the operation requires delivery, use its UUID and a new private file on the controlled host. This example writes to the restricted `deploy/.state/bootstrap/` mount.
@@ -55,6 +96,27 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
 ```
 
 Verify the operation and transfer the secret directly to the application server's secret store. On an uncertain outcome use `reconcile` with the same operation ID and path before any further issuance. Plan the client rollout and rollback boundary before rotation. Verify a fresh session and rejection of old credentials afterward.
+
+### Recover from an invalid delivery approval [#delivery-recovery]
+
+Delivery approval lasts 24 hours. Changes to the client, the approver’s permissions or the security of their account can invalidate it earlier.
+
+1. Open the app’s delivery record. Ask the recipient to verify the environment, operation ID and original file. If approval is still valid but the outcome is uncertain, run `reconcile` with that file. Do not repeat `issue`.
+2. If approval is invalid, agree on the impact with the operator first. **Abandoning delivery disables the app and revokes existing grants**, including during rotation. Once it is safe to interrupt access, the operator can run the command above on the controlled host with the original operation ID and private path, replacing `issue` with `abandon`. Check for `abandoned` and quarantine the old file. Never install it in the app.
+3. Refresh the app’s status and request rotation under client credentials. Deliver to a new file using the new operation ID, update the application server, then check the access policy and enablement status.
+
+If delivery succeeded and only the service credential for online checks is no longer valid, request rotation directly. Leave the completed delivery intact.
+
+## Check the integration [#check-setup]
+
+Open Blog in the console’s application directory, verify the environment and resume setup. New applications start disabled.
+
+1. **Sign-in method**. Choose [standard OIDC](/oidc) for an existing client. For the SDK, [select the stack](/frameworks) and check both frameworks and the version.
+2. **Credentials and configuration**. Confirm delivery to the Blog backend and compare the [exact callback](/troubleshooting#callback). For embedded sign-in, configure the [parent and frame origins](/identity#availability) separately.
+3. **Access policy**. Bind and publish rules for Blog. Check one allowed and one denied account. Apps without a binding deny access by default. Review every affected app before editing a shared policy.
+4. **Setup checks**. Follow each failed check back to delivery, application settings or access policy. Rerun the checks before enabling Blog.
+
+After enabling Blog, sign in from the app. Refresh the article and check that same-origin [`GET /auth/session`](/reference#response) reports `authenticated`. Confirm that a protected backend endpoint recognizes the same user. If you still see a guest, [check the session and proxy](/troubleshooting#session-check). Restore only that user’s draft after confirming identity.
 
 ## Enrollment and revocation
 

@@ -1,0 +1,326 @@
+section.catalog {
+  border-radius: var(--radius-card);
+  padding: var(--adm-inset);
+}
+
+.catalog > form {
+  gap: 10px;
+  padding: 0 0 16px;
+}
+
+.catalog > form :is([data-slot="input-group"], select),
+.groupLayout [data-slot="input-group"],
+.term :is(input, select) {
+  border-radius: var(--radius-field);
+  min-height: 44px;
+  background: var(--muted);
+}
+
+.catalog > form [data-slot="input-group"] {
+  flex: 1 1 190px;
+  min-width: 0;
+  width: auto;
+}
+
+.references button,
+.catalog > form button,
+.actions > * {
+  min-height: 36px;
+}
+
+.catalog > form button {
+  white-space: nowrap;
+}
+
+.catalog table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.catalog table th {
+  background: var(--muted);
+}
+
+.catalog th:first-child {
+  border-radius: var(--radius-compact) 0 0 var(--radius-compact);
+}
+
+.catalog th:last-child {
+  border-radius: 0 var(--radius-compact) var(--radius-compact) 0;
+}
+
+.catalog table :is(td, th):first-child {
+  padding-inline-start: 12px;
+}
+
+.catalog table :is(td, th):last-child {
+  padding-inline-end: 12px;
+  width: 36px;
+}
+
+.catalog tbody tr td {
+  height: 66px;
+}
+
+.catalog table [data-slot="badge"]::before {
+  display: none;
+}
+
+.scope,
+.navigation,
+.references,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
+.scope > * {
+  margin-bottom: 12px;
+}
+
+a.guide {
+  align-self: flex-start;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding-block: 20px;
+}
+
+.empty [data-slot="empty"] {
+  padding: 0;
+}
+
+.groupLayout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.8fr);
+  gap: var(--gap-grid);
+}
+
+.groupList > * {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 48px 58px 16px;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius-compact);
+  text-align: start;
+  font-size: 14px;
+}
+
+.groupList > div {
+  color: var(--muted-foreground);
+  font: var(--type-detail);
+  background: var(--muted);
+}
+
+.groupList button:hover {
+  background: var(--muted);
+}
+
+.groupList button[aria-pressed="true"] {
+  background: var(--accent);
+}
+
+section.groupSummary {
+  gap: 12px;
+  padding: var(--adm-inset);
+  background: var(--card);
+}
+
+.references {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.members,
+.access {
+  container-type: inline-size;
+}
+
+.members > div {
+  min-height: 62px;
+}
+
+.termLabel,
+.subject small {
+  display: block;
+}
+
+.termLabel[data-temporary="true"] {
+  color: var(--warning);
+}
+
+.unchanged summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--brand);
+  font-size: 14px;
+}
+
+.access,
+.estimates summary,
+.subject {
+  scroll-margin-block-start: 88px;
+}
+
+.estimates summary,
+.estimate {
+  display: grid;
+  align-items: center;
+  gap: 6px 16px;
+  padding-block: 12px;
+}
+
+.estimates summary {
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  cursor: pointer;
+}
+
+.estimates summary::-webkit-details-marker {
+  display: none;
+}
+
+.estimates details[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.estimates details[open] > summary {
+  color: var(--brand);
+}
+
+.estimate {
+  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1.5fr) auto;
+  justify-items: start;
+}
+
+.subject {
+  font-weight: 500;
+}
+
+.estimates > * + *,
+.estimate + .estimate,
+.impact {
+  border-top: 1px solid var(--border);
+}
+
+.members a:hover strong,
+.subject:hover {
+  color: var(--brand);
+}
+
+.reason {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.review,
+.impact {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.impact {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block-start: 10px;
+}
+
+.impact > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.impact [data-loss="true"] {
+  color: var(--destructive);
+}
+
+@container (max-width: 610px) {
+  .estimate {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+
+  .estimate .actions {
+    justify-self: end;
+  }
+}
+
+@container (max-width: 400px) {
+  .members > div {
+    flex-wrap: wrap;
+  }
+
+  .members > div > a {
+    flex-basis: 135px;
+  }
+
+  .members .actions {
+    margin-inline-start: auto;
+  }
+
+  .estimate .reason,
+  .estimate .actions {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .estimates summary {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    gap: 2px;
+  }
+
+  .estimates summary svg {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+
+@media (max-width: 1179px) {
+  .groupLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 899px) {
+  .catalog > form {
+    padding-bottom: 10px;
+    gap: 8px;
+  }
+
+  .catalog > form [data-slot="input-group"] {
+    flex-basis: 138px;
+  }
+
+  section.catalog [data-slot="table-container"] {
+    border: 0;
+    padding: 0;
+  }
+
+  .catalog table tbody tr :is(td, td:first-child, td:last-child) {
+    height: 64px;
+    padding-inline: 0;
+  }
+
+  .catalog table tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+
+  .catalog table tbody tr td:last-child {
+    width: 22px;
+  }
+
+  .navigation > a {
+    min-height: 36px;
+  }
+
+  .scope > * {
+    margin-bottom: 4px;
+  }
+}

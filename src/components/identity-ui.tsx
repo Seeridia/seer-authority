@@ -34,8 +34,16 @@ type ConnectionAction =
     }
   | { action: "authorize" | "confirm" | "cancel"; ticket: string };
 
+export function temporaryFailure(status: number) {
+  return status === 0 || status === 429 || status >= 500;
+}
+
 export function connectionFailure(status: number, code: unknown) {
-  const result = status === 409 && code === "identity_taken" ? "occupied" : "failed";
+  const result = temporaryFailure(status)
+    ? "unavailable"
+    : status === 409 && code === "identity_taken"
+      ? "occupied"
+      : "failed";
   window.location.replace(`/sign-in/link?result=${result}`);
 }
 

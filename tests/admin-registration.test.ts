@@ -9,8 +9,9 @@ import { published } from "@/server/access/rules";
 import { catalog } from "@/server/admin/catalog";
 import { deliverCredentials } from "@/server/admin/delivery";
 import { createAuthority } from "@/server/authority";
+import { oauthClient } from "@/server/db/auth-schema";
 import { migrateDatabase } from "@/server/db/migrate";
-import { authorityAdmin } from "@/server/db/schema";
+import { authorityAdmin, clientPolicy } from "@/server/db/schema";
 import { privateHeaders } from "@/server/identity/private-session";
 import { readback } from "@/server/ops/readback";
 import { registerUser, sessionCookie } from "./support/fixtures";
@@ -108,6 +109,8 @@ test("An empty instance registers independent clients, enforces the approved pol
     const before = await (await call(path)).json();
     assert.equal(before.managed, true);
     assert.equal(before.canEnable, false);
+    assert.ok(Date.parse(before.approvalExpiresAt) > Date.now());
+    assert.equal(before.credentialIssue, undefined);
     assert.equal(before.protocol, undefined);
     assert.deepEqual(before.scopes, expected);
     assert.equal(before.registration, undefined);
@@ -292,7 +295,9 @@ test("An empty instance registers independent clients, enforces the approved pol
     simulation.apps.find((a: { id: string }) => a.id === management.id).unavailable,
     "应用的服务凭据已过期或不可用",
   );
-  assert.equal((await (await call(management.path)).json()).canEnable, false);
+  const unavailable = await (await call(management.path)).json();
+  assert.equal(unavailable.canEnable, false);
+  assert.equal(unavailable.credentialIssue, "service_unavailable");
   assert.equal((await report()).clients.filter((row) => row.active).length, 1);
   assert.equal((await call(management.path, { enabled: false }, 3)).status, 200);
   assert.equal((await call(management.path, { enabled: true }, 4)).status, 400);
@@ -310,4 +315,16 @@ test("An empty instance registers independent clients, enforces the approved pol
     false,
   );
   assert.equal((await call(preview.path, { enabled: false }, 4)).status, 200);
+
+  // An external registration has no Authority hand-off to recover.
+  const clientId = "external-reader";
+  await app.db.insert(oauthClient).values({
+    id: randomUUID(),
+    clientId,
+    redirectUris: ["https://external.example.test/callback"],
+  });
+  await app.db.insert(clientPolicy).values({ clientId, purpose: "reader" });
+  const external = await (await call(`clients/${clientId}`)).json();
+  assert.equal(external.delivery, "external");
+  assert.equal(external.credentialIssue, undefined);
 });

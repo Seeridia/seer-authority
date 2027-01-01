@@ -137,11 +137,7 @@ export async function canVerify(
 ) {
   const list = connections(app.settings);
   const c = list.find((c) => c.id === data.target);
-  if (
-    !c ||
-    !c.providerId ||
-    list.find((source) => source.id === method)?.providerId === c.providerId
-  )
+  if (!c?.providerId || list.find((source) => source.id === method)?.providerId === c.providerId)
     return false;
   if (data.portal && (await currentMember(tx, app, headers))?.member.id !== actor.member.id)
     return false;

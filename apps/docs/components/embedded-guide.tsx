@@ -1,51 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { frontend } from "@/lib/examples";
+import { frontend, matrix } from "@/lib/examples";
 import contracts from "@/lib/sdk-contract.json";
 import { type Lang, url } from "@/lib/navigation";
-import { DocLink, useVersion, VersionPicker } from "./preferences";
+import { DocLink, useVersion } from "./preferences";
 import { SignInDemo } from "./sign-in-demo";
 import { Code } from "./code";
+import { guideParams, selectedPair } from "@/lib/reading";
+import { StackTabs, EmbeddedNotice } from "./stack-tabs";
 
 export function EmbeddedGuide({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
-  const { release } = useVersion();
-  const [python, select] = useState(false);
-  const [title, snippet] = frontend(
-    "react",
-    lang,
-    python ? "fastapi" : "express",
-    release,
-    true,
-  );
-  const guide =
-    url(lang, "quickstarts") +
-    "?pair=react-" +
-    (python ? "fastapi" : "express") +
-    "&mode=embedded";
+  const { release, filters } = useVersion();
+  const pair = selectedPair(filters) ?? matrix[0];
+  const [title, snippet] = frontend(pair.front, lang, pair.back, release, "embedded");
+  const guide = url(lang, "quickstarts") + "?" + guideParams({ ...filters, mode: "embedded" }, release);
   return (
     <>
-      <VersionPicker lang={lang} />
+      <StackTabs lang={lang}/>
       {!contracts[release].embedded ? (
-        <p>
-          {zh
-            ? "要使用同页登录，请切换到 SDK 0.2.0 或更高版本。"
-            : "Choose SDK 0.2.0 or later to use embedded sign-in."}
+        <div id="embedded-required" data-replaces="origin button session help"><EmbeddedNotice lang={lang}/><DocLink href={guide}>{zh ? "查看弹窗登录指南" : "Open the popup guide"}</DocLink></div>
+      ) : pair.status === "protocol" ? (
+        <p className="notice">{zh ? "当前组合尚无教程。" : "No guide is available for this pair. "}
+          <DocLink href={url(lang, "frameworks")}>{zh ? "重新选择框架" : "Choose another stack"}</DocLink>
         </p>
       ) : (
         <>
-          <div className="tabs">
-            <button aria-pressed={!python} onClick={() => select(false)}>
-              React + Express
-            </button>
-            <button aria-pressed={python} onClick={() => select(true)}>
-              React + FastAPI
-            </button>
-            <DocLink href={url(lang, "frameworks")}>
-              {zh ? "其他框架" : "More frameworks"}
-            </DocLink>
-          </div>
           <SignInDemo lang={lang} guide />
           <p>
             <DocLink href={guide + "#install"}>
@@ -54,7 +35,7 @@ export function EmbeddedGuide({ lang }: { lang: Lang }) {
                 : "Install dependencies and set up the backend"}
             </DocLink>
           </p>
-          <h2 id="origin" className="step" data-step="01">
+          <h2 id="origin" data-replaces="embedded-required" className="step" data-step="01">
             {zh ? "配置域名" : "Configure origins"}
           </h2>
           <p>
@@ -141,7 +122,7 @@ export function Playground({ lang }: { lang: Lang }) {
       <div className="actions">
         <div className="tabs">
           {[zh ? "桌面" : "Desktop", zh ? "手机" : "Phone"].map((v, i) => (
-            <button
+            <button type="button"
               key={v}
               onClick={() => resize(!!i)}
               aria-pressed={!!i === phone}
@@ -152,7 +133,7 @@ export function Playground({ lang }: { lang: Lang }) {
         </div>
         <div className="tabs">
           {[zh ? "浅色" : "Light", zh ? "深色" : "Dark"].map((v, i) => (
-            <button
+            <button type="button"
               key={v}
               onClick={() => theme(!!i)}
               aria-pressed={!!i === dark}
@@ -176,7 +157,7 @@ export function Playground({ lang }: { lang: Lang }) {
       </div>
       <div className="tabs">
         {["full", "compact", "borderless"].map((v, i) => (
-          <button
+          <button type="button"
             key={v}
             aria-pressed={layout === v}
             onClick={() => setLayout(v)}

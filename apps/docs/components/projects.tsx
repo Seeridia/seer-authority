@@ -20,6 +20,8 @@ import {
 import { url, type Lang } from "@/lib/navigation";
 import contracts from "@/lib/sdk-contract.json";
 import { Code } from "./code";
+import { guideParams, pairForFront, pairId, selectedPair } from "@/lib/reading";
+import { EmbeddedNotice } from "./stack-tabs";
 import { DocLink, useVersion } from "./preferences";
 
 export function Examples({ lang }: { lang: Lang }) {
@@ -89,7 +91,7 @@ export function Examples({ lang }: { lang: Lang }) {
           ? ["全部", "同页登录（SDK 0.2.0+）", "已有应用", "访问控制"]
           : ["All", "Embedded sign-in (SDK 0.2.0+)", "Existing apps", "Access control"]
         ).map((name, i) => (
-          <button
+          <button type="button"
             key={name}
             aria-pressed={i === group}
             onClick={() => choose(i)}
@@ -98,6 +100,7 @@ export function Examples({ lang }: { lang: Lang }) {
           </button>
         ))}
       </div>
+      {group === 1 && !contracts[release].embedded && <EmbeddedNotice lang={lang}/>}
       <div className="project-list">
         {entries
           .filter(
@@ -123,37 +126,38 @@ export function Examples({ lang }: { lang: Lang }) {
 }
 export function Frameworks({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
-  const { release } = useVersion();
-  const [pair, pick] = useState<Pair>(matrix[0]);
+  const { release, filters, change } = useVersion();
+  const pair = selectedPair(filters) ?? matrix[0];
+  function pick(next: Pair) {
+    change({ pair: pairId(next), frontend: "", backend: "", status: "" });
+  }
   const links = matrix.filter((x) => x.front === pair.front);
-  const route =
-    url(lang, "quickstarts") + "?pair=" + pair.front + "-" + pair.back;
+  const params = guideParams({ ...filters, pair: pairId(pair) }, release);
+  const route = url(lang, "quickstarts") + "?" + params;
+  const samePage = params.get("mode") === "embedded";
+  if (samePage) params.delete("mode");
+  else params.set("mode", "embedded");
   const command =
-    install(pair, "npm", false, release) +
+    install(pair, filters.packages, filters.access === "enhanced", release) +
     (pair.back === "fastapi" ? "\n" + pythonInstall(release) : "");
   return (
     <div className="stack-picker">
-      <h2>{zh ? "前端" : "Frontend"}</h2>
+      <h2 id="frontend">{zh ? "前端" : "Frontend"}</h2>
       <div className="tabs">
-        {Object.entries(frontends).map(([id, label]) => (
-          <button
+        {(Object.keys(frontends) as Pair["front"][]).map(id => (
+          <button type="button"
             key={id}
             aria-pressed={id === pair.front}
-            onClick={() =>
-              pick(
-                matrix.find((x) => x.front === id && x.back === pair.back) ??
-                  matrix.find((x) => x.front === id)!,
-              )
-            }
+            onClick={() => pick(pairForFront(id, pair))}
           >
-            {label}
+            {frontends[id]}
           </button>
         ))}
       </div>
-      <h2>{zh ? "服务端" : "Backend"}</h2>
+      <h2 id="backend">{zh ? "服务端" : "Backend"}</h2>
       <div className="tabs">
         {links.map((x) => (
-          <button
+          <button type="button"
             key={x.back}
             aria-pressed={x.back === pair.back}
             onClick={() => pick(x)}
@@ -162,10 +166,14 @@ export function Frameworks({ lang }: { lang: Lang }) {
           </button>
         ))}
       </div>
-      <div className="stack-result">
+      <div className="stack-result" id="commands" data-section={zh ? "安装与接入" : "Install and connect"}>
         <strong>
           {frontends[pair.front]} + {backends[pair.back]}
         </strong>
+        {pair.status === "protocol" ? <p className="notice" role="status">
+          {zh ? "该组合仅有协议参考，尚未联测。请选择其他组合，或查看" : "This pair has no tested guide. Choose another stack or read the "}
+          <DocLink href={url(lang, "reference")}>{zh ? "站内协议" : "site protocol"}</DocLink>
+        </p> : <>
         <Code lang={lang} title={"SDK " + release}>
           {command}
         </Code>
@@ -174,11 +182,14 @@ export function Frameworks({ lang }: { lang: Lang }) {
             {zh ? "查看接入指南" : "View quickstart"}
           </DocLink>
           {contracts[release].embedded && (
-            <DocLink className="button" href={route + "&mode=embedded"}>
-              {zh ? "同页登录指南" : "Embedded sign-in guide"}
+            <DocLink className="button" href={url(lang, "quickstarts") + "?" + params}>
+              {samePage ? (zh ? "弹窗登录指南" : "Popup sign-in guide") :
+                (zh ? "同页登录指南" : "Embedded sign-in guide")}
             </DocLink>
           )}
         </div>
+        {!contracts[release].embedded && <EmbeddedNotice lang={lang}/>}
+        </>}
       </div>
       <DocLink href={url(lang, "quickstarts") + "#matrix"}>
         {zh ? "查看所有组合和测试结果" : "All combinations and test results"}

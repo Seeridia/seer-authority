@@ -1,9 +1,8 @@
 .ac-task {
   width: min(460px, calc(100vw - 32px));
   max-width: none;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 32px;
+  border-radius: var(--radius-card);
+  padding: var(--pad-card);
   gap: 20px;
   overflow-wrap: anywhere;
   line-height: 22px;
@@ -35,7 +34,7 @@
   gap: 8px;
 }
 .ac-task [data-slot="input-group"]:has([type="email"]) {
-  border-radius: var(--radius);
+  border-radius: var(--radius-field);
 }
 .ac-task [data-slot="input-group"]:has([autocomplete$="-password"]) {
   height: 50px;

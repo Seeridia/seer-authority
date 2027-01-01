@@ -323,6 +323,28 @@ async function run() {
         await page.locator("#one-time").fill(await nextCode());
         await submit("进入管理控制台", "admin/session");
         assert.equal(await selected(), "SecurityKey");
+        for (const action of ["methods", "options"]) {
+          mark("step-up " + action + " rejects a changed session");
+          await click("设置默认方式");
+          await choice("SecurityKey");
+          const reject = async (route: import("@playwright/test").Route) => {
+            if (route.request().postDataJSON().action !== action) return route.continue();
+            await route.fulfill({ status: 403, json: { code: "admin_session_changed" } });
+          };
+          const step = "**/api/v1/step-up/verify";
+          await page.route(step, reject);
+          await submit("保存设置", "admin/verification", 403);
+          if (action === "options") {
+            await expectKeyPrompt();
+            await click("验证并保存");
+          }
+          await page.getByRole("heading", { name: "管理会话已切换" }).waitFor();
+          assert.equal(await page.locator(".adm-dialog, .ws-sidebar, .adm-page").count(), 0);
+          await page.unroute(step, reject);
+          await click("刷新页面");
+          await button(page, "设置默认方式").waitFor();
+        }
+        mark("administrator gate and default step-up");
         await click("设置默认方式");
         await choice("SecurityKey");
         await submit("保存设置", "admin/verification", 403);

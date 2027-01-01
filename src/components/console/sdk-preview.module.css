@@ -1,0 +1,250 @@
+.stagePanel,
+.resources {
+  background: var(--card);
+  border-radius: var(--radius-card);
+}
+
+.stagePanel {
+  padding: var(--pad-card);
+}
+
+.header,
+.options,
+.account {
+  display: flex;
+  align-items: center;
+}
+
+.header {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* The preview's color scheme is independent of the console's appearance. */
+.stage {
+  --paper: #fff;
+  --surface: #f5f6f8;
+  --ink: #1b1c1f;
+  --sub: #626771;
+  --brand: #1e53b0;
+  color-scheme: light;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  align-content: space-between;
+  min-height: 512px;
+  min-width: 0;
+  gap: 28px;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--radius-compact);
+  padding: 20px;
+}
+
+.stage[data-tone="dark"] {
+  --paper: #242529;
+  --surface: #15161a;
+  --ink: #f5f6f8;
+  --sub: #bbbfc8;
+  --brand: #99c7ff;
+  color-scheme: dark;
+}
+
+.stage small {
+  color: var(--sub);
+}
+
+.options {
+  border-radius: 14px;
+  padding: 4px;
+  gap: 2px;
+  max-width: 100%;
+  background: var(--surface);
+  width: fit-content;
+  flex-wrap: wrap;
+}
+
+.other,
+.comparison button {
+  justify-self: start;
+  font-size: 14px;
+}
+
+.options button {
+  padding: 6px 14px;
+  font: var(--type-detail);
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--sub, var(--muted-foreground));
+}
+
+.options button[aria-pressed="true"] {
+  background: var(--paper, var(--card));
+  color: var(--ink, var(--foreground));
+  font-weight: 500;
+}
+
+.card,
+.comparison > div {
+  display: grid;
+  width: min(410px, 100%);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: var(--paper);
+  border-radius: var(--radius-card);
+  padding: 28px;
+  gap: 24px;
+  font-size: 1rem;
+}
+
+.card[data-layout="compact"] {
+  padding: 20px;
+  border-radius: var(--radius-compact);
+  gap: 16px;
+}
+
+.card[data-layout="borderless"] {
+  background: transparent;
+  padding: 0;
+}
+
+.card [class~="seer-brand"][data-size] {
+  --flower: 26px;
+  color: var(--ink);
+  font: 500 18px / 24px var(--font-brand);
+  gap: 8px;
+}
+
+.stage[data-device="phone"] .card {
+  width: min(320px, 100%);
+  justify-self: center;
+}
+
+.fullTitle {
+  display: grid;
+  gap: 4px;
+}
+
+.account {
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  gap: 12px;
+  padding: 20px;
+  text-align: start;
+}
+
+.account > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 42px;
+  flex-shrink: 0;
+}
+
+.account > strong {
+  min-width: 0;
+  flex: 1;
+  font-weight: 500;
+}
+
+.account small {
+  display: block;
+  font-weight: 400;
+}
+
+.fullTitle strong {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.card[data-layout="borderless"] .account {
+  background: var(--paper);
+}
+
+.continueButton {
+  min-height: 44px;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 500;
+  padding: 8px 16px;
+}
+
+.previewLinks,
+.resources {
+  padding: 18px;
+  color: var(--brand);
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+
+.previewLinks {
+  background: var(--muted);
+  border-radius: var(--radius-field);
+}
+
+:is(.resources, .previewLinks) :is(button, a):hover {
+  text-decoration: underline;
+}
+
+.preview[data-compare="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.preview[data-compare="true"] .stage {
+  align-content: start;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 18px;
+  place-items: center;
+  width: 100%;
+}
+
+.comparison > div {
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: var(--gap-grid);
+  align-self: stretch;
+}
+
+.comparison > div > button {
+  justify-self: center;
+  color: var(--sub);
+  min-height: 36px;
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
+}
+
+.comparison > div > button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+@media (max-width: 600px) {
+  .stagePanel,
+  .account,
+  .stage {
+    padding: 12px;
+  }
+  .account {
+    gap: 6px;
+  }
+  .stage {
+    min-height: 420px;
+  }
+  .card {
+    padding: 18px;
+  }
+  .options button {
+    min-height: 44px;
+    padding-inline: 9px;
+  }
+}

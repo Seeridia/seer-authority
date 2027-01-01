@@ -54,9 +54,10 @@ type SelfAction =
   | "passkey.remove"
   | "factor.activate"
   | "factor.codes";
-export function selfEvent(tx: Database, userId: string, action: SelfAction) {
+export function selfEvent(tx: Database, userId: string, action: SelfAction, operationId?: string) {
   return record(tx, {
     action,
+    operationId,
     actor: userId,
     target: userId,
     decision: "allowed",

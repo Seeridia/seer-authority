@@ -8,6 +8,10 @@ The gateway separates the public, private, service and operational channels. Onl
 
 See the [SDK decisions](https://github.com/Seeridia/seer-sdk/blob/main/docs/decisions.md) and [browser contract](https://github.com/Seeridia/seer-sdk/blob/main/contracts/host.md).
 
+## Account activity and logout receipts
+
+The account activity feed records actions. Application notices report delivery separately. A successful logout or consent withdrawal ends the selected access at Authority. An application may still have its own session. The account page reads the 30 most recent action and application pairs within 24 hours from `GET /api/v1/me/logout-notices`. The browser origin and current account are checked on every request. Only acknowledged deliveries count as received, and all deliveries for that application and action must have been acknowledged. A failed delivery takes priority over pending deliveries. The response omits session identifiers, notice leases and credentials.
+
 ## External sign-in
 
 Authority is the only OAuth client for each upstream connection. Deployment declares trusted adapters, fixed issuers and secret references. The private console tests the current configuration in a separate flow that creates no account or end-user session. The public catalog returns only labels and IDs allowed for a registered client. The same policy applies to shortcuts, callbacks, consent and reuse of an existing SSO session. Applications may narrow the platform scope. Authentication never grants admission on its own.
@@ -19,6 +23,8 @@ Migration 0016 preserves existing bindings and records the successful method per
 ## Access changes
 
 Check the account and client, exact registration, network, required groups and current authentication first. Walk the application’s rules in order. Match any included subject and all required conditions. An exclusion skips that rule. The first match wins. Otherwise use the application’s default, which starts closed. Ask for consent only after access is allowed.
+
+The console keeps unsent policy edits in memory, bound to the version at the start of the edit. A failed session check hides protected views and clears confirmation dialogs and one-time values. A retry restores policy input only for the same verified management session. An expired, changed or refused session discards it. A newer policy version requires a fresh review before any further publication.
 
 Review the affected applications and sessions before publishing. The editor makes a local copy of a shared rule by default. Member changes are checked against the final group list, rule order and saved tests. Expiry runs from admission exchange. Requiring a private connection or fresh MFA caps admissions at 30 minutes. Raising the limit does not prolong existing sessions.
 

@@ -1,55 +1,20 @@
 ---
 title: 自托管 SEER Authority
-description: 从本地示例开始，检查身份中心、应用回调与管理入口。
+description: 在 Linux AMD64 部署单机实例，验证网关、配置邮件并引导首位管理员。
 ---
 
-## 运行本地示例
+<div className="task-links">
 
-准备 Node.js 24、npm 11、OpenSSL 3 与 Chromium。使用普通用户进入包含 `demo:blog` 脚本的中心源码目录。
+- [安装新实例](#初始化新实例)
+- [升级已有实例](#升级与恢复)
+- [配置邮件](#邮件与首管)
+- [获取首位管理员 ID](/manage#first-admin-id)
+- [运行本地示例](#运行本地示例)
+- [演练恢复](#备份与恢复演练)
 
-```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run verify
-npm run demo:blog
-```
+</div>
 
-打开终端显示的地址，登录后回到文章发表评论。要体验双应用登录，请按[本地体验](/start)操作。
-
-## 配置正式环境
-
-| 范围 | 检查项 |
-| --- | --- |
-| 域名 | 外部访问地址、HTTPS 与回调地址一致 |
-| 数据 | 使用持久化 PostgreSQL，验证备份可恢复 |
-| 管理员 | 限制管理入口，保留可恢复的管理员 |
-| 应用 | 分别测试允许、拒绝和撤销访问 |
-
-## 独立管理域名（可选） [#admin-origin]
-
-默认使用身份中心的私网入口。需要独立管理域名时，在 `deploy/.env` 设置 `SEER_ADMIN_ORIGIN=https://admin.example.org`，重建 Web 和 edge 服务。独立主机仅经私网双向 TLS 接入。使用[安全密钥](/verification#security-keys)前，从管理设备经私网请求身份中心的 `GET /.well-known/webauthn`，确认 `origins` 包含该管理来源。公开入口不列出此来源。浏览器不支持关联来源时，可改用一次性密码。
-
-## 公网和私网登录框 [#embedded-host]
-
-<Notice caution>SEER Authority 从 v0.2.0 起支持同页登录，前后端都需要 SDK 0.2.0 或更高版本。历史版 [v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 只支持整页和弹窗登录。请配套使用 [v0.1.0 标签](https://github.com/Seeridia/seer-authority/tree/v0.1.0)的部署文件。仅升级 SDK 无法给旧镜像增加同页登录。</Notice>
-
-在 `deploy/.env` 中按需配置以下来源，重新创建 Web（`web`）和网关（`edge`），确保两者读取相同的值。未配置的入口保持关闭。
-
-| 入口 | Web 和网关 | 应用后端 SDK |
-| --- | --- | --- |
-| 公网 | `SEER_FRAME_ORIGIN=https://login.example.com` | `SEER_FRAME_ORIGIN=https://login.example.com` |
-| 私网 | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com` | `SEER_FRAME_ORIGIN=https://login-private.example.com` |
-
-两个登录框必须使用不同的 HTTPS 主机名，不能与身份中心、管理入口、服务接口或应用共用。仅改端口无法隔离。公网登录框即使经私网代理转发也不能获得私网证明。
-
-私网应用必须使用私网登录框，仅从受限的私网经双向 TLS 访问。通过私网请求身份中心的 `GET /.well-known/webauthn`，确认 `origins` 包含私网登录框来源。公网响应不得泄漏私网登录框或管理域名。
-
-每个应用后端只设置一个 `SEER_FRAME_ORIGIN`，值为所选登录框来源。登记网站来源和完整回调地址，按[同页登录条件](/identity#availability)检查浏览器配置。
-
-## 升级与恢复
-
-从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，先阅读[更新日志](/releases#authority)，备份配置、密钥和数据库，在隔离环境演练升级。保留现有配置和数据卷，跳过初始化。
-
-使用 v0.3.0 的部署文件和镜像，确认 `migrate` 完成迁移 `0016`，随后 `grants` 成功应用配套的数据库权限。升级前未完成的第三方授权需要重新发起。回滚时成套恢复兼容的应用与数据版本。
+单机部署包含 Web、TLS 网关与 PostgreSQL 17。新实例没有默认管理员。先准备公开域名、内部服务域名和能收取验证邮件的 SMTP 配置。已有实例请保留数据卷及配置，跳过初始化。
 
 ## 初始化新实例
 
@@ -61,7 +26,10 @@ npm run demo:blog
 git clone --branch v0.3.0 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
+docker compose -f deploy/compose.yaml --env-file deploy/.env config --quiet
 ```
+
+终端没有报错后，继续[校验发行镜像](#verify-images)。客户端使用的 issuer 是公开来源加 `/api/auth`。保留生成的项目名，后续命令均在仓库根目录运行。
 
 ## 下载并校验镜像 [#verify-images]
 
@@ -123,11 +91,11 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env ps -a
 初始证书仅用于隔离环境。以下命令适用于上述未改动的域名和端口。`--connect-to` 保留预期 SNI 与 Host，`--cacert` 只对本次调用信任实验 CA。
 
 ```bash
-curl -fsS --cacert deploy/.state/authority/tls.ca \
+curl --noproxy '*' -fsS --cacert deploy/.state/authority/tls.ca \
   --connect-to id.example.com:443:127.0.0.1:8443 \
   https://id.example.com/api/auth/.well-known/openid-configuration
 
-curl -fsS --cacert deploy/.state/authority/tls.ca \
+curl --noproxy '*' -fsS --cacert deploy/.state/authority/tls.ca \
   --cert deploy/.state/clients/ops-client.crt \
   --key deploy/.state/clients/ops-client.key \
   --connect-to access.id.example.com:443:127.0.0.1:9444 \
@@ -135,6 +103,8 @@ curl -fsS --cacert deploy/.state/authority/tls.ca \
 ```
 
 `/internal/health/live` 检查进程，`ready` 还会检查数据库与签名能力。发现文档中的 issuer 应为 `https://id.example.com/api/auth`。逐项核对就绪返回的检查结果。
+
+就绪探针应返回 HTTP 200 和 `status=ready`。公网请求同一内部路径应返回 404。若检查失败，先核对入口端口、证书用途和服务状态，再排查迁移及授权。
 
 ## 反向代理与 TLS
 
@@ -152,13 +122,34 @@ curl -fsS --cacert deploy/.state/authority/tls.ca \
 普通邮箱验证需要可用的 SMTP。按部署模板配置 `SEER_SMTP_HOST`、`SEER_SMTP_PORT`，通过 `deploy/.state/web/` 下同名受限文件提供 `SEER_SMTP_USER` 和 `SEER_SMTP_PASSWORD`。使用隐式 TLS，默认端口为 465。先验证连接和认证，再加载配置并用测试账号检查收件。第一条命令不会发送邮件。
 
 ```bash
-docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T mail
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recreate web edge
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T mail
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --force-recreate --wait web edge
 ```
 
 若使用 GitHub 登录，在提供方单独登记 `https://id.example.com/api/v1/identity/github/callback`。通过 `deploy/.state/web/` 下的 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET` 受限文件注入凭据，重建 web 和 edge。业务应用回到自己站点的 `/auth/callback`，两处登记各自独立。
 
-注册并验证专用管理员邮箱，设置密码、双因素认证和恢复码。首位注册者不会自动成为管理员。按[管理员引导](/manage)完成一次性授权，再用独立普通账号验证权限隔离。
+从公开入口注册专用账户，验证邮箱、设置密码并启用 TOTP，离线保存至少两枚可用恢复码。首位注册者不会自动成为管理员。在部署主机用 `job bootstrap:lookup` [获取首位管理员 ID](/manage#first-admin-id)，再[签发并完成一次性授权](/manage#bootstrap-admin)。通过私网入口验证管理员可进入 `/admin`，普通账户被拒绝，然后[登记 Blog](/manage#register-app)。
+
+## 独立管理域名（可选） [#admin-origin]
+
+默认使用身份中心的私网入口。需要独立管理域名时，在 `deploy/.env` 设置 `SEER_ADMIN_ORIGIN=https://admin.example.org`，重建 Web 和 edge 服务。独立主机仅经私网双向 TLS 接入。使用[安全密钥](/verification#security-keys)前，从管理设备经私网请求身份中心的 `GET /.well-known/webauthn`，确认 `origins` 包含该管理来源。公开入口不列出此来源。浏览器不支持关联来源时，可改用一次性密码。
+
+## 公网和私网登录框 [#embedded-host]
+
+<Notice caution>SEER Authority 从 v0.2.0 起支持同页登录，前后端都需要 SDK 0.2.0 或更高版本。历史版 [v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 只支持整页和弹窗登录。请配套使用 [v0.1.0 标签](https://github.com/Seeridia/seer-authority/tree/v0.1.0)的部署文件。仅升级 SDK 无法给旧镜像增加同页登录。</Notice>
+
+在 `deploy/.env` 中按需配置以下来源，重新创建 Web（`web`）和网关（`edge`），确保两者读取相同的值。未配置的入口保持关闭。
+
+| 入口 | Web 和网关 | 应用后端 SDK |
+| --- | --- | --- |
+| 公网 | `SEER_FRAME_ORIGIN=https://login.example.com` | `SEER_FRAME_ORIGIN=https://login.example.com` |
+| 私网 | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com` | `SEER_FRAME_ORIGIN=https://login-private.example.com` |
+
+两个登录框必须使用不同的 HTTPS 主机名，不能与身份中心、管理入口、服务接口或应用共用。仅改端口无法隔离。公网登录框即使经私网代理转发也不能获得私网证明。
+
+私网应用必须使用私网登录框，仅从受限的私网经双向 TLS 访问。通过私网请求身份中心的 `GET /.well-known/webauthn`，确认 `origins` 包含私网登录框来源。公网响应不得泄漏私网登录框或管理域名。
+
+每个应用后端只设置一个 `SEER_FRAME_ORIGIN`，值为所选登录框来源。登记网站来源和完整回调地址，按[同页登录条件](/identity#availability)检查浏览器配置。
 
 ## 第三方登录连接 [#upstream-connections]
 
@@ -202,6 +193,30 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --
 3. 先为仅依赖此连接的用户补充备用登录方式，再选「计划下线」。已有会话保留至到期。若凭据泄露，选「紧急停用」撤销可识别的来源会话和相关令牌，并检查业务站点自身的会话。两种操作都保留账号绑定。
 4. 回退时恢复原连接 ID、issuer 和可信凭据，泄露的凭据须先轮换。重新加载，再次测试并核对原开放范围与应用例外后启用。已撤销的会话需要重新登录。
 
+## 限制管理令牌可登记的应用 [#registration-mode]
+
+默认情况下，管理员可按环境登记应用。如果管理令牌只能操作预设应用，在 Web 和交付凭据的作业中同时设置 `SEER_REGISTRATION_MODE=restricted` 和 `SEER_ALLOWED_CALLBACKS`。后者必须是非空 JSON 对象。示例只允许预设的 Blog 回调。
+
+```json
+{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```
+
+受限模式下每个标识只对应一个 production 应用。私网控制台仍可登记普通应用，管理令牌不能替它登记或修改自定义应用。可选的 `entryPath` 指向回调同一来源下的路径。切换前逐项核对已有应用的回调、范围、权限组和私网限制。配置不匹配会阻止授权。
+## 配置正式环境
+
+| 范围 | 检查项 |
+| --- | --- |
+| 域名 | 外部访问地址、HTTPS 与回调地址一致 |
+| 数据 | 使用持久化 PostgreSQL，验证备份可恢复 |
+| 管理员 | 限制管理入口，保留可恢复的管理员 |
+| 应用 | 分别测试允许、拒绝和撤销访问 |
+
+## 升级与恢复
+
+从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，先阅读[更新日志](/releases#authority)，备份配置、密钥和数据库，在隔离环境演练升级。保留现有配置和数据卷，跳过初始化。
+
+使用 v0.3.0 的部署文件和镜像，确认 `migrate` 完成迁移 `0016`，随后 `grants` 成功应用配套的数据库权限。升级前未完成的第三方授权需要重新发起。回滚时成套恢复兼容的应用与数据版本。
+
 ## 备份与恢复演练
 
 将 `BACKUP_DIR` 设为仓库之外、加密存储上的受限目录，在其中生成 PostgreSQL 自定义格式备份。以下命令从仓库根目录执行，示例文件名必须未占用。只有命令成功退出且结果非空时，才进入恢复演练。
@@ -232,12 +247,14 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --
 
 对数据卷、密钥与配置分别加密备份。在隔离环境演练恢复、登录、受保护 API、退出与证书更新。单机通过不能证明多副本可用。扩容前另行验证共享存储、并发消费、迁移互斥与撤权。参见[升级与回退](/releases)。
 
-## 限制管理令牌可登记的应用 [#registration-mode]
+## 运行本地示例
 
-默认情况下，管理员可按环境登记应用。如果管理令牌只能操作预设应用，在 Web 和交付凭据的作业中同时设置 `SEER_REGISTRATION_MODE=restricted` 和 `SEER_ALLOWED_CALLBACKS`。后者必须是非空 JSON 对象。示例只允许预设的 Blog 回调。
+准备 Node.js 24、npm 11、OpenSSL 3 与 Chromium。使用普通用户进入包含 `demo:blog` 脚本的中心源码目录。
 
-```json
-{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm run demo:blog
 ```
 
-受限模式下每个标识只对应一个 production 应用。私网控制台仍可登记普通应用，管理令牌不能替它登记或修改自定义应用。可选的 `entryPath` 指向回调同一来源下的路径。切换前逐项核对已有应用的回调、范围、权限组和私网限制。配置不匹配会阻止授权。
+打开终端显示的地址，登录后回到文章发表评论。要体验双应用登录，请按[本地体验](/start)操作。

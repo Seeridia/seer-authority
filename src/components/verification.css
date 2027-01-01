@@ -51,10 +51,10 @@
   padding: 0;
   min-width: 0;
 }
-.verification-form .auth-code [data-slot="input-otp-group"] {
+:where(.verification-form) .auth-code [data-slot="input-otp-group"] {
   gap: clamp(4px, 1.6vw, 8px);
 }
-.verification-form .auth-code [data-slot="input-otp-slot"] {
+:where(.verification-form) .auth-code [data-slot="input-otp-slot"] {
   min-width: 0;
   width: auto;
   flex: 1;
@@ -210,7 +210,7 @@
   .verification-choices {
     gap: 12px;
   }
-  .verification-form .auth-code [data-slot="input-otp-slot"] {
+  :where(.verification-form) .auth-code [data-slot="input-otp-slot"] {
     height: 42px;
     font-size: 20px;
   }

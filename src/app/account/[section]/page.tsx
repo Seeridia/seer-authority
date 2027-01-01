@@ -4,7 +4,7 @@ import { AccountPortal } from "@/components/portal/portal";
 import { type Profile, type Section, sections } from "@/components/portal/sections";
 import { loadSecurity } from "@/components/portal/security-page";
 import { Unavailable } from "@/components/status";
-import { WorkspacePreview } from "@/components/workspace-shell";
+import { WorkspacePreview } from "@/components/workspace-preview";
 import { getRuntime } from "@/server/runtime";
 
 export const metadata = { title: "个人中心" };

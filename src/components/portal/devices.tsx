@@ -5,7 +5,7 @@ import { Issue, problem } from "@/components/identity-ui";
 import { PersonalTask, usePersonalProof } from "@/components/personal-proof";
 import { Button } from "@/components/ui/button";
 import { VerificationIssue } from "@/components/verification";
-import { ApiIssue, api, Loading, Notice, useResource } from "@/components/workspace";
+import { ApiIssue, api, Loading, Notice } from "@/components/workspace";
 import { AppIcon } from "./applications";
 import {
   AccountRows,
@@ -17,7 +17,9 @@ import {
   shortTime,
   TaskActions,
 } from "./common";
+import { LogoutNotices } from "./logout-notices";
 import type { Device, DeviceApp, Profile } from "./sections";
+import { deviceIcon, useSessions } from "./use-sessions";
 
 type Target = { device: Device; app?: DeviceApp } | { others: Device[] };
 function Retire({
@@ -52,7 +54,7 @@ function Retire({
       body: {},
       version: profile.context,
       summary: others
-        ? `退出本机以外的所有设备（当前列出 ${devices.length} 台），并结束这些设备上关联应用的访问。`
+        ? `退出本机以外的所有设备（共 ${devices.length} 个登录会话），并结束这些设备上关联应用的访问。`
         : app
           ? `仅结束 ${target.device.label} 上 ${app.name} 的访问。其他应用和资料授权不受影响。`
           : `在 ${target.device.label} 上退出 SEER，并结束这台设备上关联应用的访问。`,
@@ -128,33 +130,24 @@ export function Devices({
   profile: Profile;
   logout: (device: Device) => void;
 }) {
-  const resource = useResource<{ items: Device[] }>("me/sessions");
+  const { resource, current, others } = useSessions();
   const [target, setTarget] = useState<Target>();
-  const [notice, setNotice] = useState("");
-  const devices = resource.data?.items ?? [];
-  const current = devices.filter((d) => d.current);
-  const others = devices.filter((d) => !d.current);
+  const [revision, setRevision] = useState(0);
   function rows(list: Device[]) {
     return (
       <div className="ac-rows">
         {list.map((device) => (
           <div key={device.id} className="ac-device">
             <Row
-              icon={
-                <Icon
-                  name={
-                    /iOS|Android/.test(device.label)
-                      ? "phone"
-                      : device.label.includes("Windows")
-                        ? "monitor"
-                        : "laptop"
-                  }
-                />
+              icon={<Icon name={deviceIcon(device.label)} />}
+              title={
+                <span className="ac-device-name">
+                  <bdi>{device.label}</bdi>
+                  {device.current && <StatusBadge>本机</StatusBadge>}
+                </span>
               }
-              tone={device.current ? "success" : "info"}
-              title={device.label}
               detail={`${shortTime(device.createdAt)} 登录 · ${device.apps.length} 个应用`}
-              trailing={device.current ? <StatusBadge>本机</StatusBadge> : undefined}
+              trailing={<span className="ac-link">退出设备</span>}
               onClick={() => (device.current ? logout(device) : setTarget({ device }))}
             />
             {device.apps.map((app) => (
@@ -163,7 +156,7 @@ export function Devices({
                 title={app.name}
                 icon={<AppIcon application={app.application} />}
                 detail={`${shortTime(app.createdAt)} 访问`}
-                trailing={<StatusBadge tone="info">退出应用</StatusBadge>}
+                trailing={<span className="ac-link">退出应用</span>}
                 onClick={() => setTarget({ device, app })}
               />
             ))}
@@ -175,8 +168,7 @@ export function Devices({
   const revoke = () => setTarget({ others });
   return (
     <>
-      <h1>设备与会话</h1>
-      {notice && <Notice message={notice} />}
+      {revision > 0 && <Notice message="已结束所选访问。无法确认应用内是否已退出。" />}
       <Loading
         {...resource}
         skeleton={
@@ -185,18 +177,19 @@ export function Devices({
               <AccountRows count={1} badge />
             </Panel>
             <Panel title="其他设备" className="ac-device-panel">
-              <AccountRows />
+              <AccountRows badge />
             </Panel>
           </>
         }
       >
         {resource.data && !resource.error && (
           <>
+            <LogoutNotices revision={revision} />
             <Panel title="当前设备" className="ac-device-panel">
-              {rows(current)}
+              {current && rows([current])}
             </Panel>
             <Panel
-              title="其他设备"
+              title={<span id="others">其他设备</span>}
               className="ac-device-panel"
               action={
                 !!others.length && (
@@ -206,13 +199,15 @@ export function Devices({
                 )
               }
             >
-              {others.length ? rows(others) : <p>没有其他已登录的设备</p>}
+              {others.length ? (
+                <>
+                  <p>每条记录代表一次登录。同一台设备上的不同浏览器可能会分开显示。</p>
+                  {rows(others)}
+                </>
+              ) : (
+                <p>没有其他已登录的设备</p>
+              )}
             </Panel>
-            {!!others.length && (
-              <Button className="ac-mobile" variant="outline" onClick={revoke}>
-                退出其他设备
-              </Button>
-            )}
           </>
         )}
       </Loading>
@@ -222,7 +217,7 @@ export function Devices({
           target={target}
           close={() => setTarget(undefined)}
           refresh={() => {
-            setNotice("已结束所选访问。无法确认应用内是否已退出。");
+            setRevision((value) => value + 1);
             setTarget(undefined);
             resource.retry();
           }}

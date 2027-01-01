@@ -1,177 +1,134 @@
 .adm-gate {
   display: grid;
-  grid-template-columns: 48.611% minmax(0, 1fr);
-  min-height: 100svh;
-  background: var(--card);
+  grid-template-columns: minmax(0, 520px);
+  justify-content: center;
+  align-content: center;
+  gap: 12px;
+  min-height: 100dvh;
+  padding: var(--pad-card);
   color: var(--foreground);
+  background: var(--background);
 }
-.adm-gate-art,
-.adm-gate-banner {
-  background: var(--artwork) center / cover;
+.adm-gate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
-.adm-gate-body {
-  display: grid;
-  grid-template-rows: 96px 1fr 96px;
-  padding-inline: 36px;
-  min-width: 0;
-}
-.adm-gate-body > header,
-.adm-gate-body > footer,
-.adm-gate-links,
-.adm-gate-links button,
-.adm-gate-body > header a,
-.adm-gate-body > footer :is(a, span),
-.adm-network,
-.adm-gate-logo {
+.adm-gate-bar,
+.adm-gate-status,
+.adm-gate > footer {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.adm-gate-body > header,
-.adm-gate-body > footer,
-.adm-gate-links {
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-.adm-gate-body > header {
   justify-content: space-between;
-}
-.adm-gate-body > footer,
-.adm-gate-links {
-  font-size: 13px;
-}
-.adm-gate-links {
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
 }
-.adm-gate-links button:hover,
-.adm-gate-body > header a:hover {
-  color: var(--primary);
+.adm-gate-bar .seer-brand[data-size="compact"] {
+  --flower: 27px;
+  gap: 8px;
+  color: var(--foreground);
+  font: 500 19px / 24px var(--font-brand);
+  letter-spacing: -0.45px;
 }
-.adm-gate-body :where(a, .adm-gate-links button, footer, .adm-network) svg {
-  width: 16px;
-  height: 16px;
+.adm-gate-bar .seer-brand::before {
+  mask-size: 120%;
 }
-.adm-gate-body > section {
-  width: min(100%, 422px);
-  justify-self: center;
-  align-self: center;
-  display: grid;
-  gap: 24px;
-  min-width: 0;
+.adm-gate-bar .auth-help {
+  min-height: 0;
+  height: 27px;
+  padding-inline: 0;
+  color: var(--muted-foreground);
+  background: transparent;
 }
-.adm-gate-body h1 {
-  font-size: 26px;
-  line-height: 38px;
-  font-weight: 700;
+.adm-gate-bar .auth-help:hover {
+  color: var(--foreground);
 }
-.adm-gate-logo {
-  margin-bottom: 2px;
+.adm-gate-status .auth-link {
+  min-height: 26px;
 }
 .adm-network {
-  font-size: 13px;
-  font-weight: 500;
-  border-radius: 999px;
+  padding: 4px 9px;
+  font: 500 12px / 18px var(--font-sans);
+  border-radius: var(--radius-control);
   color: var(--success);
   background: var(--success-soft);
-  padding: 6px 10px;
-  flex-shrink: 0;
 }
-.adm-gate-body > section > p {
-  color: var(--muted-foreground);
-}
-.adm-gate-body :is(form, [data-slot="field-group"]) {
-  display: grid;
-  gap: 24px;
-  min-width: 0;
-}
-.adm-gate-body [data-slot="field-group"] {
-  gap: 20px;
-}
-.adm-gate-body [data-slot="field"] {
+.adm-gate-content .auth-heading {
   gap: 8px;
 }
-.adm-gate-input[data-slot] {
-  height: 50px;
+.adm-gate-content .auth-heading p {
+  line-height: 24px;
 }
-.adm-gate-input [data-align="inline-start"] {
-  padding-left: 20px;
+.adm-gate-content .verification-key {
+  border-radius: var(--radius-field);
 }
-.adm-gate-input [data-align="inline-end"] {
-  padding-right: 16px;
-}
-.adm-gate-input input[type="password"] {
-  letter-spacing: 3px;
-}
-.adm-gate-input [data-slot="input-group-control"] {
+.adm-gate-content .verification-key svg {
+  width: 26px;
+  height: 26px;
   color: var(--foreground);
-  padding-inline: 10px;
 }
-.adm-gate-input [data-slot="input-group-addon"] > svg {
-  width: 18px;
-  height: 18px;
+.adm-gate-content .verification-actions [data-slot="button"],
+.adm-gate-content .submit-action {
+  min-height: 46px;
 }
-.adm-gate-banner {
-  display: none;
+.adm-gate > footer {
+  padding-inline-start: 8px;
 }
-@media (max-width: 899px) {
-  .adm-gate {
-    display: block;
-  }
-  .adm-gate-art,
-  .adm-network svg {
-    display: none;
-  }
-  .adm-gate-body {
-    grid-template-rows: 66px 1fr 72px;
-    min-height: 100svh;
-    padding-inline: 20px;
-    max-width: 500px;
-    margin: auto;
-  }
-  .adm-gate-body > section {
-    width: 100%;
-    padding-top: 12px;
-    gap: 20px;
-    align-self: start;
-  }
-  .adm-gate-body :is(form, [data-slot="field-group"]) {
-    gap: 20px;
-  }
-  .adm-gate-body h1 {
-    font-size: 22px;
-    line-height: 32px;
-  }
-  .adm-gate-body > footer a {
-    color: var(--primary);
-  }
-  .adm-network {
-    font-size: 12px;
-    padding-block: 4px;
-  }
-  .adm-network::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-  .adm-gate-banner {
-    display: block;
-    height: 112px;
-    border-radius: 16px;
-  }
-  .adm-gate-body form {
-    gap: 20px;
-  }
-}
-.adm-gate-banner {
-  background-image: var(--artwork-wide);
+.adm-gate > footer a:hover {
+  color: var(--foreground);
 }
 
-@media (min-width: 801px) and (min-aspect-ratio: 11 / 5) {
-  .adm-gate-art {
-    background-image: var(--artwork-wide);
+@media (max-width: 800px) {
+  .adm-gate {
+    align-content: start;
+    grid-template-columns: minmax(0, 446px);
+    padding: 0 16px max(20px, env(safe-area-inset-bottom));
+  }
+  .adm-gate-card {
+    gap: 14px;
+    padding: 0;
+    background: transparent;
+  }
+  .adm-gate-bar {
+    min-height: 72px;
+    padding-inline-start: 6px;
+    margin-bottom: 22px;
+  }
+  .adm-gate-bar .seer-brand[data-size="compact"] {
+    --flower: 32px;
+  }
+  .adm-gate-bar .auth-help {
+    width: 44px;
+    height: 44px;
+    color: var(--foreground);
+    background: var(--card);
+  }
+  .adm-gate-status,
+  .adm-gate-status .auth-link,
+  .adm-gate > footer .auth-back {
+    min-height: 44px;
+  }
+  .adm-gate-content {
+    margin: 0;
+    padding: 24px var(--pad-compact);
+    border-radius: var(--radius-card);
+    background: var(--card);
+  }
+  .adm-gate-content,
+  .adm-gate-content :is(.auth-form, .verification-form) {
+    gap: 16px;
+  }
+  .adm-gate-content:has(.verification-form) {
+    padding-inline: 10px;
+  }
+  .adm-gate-content .auth-heading p {
+    line-height: 22px;
+  }
+  .adm-gate-content .verification-actions [data-slot="button"],
+  .adm-gate-content .submit-action {
+    min-height: 48px;
   }
 }

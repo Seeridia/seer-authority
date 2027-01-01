@@ -15,7 +15,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Brand } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
@@ -49,10 +49,13 @@ function storage(key: string, value?: string) {
 
 function useDraft(id: string) {
   const [text, setText] = useState(() => storage(id));
-  function edit(next: string) {
-    setText(next);
-    storage(id, next);
-  }
+  const edit = useCallback(
+    (next: string) => {
+      setText(next);
+      storage(id, next);
+    },
+    [id],
+  );
   return [text, edit] as const;
 }
 
@@ -651,10 +654,25 @@ function InlineArticle({
   error: string;
 }) {
   const user = auth.profile;
-  const [anonymous, editAnonymous] = useDraft("public-comment");
-  const [personal, editPersonal] = useDraft(`comment.${user?.key ?? "guest"}`);
+  const id = user ? `comment.${user.key}` : "public-comment";
+  const [text, edit] = useDraft(id);
   const [posted, setPosted] = useState("");
-  const text = user && personal ? personal : anonymous;
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const resume = useRef(!!user && !!unsaved.get(id));
+  const switching = !!user && ["starting", "waiting", "checking"].includes(auth.phase);
+  const locked = busy || switching || auth.phase === "loading";
+  useLayoutEffect(() => {
+    if (id === "public-comment" || storage(id)) return;
+    const guest = storage("public-comment");
+    if (!guest) return;
+    edit(guest);
+    storage("public-comment", "");
+  }, [id, edit]);
+  useLayoutEffect(() => {
+    if (!resume.current || busy) return;
+    resume.current = false;
+    editor.current?.focus({ preventScroll: true });
+  }, [busy]);
   const login = () => auth.launch("seer");
   const sign = (
     <Button className="blog-action sign" onClick={login} disabled={auth.phase === "loading"}>
@@ -674,7 +692,7 @@ function InlineArticle({
           <a href="#discussion">讨论</a>
           {user ? (
             <button type="button" aria-label="切换账户" onClick={() => auth.launch("switch")}>
-              <Initial name={user.name} />
+              {switching ? <CircleUserRound /> : <Initial name={user.name} />}
             </button>
           ) : (
             sign
@@ -693,7 +711,7 @@ function InlineArticle({
             第一步是确定旋转中心。我把花瓣的一端放在画布中央，每次转动相同的角度，再观察花瓣之间的留白。
           </p>
         </article>
-        <section id="discussion" aria-label="讨论">
+        <section id="discussion" aria-label="讨论" tabIndex={-1}>
           <h3>讨论 · {replies.length}</h3>
           {replies.map((reply) => (
             <Comment key={reply.id} name={reply.author} text={reply.text} />
@@ -714,18 +732,15 @@ function InlineArticle({
             <>
               <label htmlFor="draft">你的评论</label>
               <Textarea
+                ref={editor}
                 id="draft"
                 maxLength={1000}
-                value={text}
-                disabled={busy}
-                onChange={(event) => {
-                  if (user) {
-                    editPersonal(event.target.value);
-                    if (!personal && anonymous) editAnonymous("");
-                  } else editAnonymous(event.target.value);
-                }}
+                placeholder="写下评论…"
+                value={switching ? "" : text}
+                disabled={locked}
+                onChange={(event) => edit(event.target.value)}
               />
-              {user ? (
+              {user && !switching ? (
                 <>
                   <div className="profile">
                     <Initial name={user.name} />
@@ -733,15 +748,16 @@ function InlineArticle({
                       <strong>{user.name}</strong>
                       <p>{user.username ? `@${user.username}` : "SEER 账户"}</p>
                     </div>
-                    <Badge>已登录</Badge>
+                    <Badge role="status">
+                      {auth.phase === "cancelled" ? "仍在使用此账户" : "已登录"}
+                    </Badge>
                   </div>
                   <Button
                     className="blog-action"
-                    disabled={!text.trim() || busy}
+                    disabled={!text.trim() || locked}
                     onClick={async () => {
                       if (await write({ action: "reply", text })) {
-                        if (personal) editPersonal("");
-                        else editAnonymous("");
+                        edit("");
                         setPosted(text);
                       }
                     }}
@@ -751,16 +767,20 @@ function InlineArticle({
                 </>
               ) : (
                 <>
-                  <p>登录后即可发表评论。</p>
+                  <p className="sign-hint" role="status">
+                    {auth.phase === "cancelled"
+                      ? "本次登录未完成，你可以继续浏览。"
+                      : "登录后即可发表评论。"}
+                  </p>
                   {sign}
-                  <button type="button" onClick={login}>
+                  <button type="button" onClick={login} disabled={auth.phase === "loading"}>
                     其他登录方式
                   </button>
                 </>
               )}
             </>
           )}
-          {user && <Exit auth={auth} />}
+          {user && !switching && <Exit auth={auth} />}
           {!!error && <p role="alert">{error}</p>}
           <EmbeddedLogin auth={auth} />
         </section>
@@ -774,18 +794,37 @@ function Blog() {
     discussion ? "discussion" : "article",
     () => !Array.from(unsaved.values()).some(Boolean),
   );
-  const owner = useRef<string | undefined>(undefined);
+  const owner = useRef<{ id: string; paused: boolean } | null>(null);
+  const [replies, setReplies] = useState<Reply[]>([]);
   const key = auth.profile?.key;
-  useEffect(() => {
-    if (!auth.embedded || auth.phase === "failed") return;
-    if (owner.current && owner.current !== key) storage(`comment.${owner.current}`, "");
-    owner.current = key;
+  useLayoutEffect(() => {
+    if (!auth.embedded) return;
+    const previous = owner.current;
+    if (key) {
+      const id = `comment.${key}`;
+      if (previous && previous.id !== id) storage(previous.id, "");
+      owner.current = { id, paused: false };
+    } else if (previous && !previous.paused) {
+      // A successful logout goes straight to idle. Keep an interrupted draft
+      // only in this page's memory until the server identifies the reader.
+      const draft = auth.phase === "idle" ? "" : storage(previous.id);
+      storage(previous.id, "");
+      if (draft) unsaved.set(previous.id, draft);
+      owner.current = draft ? { id: previous.id, paused: true } : null;
+    }
   }, [auth.embedded, auth.phase, key]);
-  return <Reader key={key ?? "guest"} auth={auth} />;
+  return <Reader key={key ?? "guest"} auth={auth} replies={replies} setReplies={setReplies} />;
 }
 
-function Reader({ auth }: { auth: Auth }) {
-  const [replies, setReplies] = useState<Reply[]>([]);
+function Reader({
+  auth,
+  replies,
+  setReplies,
+}: {
+  auth: Auth;
+  replies: Reply[];
+  setReplies: (replies: Reply[]) => void;
+}) {
   const [reading, setReading] = useState<Reading>({ saved: false, note: null });
   const [busy, setBusy] = useState(!!auth.profile);
   const [error, setError] = useState("");
@@ -810,7 +849,7 @@ function Reader({ auth }: { auth: Auth }) {
     request
       .then(async (response) => {
         if (!active) return;
-        if (response.status === 401) return refresh("expired");
+        if (response.status === 401) return refresh("unauthorized");
         if (!response.ok) throw new Error();
         const state: SiteData = await response.json();
         if (!active) return;
@@ -826,7 +865,7 @@ function Reader({ auth }: { auth: Auth }) {
     return () => {
       active = false;
     };
-  }, [key, refresh]);
+  }, [key, refresh, setReplies]);
   async function write(input: object) {
     if (!key || busy) return false;
     setBusy(true);
@@ -841,7 +880,7 @@ function Reader({ auth }: { auth: Auth }) {
         signal: AbortSignal.timeout(12000),
       });
       if (response.status === 401) {
-        await refresh("expired");
+        await refresh("unauthorized");
         return false;
       }
       if (!response.ok) throw new Error();

@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { emailCodeLifetimeSeconds } from "@/lib/email-code";
 import type { Tx } from "../access/eligibility";
 import { user, verification } from "../db/auth-schema";
 import { principal } from "../db/schema";
@@ -98,12 +99,19 @@ async function begin(app: Identity, req: Request, input: z.infer<typeof start>) 
       tag: codeTag(app.settings.secret, id, code),
       failures: 0,
     };
-    const saved = await putProof(tx, app.settings.secret, kind, email, data, 300_000);
+    const saved = await putProof(
+      tx,
+      app.settings.secret,
+      kind,
+      email,
+      data,
+      emailCodeLifetimeSeconds * 1000,
+    );
     await enqueue(tx, app.settings.secret, { to: email, kind: "verify", code }, saved);
     return reply(
       202,
       { ticket: id },
-      new Headers({ "set-cookie": proofCookie(cookie(id), saved.token, 300) }),
+      new Headers({ "set-cookie": proofCookie(cookie(id), saved.token, emailCodeLifetimeSeconds) }),
     );
   });
 }
@@ -154,12 +162,12 @@ async function checkCode(tx: Tx, app: Identity, req: Request, token: string, cod
     kind,
     email,
     { id, email, ...intent },
-    300_000,
+    emailCodeLifetimeSeconds * 1000,
   );
   return reply(
     200,
     { signup: true },
-    new Headers({ "set-cookie": proofCookie(cookie(id), saved.token, 300) }),
+    new Headers({ "set-cookie": proofCookie(cookie(id), saved.token, emailCodeLifetimeSeconds) }),
   );
 }
 

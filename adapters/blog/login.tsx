@@ -6,13 +6,16 @@ import {
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
+  BookOpen,
   CircleCheck,
+  Clock3,
   ExternalLink,
   Fingerprint,
   LoaderCircle,
   LogOut,
   RefreshCw,
   UserRound,
+  X,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
@@ -30,7 +33,13 @@ type Phase =
   | "cancelled"
   | "failed"
   | "expired";
-type Attempt = { id?: string; frame?: string; popup: Window | null; timer?: number };
+type Attempt = {
+  id?: string;
+  frame?: string;
+  popup: Window | null;
+  timer?: number;
+  confirming?: boolean;
+};
 type Result =
   | { status: "waiting" | "checking" | "denied" | "failed" | "expired"; method?: Method }
   | { status: "signed-in"; profile: Profile };
@@ -78,20 +87,29 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
   // A session lookup started before a login or logout cannot replace the newer result.
   const revision = useRef(0);
 
-  const refresh = useCallback(async (next?: Phase) => {
-    const lookup = ++revision.current;
-    try {
-      const state = await post<{ profile: Profile | null; expired: boolean }>("/embed/session");
-      if (lookup !== revision.current) return;
-      setProfile(state.profile);
-      setPhase(next ?? (state.expired ? "expired" : "idle"));
-    } catch {
-      if (lookup === revision.current) {
+  const refresh = useCallback(
+    async (next?: Phase | "unauthorized") => {
+      const lookup = ++revision.current;
+      if (embedded && next === "unauthorized") {
         setProfile(null);
-        setPhase("failed");
+        setPhase("loading");
       }
-    }
-  }, []);
+      try {
+        const state = await post<{ profile: Profile | null; expired: boolean }>("/embed/session");
+        if (lookup !== revision.current) return;
+        setProfile(state.profile);
+        // An article 401 can also mean another tab already switched accounts.
+        if (next === "unauthorized") setPhase(embedded && state.profile ? "idle" : "expired");
+        else setPhase(next ?? (state.expired ? "expired" : "idle"));
+      } catch {
+        if (lookup === revision.current) {
+          setProfile(null);
+          setPhase("failed");
+        }
+      }
+    },
+    [embedded],
+  );
 
   const stop = useCallback((attempt: Attempt) => {
     if (pending.current === attempt) pending.current = null;
@@ -116,6 +134,8 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
           return;
         }
         if (attempt.frame && result.status === "signed-in") {
+          attempt.confirming = true;
+          setPhase("checking");
           const state = await post<{ profile: Profile | null }>("/embed/session");
           if (pending.current !== attempt) return;
           if (state.profile?.key !== result.profile.key) throw new Error("Unconfirmed session");
@@ -261,6 +281,12 @@ export function useSeer(target: string, canLeave: () => boolean = () => true) {
   }
 
   function cancel(next: Phase = "cancelled") {
+    // Finish may already have replaced the cookie. The previous identity
+    // cannot be resumed if the site's confirmation is interrupted.
+    if (pending.current?.confirming) {
+      setProfile(null);
+      next = "failed";
+    }
     if (pending.current) stop(pending.current);
     setPhase(next);
   }
@@ -316,8 +342,10 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 
 export function EmbeddedLogin({ auth }: { auth: Auth }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const active = ["starting", "waiting", "checking"].includes(auth.phase);
-  useEffect(() => {
+  const expired = auth.phase === "expired";
+  const active = expired || ["starting", "waiting", "checking"].includes(auth.phase);
+  const close = () => auth.cancel("idle");
+  useLayoutEffect(() => {
     if (!active) return;
     const current = dialog.current;
     current?.showModal();
@@ -328,10 +356,39 @@ export function EmbeddedLogin({ auth }: { auth: Auth }) {
       <dialog
         ref={dialog}
         className="seer-frame-dialog"
-        aria-label="SEER 登录"
-        onCancel={() => auth.cancel("idle")}
+        aria-label={expired ? "登录请求已失效" : "SEER 登录"}
+        onCancel={close}
+        onClose={(event) => {
+          if (document.activeElement === document.body)
+            event.currentTarget.parentElement?.focus({ preventScroll: true });
+        }}
       >
-        {auth.frame ? (
+        {expired ? (
+          <div className="seer-expired">
+            <div className="seer-app">
+              <BookOpen aria-hidden="true" />
+              Blog
+              <button type="button" aria-label="关闭" onClick={close}>
+                <X />
+              </button>
+            </div>
+            <Clock3 aria-hidden="true" />
+            <Message title="登录请求已失效">
+              请用原账户重新登录，继续编辑草稿。评论不会自动发表。
+            </Message>
+            <div className="seer-expired-actions">
+              <Button className="blog-action" variant="outline" onClick={close}>
+                返回文章
+              </Button>
+              <Button className="blog-action" onClick={auth.retry}>
+                重新登录
+              </Button>
+            </div>
+            <small>
+              <Brand size="mark" />由 SEER Authority 验证
+            </small>
+          </div>
+        ) : auth.frame ? (
           <iframe
             title="SEER Authority 登录"
             src={auth.frame}
@@ -342,9 +399,11 @@ export function EmbeddedLogin({ auth }: { auth: Auth }) {
         ) : (
           <p role="status">正在连接 SEER…</p>
         )}
-        <button type="button" onClick={() => auth.cancel("idle")}>
-          取消本次登录
-        </button>
+        {!expired && (
+          <button type="button" onClick={close}>
+            取消本次登录
+          </button>
+        )}
       </dialog>
       {auth.phase === "failed" && (
         <div className="seer-message" role="alert">
@@ -355,8 +414,6 @@ export function EmbeddedLogin({ auth }: { auth: Auth }) {
           </Button>
         </div>
       )}
-      {auth.phase === "expired" && <p role="status">登录已过期，请重新登录。</p>}
-      {auth.phase === "cancelled" && <p role="status">本次登录未完成，你可以继续浏览。</p>}
     </>
   );
 }

@@ -3,9 +3,9 @@ import type { Verification } from "../verification";
 
 export const sections = {
   overview: "首页",
-  apps: "应用",
+  apps: "我的应用",
   security: "登录与安全",
-  sessions: "设备",
+  sessions: "设备与会话",
   consents: "资料授权",
   activity: "账户活动",
   profile: "个人资料",

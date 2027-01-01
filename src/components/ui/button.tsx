@@ -8,11 +8,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed",
-        outline: "border-input bg-background text-foreground hover:bg-subtle hover:border-ring aria-expanded:bg-muted",
+        outline: "border-input bg-card text-foreground hover:bg-subtle hover:border-ring aria-expanded:bg-muted",
         secondary: "bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent",
         ghost: "hover:bg-muted hover:text-foreground aria-expanded:bg-muted",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive-hover focus-visible:ring-destructive/20",
-        link: "text-primary underline-offset-4 hover:underline hover:text-primary-hover disabled:bg-transparent",
+        link: "text-brand underline-offset-4 hover:underline hover:text-accent-foreground disabled:bg-transparent",
       },
       size: {
         default: "h-11 gap-2 px-4 text-[15px]",
@@ -29,7 +29,12 @@ const buttonVariants = cva(
   }
 )
 
-function Button({className, variant = "default",size = "default",...props}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+function Button({
+  className,
+  variant = "default",
+  size = "default",
+  ...props
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
   return (
     <ButtonPrimitive
       data-slot="button"

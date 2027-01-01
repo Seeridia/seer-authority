@@ -1,8 +1,10 @@
 "use client";
 
+import { Link2, ShieldCheck, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EmailLogin } from "./auth-email";
 import { AuthHeading } from "./auth-fields";
+import { useResend } from "./auth-resend";
 import { AccountRow } from "./authorization-card";
 import {
   connectionAction,
@@ -11,6 +13,8 @@ import {
   type LoginConnection,
   postIdentity,
   problem,
+  ReturnLink,
+  temporaryFailure,
 } from "./identity-ui";
 import { ConnectionMark, MethodButton } from "./login-methods";
 import { PasswordSignIn } from "./password-sign-in";
@@ -31,17 +35,30 @@ type Pending = {
 export function ConnectionFlow({ ticket }: { ticket: string }) {
   const [pending, setPending] = useState<Pending>();
   const [mode, setMode] = useState<"methods" | "email" | "password">("methods");
+  const [identifier, setIdentifier] = useState("");
+  const [passwordStatus, setPasswordStatus] = useState<number>();
+  const [email, setEmail] = useState("");
+  const resend = useResend(email);
   const [action, setAction] = useState<string>();
   const [issue, setIssue] = useState("");
+  const [inspectionError, setInspectionError] = useState("");
   const busy = !!action;
   useEffect(() => {
-    let active = true;
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) window.location.reload();
     };
     window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+  useEffect(() => {
+    if (pending || inspectionError) return;
+    let active = true;
     void postIdentity("connections", { action: "inspect", ticket }).then(({ ok, status, data }) => {
       if (!active) return;
+      if (!ok && temporaryFailure(status)) {
+        setInspectionError(status === 0 ? "连接中断，请检查网络后重试。" : problem(status));
+        return;
+      }
       if (
         !ok ||
         (data.stage !== "verify" && !data.account) ||
@@ -52,9 +69,8 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
     });
     return () => {
       active = false;
-      window.removeEventListener("pageshow", restore);
     };
-  }, [ticket]);
+  }, [ticket, pending, inspectionError]);
 
   function advance(action: "authorize" | "confirm" | "cancel") {
     if (busy) return;
@@ -64,6 +80,7 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
   async function verify(identifier: string, password: string) {
     if (busy) return;
     setIssue("");
+    setPasswordStatus(undefined);
     setAction("password");
     const { ok, status, data } = await postIdentity("sign-in", {
       identifier,
@@ -71,11 +88,23 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
       linkTicket: ticket,
     });
     if (ok && typeof data.location === "string") return window.location.replace(data.location);
-    if (status !== 401 && status !== 429) return connectionFailure(status, data.code);
-    setIssue(status === 401 ? "登录失败，请核对账户和密码。" : problem(status));
+    if (data.code === "invalid_link" || data.code === "expired_flow" || status === 409)
+      return connectionFailure(status, data.code);
+    setPasswordStatus(status);
     setAction(undefined);
   }
 
+  if (inspectionError)
+    return (
+      <div className="auth-form">
+        <AuthHeading title="暂时无法检查授权请求" icon={ShieldCheck} />
+        <Issue message={inspectionError} />
+        <Button className="submit-action" onClick={() => setInspectionError("")}>
+          重新检查
+        </Button>
+        <ReturnLink />
+      </div>
+    );
   if (!pending)
     return (
       <p role="status" className="auth-note auth-inline">
@@ -86,17 +115,19 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
   const { stage, account, target, login, operation, connections, mail, portal } = pending;
   const unlink = operation === "unlink";
   const cancel = (
-    <Button type="button" variant="outline" disabled={busy} onClick={() => advance("cancel")}>
+    <Button type="button" variant="secondary" disabled={busy} onClick={() => advance("cancel")}>
       {action === "cancel" && <Spinner />}取消
     </Button>
   );
   if (stage === "verify") {
     const back = () => {
       setIssue("");
+      setPasswordStatus(undefined);
       setMode("methods");
+      requestAnimationFrame(() => document.getElementById(`choose-${mode}`)?.focus());
     };
     const heading = (
-      <AuthHeading title="验证已有账户">
+      <AuthHeading title="验证已有账户" icon={ShieldCheck}>
         {unlink ? "要解除与 " : "要关联 "}
         <bdi>{target.label}</bdi>
         {unlink ? " 的关联，请用其他方式" : "，请先"}
@@ -117,22 +148,28 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
           <EmailLogin
             before={heading}
             linkTicket={ticket}
+            email={email}
+            setEmail={setEmail}
+            resend={resend}
             onBusy={onBusy}
             onBack={back}
             disabled={busy}
           />
         ) : mode === "password" ? (
-          <>
-            {heading}
-            <PasswordSignIn
-              submit={verify}
-              error={issue}
-              busy={action === "password"}
-              disabled={busy}
-              label="验证已有账户"
-              back={back}
-            />
-          </>
+          <PasswordSignIn
+            heading={heading}
+            submit={verify}
+            identifier={identifier}
+            status={passwordStatus}
+            clearError={() => setPasswordStatus(undefined)}
+            busy={action === "password"}
+            disabled={busy}
+            label="验证已有账户"
+            back={(value) => {
+              setIdentifier(value);
+              back();
+            }}
+          />
         ) : (
           <>
             {heading}
@@ -146,7 +183,8 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
             )}
             {mail && (
               <Button
-                variant="outline"
+                id="choose-email"
+                variant="secondary"
                 disabled={busy}
                 onClick={() => {
                   setIssue("");
@@ -157,6 +195,7 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
               </Button>
             )}
             <Button
+              id="choose-password"
               disabled={busy}
               onClick={() => {
                 setIssue("");
@@ -177,6 +216,7 @@ export function ConnectionFlow({ ticket }: { ticket: string }) {
   return (
     <div className="auth-form">
       <AuthHeading
+        icon={unlink ? Unlink : Link2}
         title={authorize ? `授权 ${target.label}` : unlink ? "确认解除关联" : "确认关联"}
       >
         {authorize

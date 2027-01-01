@@ -14,6 +14,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import type { CredentialIssue } from "../../lib/management";
 import { referencedGroups } from "../../lib/policy";
 import { activeMembership, published } from "../access/rules";
 import { account, oauthClient, passkey, session, user } from "../db/auth-schema";
@@ -323,15 +324,58 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
   const client = path.match(/^clients(?:\/([\w-]{1,128}))?$/);
   if (client) {
     const id = client[1];
+    const consoleRequest = !("token" in ctx) && !!ctx.device;
+    const restricted = consoleRequest && restrictedRegistration();
+    // Read the operation, deadline and approval from the same pending hand-off.
+    // Only the delivery job may verify and activate the credentials.
+    const target = sql<string>`${operation.result}->>'clientId'`;
+    const pending = tx
+      .selectDistinctOn([target], {
+        client: target.as("client"),
+        id: operation.id,
+        state: operation.state,
+        action: operation.action,
+        target: operation.target,
+        role: operation.approvalRole,
+        expiresAt: operation.expiresAt,
+        revision: sql<number | null>`${operation.result}->'version'`.as("approved_revision"),
+        authorized: sql<boolean>`${authorityAdmin.revision} = ${operation.approvalRole}
+        and ${principal.securityVersion} = coalesce(${operation.approvalSecurity}, -1)
+        and not ${principal.disabled}`.as("authorized"),
+      })
+      .from(operation)
+      .leftJoin(authorityAdmin, eq(authorityAdmin.userId, operation.userId))
+      .leftJoin(principal, eq(principal.userId, operation.userId))
+      .where(
+        and(
+          inArray(operation.state, ["pending", "unknown"]),
+          inArray(operation.action, ["client.create", "client.rotate"]),
+        ),
+      )
+      .orderBy(target, desc(operation.createdAt))
+      .as("handoff");
     const rows = await tx
       .select({
         ...clientFields,
-        ...(!("token" in ctx) && ctx.device ? { iconPixels: clientPolicy.iconPixels } : {}),
+        ...(consoleRequest && {
+          iconPixels: clientPolicy.iconPixels,
+          // Failed operations are pruned. Only an explicit terminal audit event proves abandonment.
+          abandoned: sql<boolean | null>`(select decision='failed' and reason='delivery_abandoned'
+            from audit_event where ${clientPolicy.delivery}='external'
+              and target=${clientPolicy.clientId} and action='client.delivery'
+            order by at desc limit 1)`,
+        }),
         protocol: protocolFields,
-        operationId: sql<
-          string | null
-        >`(select id from admin_operation where state in ('pending','unknown') and action in ('client.create','client.rotate') and result->>'clientId' = ${clientPolicy.clientId} order by created_at desc limit 1)`,
-        requiresReadback: sql<boolean>`exists(select 1 from admin_operation where state='unknown' and result->>'clientId' = ${clientPolicy.clientId})`,
+        operationId: pending.id,
+        approval: {
+          action: pending.action,
+          target: pending.target,
+          role: pending.role,
+          expiresAt: pending.expiresAt,
+          revision: pending.revision,
+          authorized: pending.authorized,
+        },
+        requiresReadback: sql<boolean>`coalesce(${pending.state}='unknown',false)`,
         lastDeliveryAt: sql<
           string | null
         >`(select max(at) from audit_event where target=${clientPolicy.clientId} and action='client.delivery' and decision='allowed' and reason='confirmed')`.mapWith(
@@ -346,15 +390,32 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
       })
       .from(clientPolicy)
       .innerJoin(oauthClient, eq(oauthClient.clientId, clientPolicy.clientId))
+      .leftJoin(pending, eq(pending.client, clientPolicy.clientId))
       .where(id ? eq(clientPolicy.clientId, id) : undefined)
       .orderBy(oauthClient.name);
     const policies = app.settings.catalog ?? {};
     const { book } = await published(tx);
+    const now = new Date();
     const items = rows.map((row) => {
       const policy = registeredPolicy(policies, row);
-      const { registration, protocol, ...fields } = row;
+      const { registration, protocol, approval, abandoned, ...fields } = row;
+      let credentialIssue: CredentialIssue | undefined;
+      if (approval) {
+        if (!approval.role || approval.expiresAt <= now) credentialIssue = "approval_expired";
+        else if (
+          !approval.authorized ||
+          row.delivery !== "pending" ||
+          approval.revision !== row.version ||
+          approval.target !== (approval.action === "client.create" ? row.application : row.id)
+        )
+          credentialIssue = "approval_changed";
+        else if (restricted && !policy) credentialIssue = "registration_changed";
+      } else if (abandoned) credentialIssue = "delivery_abandoned";
+      else if (row.purpose === "admin" && row.delivery === "ready" && !protocol.binding)
+        credentialIssue = "service_unavailable";
       return {
         ...fields,
+        ...(consoleRequest && { approvalExpiresAt: approval?.expiresAt, credentialIssue }),
         managed: registration !== null,
         configured: !!policy,
         canEnable: !!(
@@ -372,7 +433,7 @@ export async function adminRead(ctx: Acting, path: string, searchBody?: unknown)
     return result(200, {
       items,
       issuer: `${app.settings.origin}/api/auth`,
-      ...(!("token" in ctx) && ctx.device && restrictedRegistration() && { registrationLimits }),
+      ...(restricted && { registrationLimits }),
       catalog: Object.entries(policies).map(([application, config]) => ({
         application,
         ...config,

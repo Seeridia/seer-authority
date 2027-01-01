@@ -1,5 +1,12 @@
 # Changes
 
+## [0.4.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0) · Account and console redesign
+
+- Update hosted and embedded sign-in, registration, recovery and verification across desktop and mobile. Administrators sign in through a dedicated private console.
+- Show device activity, app permissions and logout delivery status in the account portal. A sign-out at Authority and an application's acknowledgement are tracked separately.
+- Review application setup by environment, preview the impact of policy changes and run saved checks before publishing. Follow the console's SDK and MCP setup guides in the bilingual documentation.
+- Upgrade from 0.3.0 with the matching Web and gateway image. No database migration, policy rewrite or SDK upgrade is required.
+
 ## [0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) · External sign-in connections
 
 - Add Google and configurable OpenID Connect providers. Administrators test a connection before enabling it and can restrict it to selected applications. QQ remains reserved.

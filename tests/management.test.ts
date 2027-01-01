@@ -430,6 +430,9 @@ test("application lifecycle: independent delivery, precise origins, versioning, 
     redirectUris: [site + "/auth/callback"],
     scopes: ["openid", "profile", "email"],
   };
+  const iconPixels = Buffer.alloc(4096).toString("base64");
+  assert.ok(!JSON.stringify(doc.paths["/apps"]).includes("iconPixels"));
+  await request("apps", "POST", { ...body, iconPixels }, undefined, 400);
   const plan = await request("apps?preview=true", "POST", body);
   assert.equal(plan.requiresConfirmation, false);
   const created = await request("apps", "POST", body, undefined, 201);
@@ -438,6 +441,7 @@ test("application lifecycle: independent delivery, precise origins, versioning, 
   const path = "apps/" + clientId;
   assert.equal(created.delivery, "pending");
   assert.ok(!("clientSecret" in created));
+  await request(path, "PATCH", { iconPixels }, 1, 404);
   await request(path, "DELETE", undefined, 1, 409);
   const dir = await mkdtemp(join(await realpath(tmpdir()), "seer-pat-delivery-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

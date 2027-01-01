@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createRequire, registerHooks } from "node:module";
 import { type TestContext, test } from "node:test";
 import { eq } from "drizzle-orm";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Query } from "@/components/authorization-page";
 import { createAuthority } from "@/server/authority";
 import { account, session, user } from "@/server/db/auth-schema";
 import { authorityAdmin, loginSource } from "@/server/db/schema";
@@ -12,7 +15,7 @@ import { digest } from "@/server/provider/request";
 import { registerClient, registerUser, sessionCookie } from "./support/fixtures";
 import { authorize, beginLink, callback, link, targetProof } from "./support/link";
 import { memberLab, memberOrigin as origin, password } from "./support/member";
-import { agent } from "./support/protocol";
+import { agent, inProcess, relyingParty } from "./support/protocol";
 
 async function fixture(t: TestContext) {
   const lab = await memberLab(t);
@@ -59,6 +62,7 @@ async function fixture(t: TestContext) {
   return {
     db,
     server,
+    settings,
     browser,
     google,
     ingress,
@@ -141,6 +145,78 @@ test("Google · reject cross-provider callbacks, revision changes and interrupte
   google.revision = password();
   assert.equal((await b.visit(fresh)).searchParams.get("result"), "failed");
   assert.equal((await db.select().from(user)).length, 0);
+});
+
+test("Google · a failed preferred sign-in offers an explicit retry, another method and app cancellation", async (t) => {
+  const { server, settings, browser, google, configure } = await fixture(t);
+  await configure();
+  const registrar = await registerUser(server, "registrar");
+  const reader = await registerClient(server, registrar, "reader", "https://blog.test");
+  const rp = await relyingParty(`${origin}/api/auth`, reader, inProcess(server.handle));
+  const { url } = await rp.begin("login");
+  url.searchParams.set("seer_method", "google");
+  const client = browser();
+  const flow = (await client.visit(url)).searchParams.get("flow");
+  assert.ok(flow && google.provider);
+  const startLogin = async () => {
+    const request = await client.request("/api/v1/identity/google/start", { flow });
+    assert.equal(request.status, 200);
+    return callback((await request.json()).location, "google");
+  };
+  google.provider.identify = async () => ({ id: "" });
+  const recovery = await client.visit(await startLogin());
+  assert.equal(recovery.href, `${origin}/sign-in?flow=${flow}&failed=google`);
+  // Render the actual sign-in page with this lab's runtime and browser cookies.
+  const runtime = globalThis as typeof globalThis & {
+    seerRuntime?: { server: typeof server; settings: typeof settings };
+  };
+  assert.equal(runtime.seerRuntime, undefined);
+  runtime.seerRuntime = { server, settings };
+  t.after(() => {
+    delete runtime.seerRuntime;
+  });
+  const cookie = [...client.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const headers = new Headers({ cookie, host: new URL(origin).host });
+  t.mock.method(createRequire(import.meta.url)("next/headers"), "headers", async () => headers);
+  const styles = registerHooks({
+    load(url, context, next) {
+      if (url.endsWith("/verification.css"))
+        return { format: "module", source: "", shortCircuit: true };
+      return next(url, context);
+    },
+  });
+  t.after(() => styles.deregister());
+  const { default: signIn } = await import("@/app/(auth)/sign-in/page");
+  const params = Object.fromEntries(recovery.searchParams);
+  const render = async (query: Awaited<Query>) =>
+    renderToStaticMarkup(await signIn({ searchParams: Promise.resolve(query) }));
+  const html = await render(params);
+  assert.match(
+    html,
+    /Reader.*blog\.test.*第三方登录未完成.*重试 Google 登录.*使用其他登录方式.*取消并返回应用/,
+  );
+  assert.ok(html.includes(`href="/sign-in?flow=${flow}"`));
+  assert.doesNotMatch(html, /登录个人中心|redirect_uri|code_challenge/);
+  for (const invalid of [
+    { ...params, returnTo: "https://other.test/" },
+    { ...params, failed: "https://other.test/" },
+    { ...params, flow: [flow, flow] },
+  ])
+    assert.match(await render(invalid), /登录请求已失效/);
+  headers.delete("cookie");
+  assert.match(await render(params), /登录请求已失效/);
+  headers.set("cookie", cookie);
+  const ticket = await beginLink(client, false, flow);
+  const verification = await client.visit(await start(client, "google", ticket));
+  assert.equal(verification.href, `${origin}/sign-in/link?result=failed`);
+  const retry = await startLogin();
+  google.provider.identify = async () => {
+    await configure(false, true);
+    throw new Error("Connection unavailable");
+  };
+  const closed = await client.visit(retry);
+  assert.equal(closed.href, `${origin}/sign-in/link?result=failed`);
+  assert.match(await render(params), /登录请求已失效/);
 });
 
 test("Google · concurrent first authorizations create one user, reuse the same subject and keep both sessions", async (t) => {

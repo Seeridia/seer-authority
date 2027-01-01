@@ -260,8 +260,8 @@
   max-height: calc(100dvh - 24px);
   border: none;
   padding: 0;
-  border-radius: 18px;
-  color: #121317;
+  border-radius: var(--radius-card, 28px);
+  color: var(--foreground, #1b1c1f);
   background: transparent;
   color-scheme: light;
   text-align: center;
@@ -286,8 +286,70 @@
   color: #1e53b0;
   cursor: pointer;
 }
-.seer-frame-dialog p {
+.seer-frame-dialog > p {
   background: white;
   border-radius: 18px;
   padding: 22px;
+}
+.seer-expired {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: min(7vw, 28px);
+  background: var(--card, white);
+}
+.seer-expired .seer-app,
+.seer-expired-actions,
+.seer-expired small {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.seer-expired .seer-app {
+  font: 500 16px / 24px var(--font-sans, sans-serif);
+}
+.seer-expired .seer-app button {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--muted-foreground, #626771);
+  cursor: pointer;
+}
+:where(.seer-expired) .seer-app > svg,
+.seer-expired > svg {
+  box-sizing: border-box;
+  background: var(--app-icon, #f5f6f8);
+  border-radius: var(--radius-compact, 20px);
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+}
+.seer-expired > svg {
+  width: 52px;
+  height: 52px;
+  padding: 13px;
+  color: var(--warning, #955000);
+}
+.seer-expired .seer-message strong {
+  font: 700 22px / 32px var(--font-sans, sans-serif);
+}
+.seer-expired .seer-message p,
+.seer-expired small {
+  margin: 0;
+  color: var(--muted-foreground, #626771);
+}
+.seer-expired-actions .blog-action[data-variant="outline"] {
+  width: min(114px, 45%);
+  flex: none;
+  border-color: var(--border, #e7e9ed);
+}
+.seer-expired small {
+  justify-content: center;
+  gap: 6px;
+}
+.seer-expired small .seer-brand {
+  width: 16px;
+  height: 16px;
+  background: var(--brand, #1e53b0);
 }

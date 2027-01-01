@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { z } from "zod";
 import { alignRegistration, bookSchema } from "../../lib/policy";
 import { retire } from "../access/revocation";
 import { published } from "../access/rules";
@@ -19,6 +20,14 @@ import {
 } from "./catalog";
 import { clientFields, protocolFields, validProtocol } from "./client-record";
 import type { Plan } from "./commands";
+
+const icon = z.string().refine((value) => {
+  if (value.length !== 5464) return false;
+  const pixels = Buffer.from(value, "base64");
+  return pixels.length === 4096 && pixels.toString("base64") === value;
+});
+const registrationInput = createClient.extend({ iconPixels: icon.optional() });
+const iconUpdate = z.strictObject({ iconPixels: icon.nullable() });
 
 export async function clientChange(
   ctx: Acting,
@@ -55,10 +64,11 @@ export async function clientChange(
   const invalid = () => fault(400, "invalid_client_policy", requestId);
   const hidden = () => fault(404, "not_found", requestId);
   if (path === "clients" && req.method === "POST") {
-    const input = createClient.safeParse(body);
+    const input = registrationInput.safeParse(body);
     if (!input.success) return invalid();
-    const { name, application, environment, redirectUris, scopes } = input.data;
+    const { name, application, environment, redirectUris, scopes, iconPixels } = input.data;
     const pinned = Object.hasOwn(apps, application);
+    if (iconPixels !== undefined && (!consoleRequest || restricted || pinned)) return invalid();
     if (
       restricted &&
       (environment !== registrationLimits.environment ||
@@ -128,6 +138,7 @@ export async function clientChange(
           requiresPrivate: policy.private,
           application,
           environment,
+          iconPixels,
           listed: policy.listed,
           registration: pinned
             ? null
@@ -167,16 +178,9 @@ export async function clientChange(
   const { version } = current;
   if (!rotate && body && typeof body === "object" && "iconPixels" in body) {
     if (!consoleRequest) return hidden();
-    const pixels = body.iconPixels;
-    if (
-      Object.keys(body).length !== 1 ||
-      (pixels !== null &&
-        (typeof pixels !== "string" ||
-          pixels.length !== 5464 ||
-          Buffer.from(pixels, "base64").length !== 4096 ||
-          Buffer.from(pixels, "base64").toString("base64") !== pixels))
-    )
-      return invalid();
+    const input = iconUpdate.safeParse(body);
+    if (!input.success) return invalid();
+    const pixels = input.data.iconPixels;
     if (current.delivery === "pending") return fault(409, "delivery_pending", requestId);
     const [previous] = await tx
       .select({ pixels: clientPolicy.iconPixels })

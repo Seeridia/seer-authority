@@ -421,7 +421,7 @@ test("search reserves space, keeps focus and recovers from an unavailable index"
 
 test("bilingual offline index handles keyboard, error codes, package names and framework pairs", async ({ page }) => {
   await page.goto("./");
-  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
+  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "/ Control+k Meta+k");
   await page.keyboard.press("Control+k");
   const input = page.getByRole("dialog").getByRole("combobox");
   await expect(input).toBeFocused();
@@ -800,6 +800,20 @@ test("WCAG automated checks for both themes and main interaction surfaces", asyn
   }
 });
 
+test("hosted console tutorials keep redirect mode and leave direct visits on popup", async ({ page }) => {
+  for (const lang of ["", "en/"]) {
+    const guide = lang + "quickstarts/?pair=vue-fastapi";
+    for (const version of ["0.5.0", "0.3.0"]) {
+      await page.goto(guide + "&version=" + version + "&mode=redirect");
+      await expect(page.locator("#selected-guide")).toContainText('mode="redirect"');
+      await expect(page.locator("#route-link")).toHaveAttribute("data-query", /mode=redirect/);
+      await expect(page.locator("#environment")).not.toContainText("SEER_FRAME_ORIGIN");
+    }
+    await page.goto(guide);
+    await expect(page.locator("#selected-guide")).toContainText('mode="popup"');
+  }
+});
+
 test("version selection updates commands, shared links and available brand imports", async ({ page }) => {
   await page.goto("quickstarts/?pair=react-express");
   await page.getByLabel("同页登录", { exact: true }).check();
@@ -1001,7 +1015,7 @@ test("empty search, keyboard restoration and callback section navigation", async
   await page.goto("quickstarts/#server");
   await expect(page.locator("#server")).toBeInViewport();
   const start = await page.evaluate(() => scrollY);
-  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
+  await expect(page.getByRole("button", { name: "搜索文档" })).toHaveAttribute("aria-keyshortcuts", "/ Control+k Meta+k");
   await page.keyboard.press("Meta+k");
   const query = page.locator("dialog input");
   await query.fill("跨设备授权");
@@ -1175,3 +1189,166 @@ test("examples, access guidance and framework picker",async({page})=>{
    await page.keyboard.press("Escape")
  }
 })
+
+test("Vue and FastAPI keep the same commands, locale, version and reading section without storage", async ({ page }) => {
+  await page.addInitScript(() => { Storage.prototype.getItem = () => null; });
+  const mobile = page.viewportSize().width < 890;
+  const menu = async () => { if (mobile) await page.locator(".mobile-tools .menu-open").click(); };
+  await page.goto("frameworks/?version=0.4.1");
+  await page.getByRole("button", { name: "Vue", exact: true }).click();
+  await page.getByRole("button", { name: "FastAPI", exact: true }).click();
+  const result = page.locator(".stack-result");
+  const command = await result.locator("pre").textContent();
+  expect(command).toContain("@seeridia/authority-vue@0.4.1");
+  expect(command).toContain("seer-authority[fastapi]==0.4.1");
+  expect(command).not.toContain("authority-react");
+  await result.getByRole("link", { name: "同页登录指南" }).click();
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  const packages = page.locator("#install").locator("..").locator("pre");
+  await expect(packages).toHaveCount(2);
+  expect((await packages.allTextContents()).join("\n")).toBe(command);
+  const tabs = page.locator(".stack-tabs");
+  await tabs.getByRole("button", { name: /Express/ }).click();
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + Express 5");
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-vue@0.4.1");
+  await tabs.getByRole("button", { name: /FastAPI/ }).click();
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  await expect(page.locator("#button").locator("..")).toContainText('mode="embedded"');
+  await page.evaluate(() => { location.hash = "configure"; });
+  await expect(page.locator("#configure")).toBeInViewport();
+  await menu();
+  await page.getByRole("combobox", { name: "SDK 版本" }).selectOption("0.3.0");
+  await expect(page.locator("#configure")).toBeInViewport();
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page.locator("#configure")).toBeInViewport();
+  const url = new URL(page.url());
+  expect(url.pathname).toBe(basePath + "/en/quickstarts/");
+  expect(url.hash).toBe("#configure");
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({
+    pair: "vue-fastapi", version: "0.3.0", mode: "embedded",
+  });
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-vue@0.3.0");
+  await expect(page.locator("#environment")).toContainText("SEER_FRAME_ORIGIN");
+  await page.locator("main").getByRole("link", { name: "Review the setup checklist" }).click();
+  await expect(page.locator("#check-setup")).toBeInViewport();
+  await menu();
+  const sidebar = page.locator(mobile ? "dialog .sidebar" : ".rail .sidebar");
+  await sidebar.getByRole("link", { name: "Quickstart", exact: true }).click();
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  await expect(page.getByLabel("Embedded sign-in", { exact: true })).toBeChecked();
+  await menu();
+  await sidebar.getByRole("link", { name: "Choose an SDK", exact: true }).click();
+  await expect(page.locator(".sdk-install select")).toHaveValue("vue");
+  await expect(page.getByLabel("Initial framework")).toHaveValue("fastapi");
+  await expect(page.locator("main")).toContainText("--framework fastapi --frontend vue --mode embedded");
+});
+
+test("unsupported examples point to an available guide and keep the selected pair", async ({ page }) => {
+  await page.goto("quickstarts/?version=0.1.4&mode=embedded&pair=vue-fastapi#configure");
+  await expect(page.locator("#configure")).toBeInViewport();
+  await expect(page.locator("#selected-guide")).toContainText('mode="popup"');
+  await expect(page).not.toHaveURL(/mode=embedded/);
+  await expect(page.locator(".version-notice")).toContainText("SDK 0.1.4");
+  await page.getByRole("button", { name: "查看 SDK 0.2.0 文档" }).click();
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  await expect(page.locator("#selected-guide")).toContainText('mode="embedded"');
+  await expect(jsCommand(page)).toContainText("@seeridia/authority-vue@0.2.0");
+  await page.goto("en/reference/?version=0.1.4#frame-handoff");
+  await expect(page.locator("#embedded-required")).toBeInViewport();
+  await expect(page.locator("#frame-handoff")).toHaveCount(0);
+  await expect(page).toHaveURL(/#embedded-required$/);
+  await page.getByRole("button", { name: "View SDK 0.2.0 docs" }).click();
+  await expect(page.locator("#frame-handoff")).toBeInViewport();
+  await page.goto("en/frameworks/?pair=svelte-express");
+  await expect(page.locator(".stack-result pre")).toHaveCount(0);
+  await expect(page.locator(".stack-result")).toContainText("no tested guide");
+  await page.getByRole("button", { name: "Fastify 5" }).click();
+  await expect(page.locator(".stack-result pre")).toContainText("authority-svelte");
+  await page.goto("en/sdk/?pair=svelte-fastify&version=0.4.1&package=mcp");
+  await expect(page.locator(".sdk-install select")).toHaveValue("mcp");
+  await expect(page.locator("main")).toContainText("cannot initialize this framework");
+  await expect(page.locator("main")).not.toContainText("init --framework express");
+  await page.getByLabel("Initial framework").selectOption("express");
+  await expect(page.locator("main")).toContainText("init --framework express");
+});
+
+test("self-host tasks link the translated mail, bootstrap, application and session checks", async ({ page }) => {
+  await page.goto("self-host/");
+  await page.locator(".task-links").getByRole("link", { name: "配置邮件" }).click();
+  await expect(page.locator("#邮件与首管")).toBeInViewport();
+  if (page.viewportSize().width < 890) await page.locator(".mobile-tools .menu-open").click();
+  await page.getByRole("link", { name: "English" }).click();
+  await expect(page).toHaveURL(/en\/self-host\/\?version=0\.5\.0#mail-and-first-administrator$/);
+  await expect(page.locator("#mail-and-first-administrator")).toBeInViewport();
+  await page.locator(".task-links").getByRole("link", { name: "Find the first administrator ID" }).click();
+  await expect(page.locator("#first-admin-id")).toBeInViewport();
+  for (const dir of ["en/", ""]) {
+    await page.goto(dir + "manage/#first-admin-id");
+    const commands = page.locator("main pre");
+    await expect(commands.nth(0)).toContainText("read -r -s");
+    await expect(commands.nth(0)).toContainText("job bootstrap:lookup");
+    await expect(commands.nth(1)).toContainText("SEER_BOOTSTRAP_USER_ID:?");
+    await expect(commands.nth(1)).toContainText("bootstrap_admin issue");
+    await expect(commands.nth(2)).toContainText("getpass.getpass");
+    await expect(commands.nth(2)).toContainText("bootstrap_admin complete");
+    await expect(page.locator("#check-setup + p + ol > li")).toHaveCount(4);
+    await page.locator('main a[href$="/troubleshooting/#session-check"]').click();
+    await expect(page.locator("#session-check")).toBeInViewport();
+    await expect(page.locator("#session-check + p")).toContainText("authenticated");
+    await page.keyboard.press("/");
+    await page.locator("dialog input").fill("bootstrap:lookup");
+    await expect(page.locator("#result-0")).toHaveAttribute("href", basePath + "/" + dir + "manage/#first-admin-id");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#first-admin-id")).toBeInViewport();
+  }
+});
+
+test("clipboard denial selects only the requested code and exposes a manual page link", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => { throw new DOMException("Blocked", "NotAllowedError"); } },
+    });
+  });
+  await page.goto("en/quickstarts/?pair=vue-fastapi&version=0.4.1#configure");
+  const env = page.locator("#environment");
+  await env.getByRole("button", { name: "Copy code" }).click();
+  await expect(env.getByRole("button", { name: "Copy manually" })).toBeVisible();
+  expect(await page.evaluate(() => getSelection().toString())).toBe(await env.locator("pre").textContent());
+  await page.locator("#route-link").click();
+  const link = page.locator(".manual-copy");
+  await expect(link).toBeFocused();
+  expect(new URL(await link.inputValue()).searchParams.get("pair")).toBe("vue-fastapi");
+  expect(await link.evaluate(el => el.selectionEnd - el.selectionStart)).toBe((await link.inputValue()).length);
+});
+
+test("mobile navigation restores focus and scroll on backdrop, close and Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 860 });
+  await page.goto("quickstarts/?pair=vue-fastapi#server");
+  await expect(page.locator("#selected-guide h3")).toHaveText("Vue + FastAPI");
+  await expect(page.locator("#server")).toBeInViewport();
+  await page.waitForFunction(() => {
+    const top = document.getElementById("server").getBoundingClientRect().top;
+    return Math.abs(top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) < 1;
+  });
+  const opener = page.getByRole("button", { name: "打开导航" });
+  const drawer = page.getByRole("dialog", { name: "站点导航" });
+  const close = drawer.getByRole("button", { name: "关闭", exact: true });
+  const position = await page.evaluate(() => scrollY);
+  for (const method of ["backdrop", "button", "escape"]) {
+    // Locator.click scrolls this sticky button to the center before pointerdown.
+    // Hit its visible position so the entire open/close cycle is measured.
+    await expect(opener).toBeInViewport({ ratio: 1 });
+    const { x, y, width, height } = await opener.boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    expect(await drawer.evaluate(node => node.contains(document.activeElement) && node.matches(":modal"))).toBe(true);
+    if (method === "backdrop") await page.mouse.click(6, 180);
+    else if (method === "button") await close.click();
+    else await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(position);
+  }
+});

@@ -2,7 +2,7 @@
 
 import { ChevronRight, Fingerprint, Globe } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { connectionFailure, postIdentity, problem } from "./identity-ui";
+import { connectionFailure, postIdentity, problem, temporaryFailure } from "./identity-ui";
 import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
 import { Spinner } from "./ui/spinner";
@@ -12,6 +12,7 @@ export async function credentialPrompt(
   kind: "register" | "login",
   data: object,
   prompt?: BrowserPrompt,
+  onExpired?: () => void,
 ) {
   const browser = await import("@simplewebauthn/browser");
   if (!browser.browserSupportsWebAuthn()) return "此浏览器不支持通行密钥，请换用其他登录方式。";
@@ -23,6 +24,10 @@ export async function credentialPrompt(
       (code === "invalid_link" || code === "expired_flow" || status === 409)
     ) {
       connectionFailure(status, code);
+      return "";
+    }
+    if (code === "expired_flow" && onExpired) {
+      onExpired();
       return "";
     }
     return status === 403 ? "通行密钥验证未通过，请重试。" : problem(status);
@@ -54,6 +59,7 @@ export type LoginOptionProps = {
   disabled?: boolean;
   onBusy: (busy: boolean) => void;
   onIssue: (issue: string) => void;
+  onExpired?: () => void;
 };
 export function MethodButton({
   method,
@@ -63,6 +69,7 @@ export function MethodButton({
   disabled,
   onBusy,
   onIssue,
+  onExpired,
   alternative = false,
   outline = false,
   label,
@@ -73,6 +80,7 @@ export function MethodButton({
   label: string;
 }) {
   const [loading, setLoading] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   async function launch() {
     if (disabled || loading) return;
     setLoading(true);
@@ -80,17 +88,16 @@ export function MethodButton({
     onBusy(true);
     let issue = "";
     try {
-      if (method === "passkey") issue = await credentialPrompt("login", { flow, linkTicket });
+      if (method === "passkey")
+        issue = await credentialPrompt("login", { flow, linkTicket }, undefined, onExpired);
       else {
         const res = await postIdentity(`${method}/start`, { flow, linkTicket });
         if (res.ok && typeof res.data.location === "string")
           window.location.assign(res.data.location);
-        else if (linkTicket) connectionFailure(res.status, res.data.code);
-        else
-          issue =
-            res.data.code === "expired_flow"
-              ? "登录请求已失效，请回到原应用重新登录。"
-              : problem(res.status);
+        else if (linkTicket && !temporaryFailure(res.status))
+          connectionFailure(res.status, res.data.code);
+        else if (res.data.code === "expired_flow" && onExpired) onExpired();
+        else issue = problem(res.status);
       }
     } catch {
       issue = problem(0);
@@ -99,6 +106,7 @@ export function MethodButton({
       onIssue(issue);
       setLoading(false);
       onBusy(false);
+      requestAnimationFrame(() => trigger.current?.focus());
     }
   }
   const autoStart = useEffectEvent(launch);
@@ -117,8 +125,9 @@ export function MethodButton({
   }, [disabled, flow, method, preferred]);
   return (
     <Button
+      ref={trigger}
       type="button"
-      variant={outline ? "outline" : "default"}
+      variant={outline ? "secondary" : "default"}
       data-connection={method}
       className={alternative ? "method-row" : "submit-action h-auto py-2"}
       size="lg"
@@ -128,7 +137,7 @@ export function MethodButton({
       {loading ? (
         <Spinner />
       ) : method === "passkey" ? (
-        outline && <Fingerprint aria-hidden="true" />
+        <Fingerprint aria-hidden="true" />
       ) : (
         <ConnectionMark id={method} />
       )}

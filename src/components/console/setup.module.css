@@ -1,0 +1,496 @@
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 192px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gap-grid);
+  min-width: 0;
+}
+
+.main,
+.steps,
+.stepButtons,
+.identity,
+.verify {
+  display: grid;
+  min-width: 0;
+  gap: var(--gap-grid);
+}
+
+.main {
+  container-type: inline-size;
+}
+
+.main [class~="sa-title"],
+.main [class~="sa-panel"] > header {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.main [class~="sa-title"] > div {
+  min-width: 0;
+}
+
+.steps {
+  background: var(--card);
+  padding: var(--pad-compact, 16px) 12px;
+  border-radius: var(--radius-card);
+}
+
+.steps a,
+.identity button,
+.waiting :is(button, a),
+.help {
+  color: var(--brand);
+  font-weight: 500;
+  justify-self: start;
+}
+
+.steps > div:first-child,
+.actions,
+.tools,
+.add,
+.identity strong,
+.main a:where(:not([data-slot])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.steps > div:first-child {
+  justify-content: space-between;
+  padding: 4px 10px 0;
+  font-size: 15px;
+}
+
+.stepButtons {
+  gap: 6px;
+}
+
+.stepButtons button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 999px;
+  min-height: 50px;
+  padding: 8px 12px;
+  text-align: start;
+  font-weight: 500;
+}
+
+.modes span {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  padding: 7px 16px;
+  white-space: nowrap;
+}
+
+.stepButtons button > span,
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  font-size: 12px;
+}
+
+.waiting :is(button, a),
+.add {
+  min-height: 36px;
+}
+
+.stepButtons button:where(:hover:not(:disabled)) {
+  background: var(--muted);
+}
+
+.stepButtons [aria-current="true"],
+.stepButtons [aria-current="true"]:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.stepButtons [aria-current="true"] span {
+  color: var(--primary);
+  background: var(--primary-foreground);
+}
+
+.identity,
+.guide,
+.frameworks {
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap-grid);
+}
+
+.identity {
+  gap: 8px;
+  padding-inline: 8px;
+}
+
+.icon {
+  width: 36px;
+  height: 36px;
+  background: var(--app-icon);
+  border-radius: 12px;
+  color: var(--foreground);
+}
+
+.directory {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+}
+
+.modes {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.modes label {
+  position: relative;
+  cursor: pointer;
+}
+
+.modes input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.modes input:hover + span {
+  background: var(--muted);
+}
+
+.modes input:checked + span {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.main .split {
+  grid-template-columns: minmax(0, 2fr) minmax(288px, 1fr);
+  gap: var(--gap-grid);
+}
+
+.split [class~="adm-fields"] > div {
+  grid-template-columns: minmax(64px, 34%) minmax(0, 1fr);
+}
+
+.split [class~="sa-code"] {
+  gap: 8px;
+  min-width: 0;
+  background: var(--muted);
+  border-radius: var(--radius-field);
+}
+
+.split [class~="sa-code"] code {
+  min-width: 0;
+}
+
+.picker,
+.waiting,
+.checks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-compact);
+}
+
+.picker {
+  position: relative;
+  min-height: 72px;
+  background: var(--muted);
+}
+
+.modes input:focus-visible + span,
+.picker:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.picker .icon {
+  background: transparent;
+}
+
+.picker > svg {
+  grid-column: 3;
+}
+
+.picker select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+}
+
+.picker strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.picker small {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  font: 13px / 1.5 var(--font-mono);
+}
+
+.waiting {
+  background: color-mix(in srgb, var(--accent) 68%, var(--card));
+}
+
+.waiting p,
+.checks p {
+  font-size: 13px;
+  margin-top: 3px;
+}
+
+.frameworks {
+  display: grid;
+  gap: var(--gap-grid);
+  grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr));
+}
+
+.actions,
+.tools {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.actions > :first-child {
+  margin-right: auto;
+}
+
+.actions > [data-slot] {
+  min-height: 44px;
+}
+
+.tools:empty {
+  display: none;
+}
+
+.help {
+  align-self: start;
+}
+
+.checks {
+  border-bottom: 1px solid var(--border);
+}
+
+.checks li {
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  padding: 20px 0;
+}
+
+.checks li[data-issue="true"] .icon {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.checks :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+.verify {
+  list-style: decimal;
+  padding-left: 20px;
+  line-height: 1.8;
+}
+
+.verify li::marker {
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 1199px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .steps {
+    padding: 10px 12px;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .stepButtons {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .stepButtons button {
+    justify-content: center;
+    padding: 6px 4px;
+    min-height: 44px;
+    gap: 6px;
+  }
+  .steps .identity {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-top: 6px;
+  }
+  .identity strong {
+    display: none;
+  }
+  .identity button {
+    min-height: 36px;
+  }
+}
+
+@container (max-width: 700px) {
+  .main .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 510px) {
+  .modes {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--radius-compact);
+  }
+  .modes span {
+    padding-inline: 6px;
+  }
+  .picker,
+  .waiting {
+    gap: 8px;
+    padding: 12px;
+  }
+  .waiting {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .waiting :is(button, a) {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .checks li {
+    gap: 8px;
+    padding-block: 14px;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .checks li > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .checks .icon {
+    height: 30px;
+    width: 30px;
+  }
+  .actions {
+    gap: 6px;
+  }
+  .actions > [data-slot] {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .stepButtons button {
+    flex-direction: column;
+    font-size: 12px;
+    text-align: center;
+    border-radius: 14px;
+    padding: 8px 1px;
+  }
+  .stepButtons {
+    gap: 4px;
+  }
+  .stepButtons button > span {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.stageTitle {
+  scroll-margin: 84px;
+  outline: 0;
+}
+
+.example summary {
+  padding-bottom: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--primary);
+}
+
+.example[open] > :not(summary) {
+  display: flex;
+  margin-top: 10px;
+}
+
+@container (width > 700px) {
+  .environmentAction {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.environmentRows,
+.prefill,
+.envLabel {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.envLabel {
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  color: var(--foreground);
+}
+.envLabel bdi {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.envRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: var(--radius-compact);
+  min-width: 0;
+  text-align: start;
+}
+.envRow .envLabel {
+  flex: 1;
+}
+
+.environmentRows .envRow:is(:hover, [aria-current]) {
+  background: var(--muted);
+  text-decoration: none;
+}
+.prefill [data-slot="field-label"] {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
+.prefill [data-slot="field"] > [data-slot="field-label"] {
+  min-height: 40px;
+}
+.prefill [data-slot="field"] small {
+  margin-top: 4px;
+  font-size: 13px;
+}

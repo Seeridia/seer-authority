@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { account, user } from "@/server/db/auth-schema";
+import { auditEvent } from "@/server/db/schema";
 import { placeholderEmail } from "@/server/identity/address";
 import { registerClient, registerUser } from "./support/fixtures";
 import { enroll, memberLab, memberOrigin } from "./support/member";
@@ -23,6 +24,47 @@ function access(lab: Awaited<ReturnType<typeof memberLab>>, cookie: string) {
       }),
     );
 }
+
+test("P6 · the activity summary covers the full filtered window, not just the visible page", async (t) => {
+  const lab = await memberLab(t);
+  const owner = await registerUser(lab.center, "timeline");
+  const call = access(lab, owner.cookie);
+  const event = (action: string, days = 1) => ({
+    id: randomUUID(),
+    requestId: randomUUID(),
+    actor: owner.id,
+    action,
+    reason: action,
+    decision: "allowed" as const,
+    at: new Date(Date.now() - days * 86400000),
+  });
+  await lab.center.db
+    .insert(auditEvent)
+    .values([
+      ...Array.from({ length: 22 }, () => event("consent.allow")),
+      event("application.logout"),
+      event("consent.withdraw", 10),
+      event("consent.withdraw", 32),
+      { ...event("consent.allow"), actor: randomUUID() },
+      { ...event("consent.allow"), decision: "denied" },
+    ]);
+  const recent = "activity?days=7&category=applications&result=allowed";
+  const res = await call(recent);
+  assert.equal(res.status, 200);
+  const first = await res.json();
+  assert.equal(first.items.length, 20);
+  assert.deepEqual(first.summary, { login: 0, applications: 22, account: 0, logout: 1 });
+  const next = await call(recent + "&before=" + first.next).then((r) => r.json());
+  assert.deepEqual(next.summary, first.summary);
+  assert.equal(next.items.length, 3);
+  assert.equal(next.next, null);
+  const month = await call("activity?days=30&category=applications").then((r) => r.json());
+  assert.equal(month.summary.applications, 24);
+  const original = await call("activity?category=applications").then((r) => r.json());
+  assert.deepEqual(Object.keys(original).sort(), ["items", "next"]);
+  for (const query of ["days=31", "days=7&days=30", "days=0"])
+    assert.equal((await call("activity?" + query)).status, 400);
+});
 
 test("P7 · profile changes are atomic, new browser alerts opt in and never contain raw agent strings", async (t) => {
   const lab = await memberLab(t);

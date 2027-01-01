@@ -11,9 +11,11 @@ export type Query = Promise<Record<string, string | string[] | undefined>>;
 export async function AuthorizationPage({
   stage,
   searchParams,
+  signup = false,
 }: {
   stage: DisplayStep["stage"];
   searchParams: Query;
+  signup?: boolean;
 }) {
   const params = await searchParams;
   const { flow, mode, ...rest } = params;
@@ -24,7 +26,7 @@ export async function AuthorizationPage({
     return <Expired />;
   const direct = stage === "login" && flow === undefined;
   const request = await headers();
-  const last = loginPreference(request);
+  const last = signup ? undefined : loginPreference(request);
   try {
     const { server, settings } = getRuntime();
     if (request.get("host") !== new URL(settings.origin).host) return <Expired />;
@@ -43,7 +45,7 @@ export async function AuthorizationPage({
         : [];
     return (
       <AuthForm
-        key={step?.id}
+        key={`${step?.id ?? "direct"}/${stage}/${mode ?? "methods"}`}
         connections={connections}
         mail={!!settings.mailer}
         last={last}

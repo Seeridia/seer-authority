@@ -3,7 +3,7 @@ import { EmbeddedGuide } from "./embedded-guide";
 import type { MDXComponents } from "mdx/types";
 import { readPage } from "@/lib/source";
 import { operationMeta } from "@/lib/management";
-import { label, sections, slugs, url, type Lang } from "@/lib/navigation";
+import { label, languages, sections, url, type Lang } from "@/lib/navigation";
 import { Asset } from "./asset";
 import { CopyButton, MobileCrumb } from "./controls";
 import { Outline } from "./outline";
@@ -19,7 +19,6 @@ const icons: Record<string, string> = {
   verification: "shield", management: "terminal", "management/api": "book", "management/mcp": "terminal",
   "management/sdk": "server", "management/permissions": "shield",
 };
-const mobilePages = [...Object.keys(icons), ...slugs.filter(slug => !icons[slug])];
 
 export function Sidebar({ lang, path, mobile = false }: { lang: Lang; path: string; mobile?: boolean }) {
   function item(slug: string) {
@@ -31,36 +30,38 @@ export function Sidebar({ lang, path, mobile = false }: { lang: Lang; path: stri
   const entries = (pages: string[]) => pages.flatMap(slug =>
     slug === "management/api" && path.startsWith("management/api/") ? [item(slug), item(path)] : [item(slug)]);
   return <nav className="sidebar" aria-label={lang === "zh" ? "文档目录" : "Documentation"}>
-    {mobile ? <>{path && <Outline lang={lang} mobile/>}{entries(mobilePages)}</> : <>
-      <VersionPicker lang={lang}/>
+    {mobile ? path && <Outline lang={lang} mobile/> : <VersionPicker lang={lang}/>}
       {sections.map(section => <div key={section.en}>
         <strong>{section[lang]}</strong>{entries(section.pages)}
       </div>)}
-    </>}
   </nav>;
 }
 
-function components(lang: Lang): MDXComponents {
-  return {
+const components: Record<Lang, MDXComponents> = { zh: {}, en: {} };
+for (const lang of languages) {
+  components[lang] = {
     a: ({ href = "", ...props }) => {
       const [route, anchor] = href.split("#");
       const [path, query] = route.split("?");
       const to = href.startsWith("/") ? url(lang, path.slice(1)) + (query ? "?" + query : "") + (anchor ? "#" + anchor : "") : href;
       return <DocLink href={to} {...props}/>;
     },
-    h2: ({ id, children }) => <h2 id={id}><a href={"#" + id}>{children}</a></h2>,
+    h2: ({ id, children }) => <h2 id={id} data-replaces={id === "frame-handoff" ? "embedded-required" : undefined}><a href={"#" + id}>{children}</a></h2>,
+    h3: ({ id, children }) => <h3 id={id}><a href={"#" + id}>{children}</a></h3>,
     pre: props => <figure className="code">
       <figcaption>{(props as Record<string, string>)["data-language"] || "Code"}<CopyButton lang={lang}/></figcaption>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Horizontal code scrolling must work from the keyboard. */}
       <pre {...props} tabIndex={0}/>
     </figure>,
-    table: props => <div className="table-wrap" tabIndex={0} role="region" aria-label={lang === "zh" ? "表格" : "Table"}><table {...props}/></div>,
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll wide tables.
+    table: props => <section className="table-wrap" tabIndex={0} aria-label={lang === "zh" ? "表格" : "Table"}><table {...props}/></section>,
     Quickstart: () => <Quickstart lang={lang}/>,
     ManagementExample: ({ name }) => <ManagementExample lang={lang} name={name}/>,
     OperationDirectory: () => <OperationDirectory lang={lang}/>,
     PrivateConfig: ({ children }) => <div className="private-config">
       <Asset name="lock-keyhole"/><div>{children}</div>
     </div>,
-    Embedded,
+    Embedded: ({ children, fallback }) => <Embedded lang={lang} fallback={fallback}>{children}</Embedded>,
     Examples:()=> <Examples lang={lang}/>, Frameworks:()=> <Frameworks lang={lang}/>,
     EmbeddedGuide: () => <EmbeddedGuide lang={lang}/>,
     ComponentDemo: () => <ComponentDemo lang={lang}/>,
@@ -79,10 +80,10 @@ function components(lang: Lang): MDXComponents {
 const pager: Record<string, [string | null, string | null]> = {
   examples:["embedded","identity"], protect:["access","verification"], frameworks:["quickstarts","sdk"],
   quickstarts: ["", "frameworks"], sdk: ["frameworks", "embedded"], embedded:["sdk","examples"], components: ["verification", "reference"],
-  reference: ["components", "troubleshooting"], oidc: ["reference", "troubleshooting"],
-  identity: ["examples", "access"], access: ["identity", "protect"], troubleshooting: ["reference", "self-host"],
-  "self-host": ["troubleshooting", "releases"], releases: ["self-host", "quickstarts"],
-  start: ["", "quickstarts"], manage: ["self-host", "access"],
+  reference: ["components", "oidc"], oidc: ["reference", "troubleshooting"],
+  identity: ["examples", "access"], access: ["identity", "protect"], troubleshooting: ["oidc", "self-host"],
+  "self-host": ["troubleshooting", "manage"], releases: ["manage", "quickstarts"],
+  start: ["", "quickstarts"], manage: ["self-host", "releases"],
   verification: ["protect", "components"],
   management: [null, "management/api"], "management/api": ["management", "management/mcp"],
   "management/mcp": ["management/api", null], "management/sdk": ["management/api", "management/permissions"],
@@ -98,25 +99,24 @@ export function Article({ lang, path }: { lang: Lang; path: string }) {
   const topic = operation ? operationMeta(lang, operation).group
     : path === "management" ? label(lang, "quickstarts")
     : path === "management/mcp" ? (zh ? "工具" : "Tools") : label(lang, path);
-  const group = ["quickstarts", "access", "identity"].includes(path) ? label(lang, path)
-    : path === "components" ? (zh ? "界面组件" : "UI components")
-    : path === "reference" ? (zh ? "API 参考" : "API reference")
-    : sections.find(s => s.pages.includes(path))?.[lang];
   return <div className={operation ? "reading container api-reading" : "reading container"}>
-    <div className="rail"><Sidebar lang={lang} path={path}/></div>
+    <div className="rail">
+      <Sidebar lang={lang} path={path}/>
+      {operation && <CopyButton page lang={lang}/>}
+    </div>
     <main id="main" className={"article " + (management ? "management" : path)}>
       <div className="article-nav">
         {management ? <div className="crumb">
           <DocLink href={url(lang, "management")}>{zh ? "管理与自动化" : "Management and automation"}</DocLink> / {topic}
         </div> : <div className="crumb">
-          <DocLink href={url(lang)}>{zh ? "文档" : "Docs"}</DocLink><Asset name="chevron"/>{group}
+          <DocLink href={url(lang)}>{zh ? "文档" : "Docs"}</DocLink><Asset name="chevron"/>{topic}
         </div>}
         <MobileCrumb lang={lang} path={path}/>
         {operation && <DocLink href={url(lang, "management/permissions") + "#scopes"}>{zh ? "全部接口" : "All endpoints"}<Asset name="right"/></DocLink>}
       </div>
       {path !== "quickstarts" && path !== "components" && <><h1>{title}</h1>{operation && <p className="intro">{description}</p>}</>}
       <div className="prose">
-        {operation ? <ManagementReference lang={lang} operation={operation}/> : <page.body components={components(lang)}/>}
+        {operation ? <ManagementReference lang={lang} operation={operation}/> : <page.body components={components[lang]}/>}
       </div>
       <nav className="pager" aria-label={zh ? "相邻文章" : "More guides"}>
         {prev !== null && <DocLink href={url(lang, prev)}>

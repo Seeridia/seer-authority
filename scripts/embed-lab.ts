@@ -54,7 +54,8 @@ async function inspect(page: Page, view: string) {
     await page.screenshot({
       path: `.p0/blog-${view}.png`,
       animations: "disabled",
-      fullPage: true,
+      // Fixed dialogs and a restored editor are meaningful only at the actual reading position.
+      fullPage: !["expired", "restored", "switched"].includes(view),
     });
 }
 
@@ -449,14 +450,20 @@ async function localCenter(authority: ReturnType<typeof createAuthority>, settin
   };
 }
 
-async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, other: Person) {
+async function exerciseFrame(
+  context: BrowserContext,
+  lab: Lab,
+  person: Person,
+  other: Person,
+  third: Person,
+) {
   const page = await context.newPage();
   const calls: string[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).origin === lab.reader) {
       const body = req.postData() ?? "";
       if (
-        [person, other].some(
+        [person, other, third].some(
           ({ password, email }) =>
             body.includes(password) ||
             body.includes(email) ||
@@ -470,6 +477,7 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   const frame = page.frameLocator("iframe");
   const password = frame.getByRole("button", { name: "使用密码", exact: true });
   async function checkFrame() {
+    await expect(page.locator("iframe")).toHaveCount(1);
     assert.equal(
       await page.locator("iframe").getAttribute("allow"),
       `publickey-credentials-get ${lab.manager}; publickey-credentials-create 'none'`,
@@ -512,8 +520,8 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
     if (await profile.count()) await profile.check();
     await clickFrameButton(allow);
   }
-  async function switchAccount() {
-    await button(page, "切换账户").click();
+  async function switchAccount(trigger = button(page, "切换账户")) {
+    await trigger.click();
     const otherAccount = frame.getByRole("button", { name: "使用其他账户" });
     await otherAccount.waitFor();
     await checkFrame();
@@ -522,8 +530,69 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
     await password.waitFor();
     await checkFrame();
   }
+  async function signInAs(account: Person) {
+    await clickFrameButton(password);
+    await frame.getByLabel("邮箱或用户名").fill(account.email);
+    await frame.locator("input[name=password]").fill(account.password);
+    await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
+  }
+  async function reuseAccount() {
+    const current = frame.locator("#choose").getByRole("button", { name: /继续$/ });
+    await current.waitFor();
+    await checkFrame();
+    await current.press("Enter");
+    await approve();
+  }
+  async function beforeConfirmation(complete: () => Promise<void>, check: () => Promise<void>) {
+    const gate = Promise.withResolvers<void>();
+    await page.route(
+      `${lab.reader}/embed/session`,
+      async (route) => {
+        await gate.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await Promise.all([page.waitForRequest(`${lab.reader}/embed/session`), complete()]);
+      await check();
+    } finally {
+      gate.resolve();
+    }
+  }
   const sign = page.locator("#discussion").getByRole("button", { name: "使用 SEER 登录" });
   const draft = page.getByLabel("你的评论");
+  const publish = button(page, "发表评论");
+  const retry = button(page, "重新登录");
+  async function hiddenDraft() {
+    assert.equal(await draft.inputValue(), "");
+    assert.equal(await publish.count(), 0);
+    assert.equal(await page.getByText("发表评论", { exact: true }).count(), 0);
+    assert.ok(
+      await page.evaluate(
+        () => !Object.keys(sessionStorage).some((key) => key.startsWith("blog.spring.comment.")),
+      ),
+    );
+  }
+  async function expireWhilePosting(comment: string) {
+    await draft.fill(comment);
+    await publish.scrollIntoViewIfNeeded();
+    const position = await page.evaluate(() => scrollY);
+    // Expire just the Blog binding. The issuer keeps its partitioned session.
+    await context.clearCookies({ name: "__Host-seer.site", domain: new URL(lab.reader).hostname });
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url() === `${lab.reader}/blog/article` &&
+          !!r.request().postData()?.includes('"action":"reply"'),
+      ),
+      publish.click(),
+    ]);
+    assert.equal(response.status(), 401);
+    await retry.waitFor();
+    await hiddenDraft();
+    return position;
+  }
   const text = "试试两个旋转中心。";
   const count = context.pages().length;
   phase = "same-page desktop";
@@ -550,6 +619,7 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   await page.locator("iframe").waitFor({ state: "detached" });
   assert.equal(await draft.inputValue(), text);
   assert.ok(await sign.evaluate((node) => document.activeElement === node));
+  await page.getByText("本次登录未完成，你可以继续浏览。").waitFor();
   phase = "same-page narrow";
   await page.setViewportSize({ width: 360, height: 700 });
   await sign.scrollIntoViewIfNeeded();
@@ -606,28 +676,89 @@ async function exerciseFrame(context: BrowserContext, lab: Lab, person: Person, 
   await button(page, "回到文章").click();
   await draft.fill("私人草稿");
   await switchAccount();
+  assert.equal(await draft.inputValue(), "");
   await button(page, "取消本次登录").click();
   assert.equal(await draft.inputValue(), "私人草稿");
   phase = "session recheck after switch";
   await switchAccount();
-  await clickFrameButton(password);
-  await frame.getByLabel("邮箱或用户名").fill(other.email);
-  await frame.locator("input[name=password]").fill(other.password);
-  await clickFrameButton(frame.getByRole("button", { name: "登录", exact: true }));
+  await signInAs(other);
   await page.route("**/embed/session", (route) => route.abort(), { times: 1 });
   await approve();
   await page.getByText("无法确认本站登录状态").waitFor();
-  assert.equal(await button(page, "发表评论").count(), 0);
-  assert.equal(await draft.inputValue(), "");
+  await hiddenDraft();
   await button(page, "重新检查登录状态").click();
   await page.getByText(`@${other.name}`, { exact: true }).waitFor();
   assert.equal(await draft.inputValue(), "");
   assert.deepEqual(calls, ["comment"]);
+  await draft.fill("退出时清除这条草稿。");
   await button(page, "退出此网站").click();
   await sign.waitFor();
+  await hiddenDraft();
+  await sign.click();
+  await reuseAccount();
+  await page.getByText(`@${other.name}`, { exact: true }).waitFor();
   assert.equal(await draft.inputValue(), "");
   console.log(
     "PASS Blog · cross-site iframe, exact callbacks, cancellation, focus, scroll, anonymous and private drafts",
+  );
+  phase = "same-page expired comment";
+  const interrupted = "把花瓣绕两个中心旋转，再比较留白。";
+  const position = await expireWhilePosting(interrupted);
+  await inspect(page, "expired");
+  await button(page, "返回文章").click();
+  await sign.waitFor();
+  await hiddenDraft();
+  assert.ok(Math.abs((await page.evaluate(() => scrollY)) - position) <= 2);
+  await sign.click();
+  await frame.getByRole("button", { name: "使用其他账户" }).waitFor();
+  await button(page, "取消本次登录").click();
+  await page.locator("iframe").waitFor({ state: "detached" });
+  await hiddenDraft();
+  await expect(sign).toBeFocused();
+  phase = "same-page restore only after Blog confirmation";
+  await sign.click();
+  await beforeConfirmation(reuseAccount, hiddenDraft);
+  await expect(publish).toBeEnabled();
+  await expect(draft).toBeFocused();
+  assert.equal(await draft.inputValue(), interrupted);
+  assert.equal(await page.locator(".comment").getByText(interrupted).count(), 0);
+  assert.deepEqual(calls, ["comment", "comment"]);
+  assert.ok(Math.abs((await page.evaluate(() => scrollY)) - position) <= 2);
+  await inspect(page, "restored");
+  await publish.click();
+  await page.getByText("评论已发表").waitFor();
+  await expect(page.locator(".comment").getByText(interrupted)).toHaveCount(1);
+  assert.deepEqual(calls, ["comment", "comment", "comment"]);
+
+  phase = "same-page account change after expiry";
+  await button(page, "回到文章").click();
+  await expireWhilePosting("换号后不能恢复的草稿。");
+  await switchAccount(retry);
+  await signInAs(third);
+  await approve();
+  await page.getByText(`@${third.name}`, { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), "");
+  await expect(publish).toBeDisabled();
+  await inspect(page, "switched");
+  phase = "same-page cancelled confirmation after session change";
+  await draft.fill("切换完成后不能再显示这条草稿。");
+  await switchAccount();
+  await signInAs(other);
+  await beforeConfirmation(approve, async () => {
+    await button(page, "取消本次登录").click();
+    await page.getByText("无法确认本站登录状态").waitFor();
+    await hiddenDraft();
+  });
+  await button(page, "重新检查登录状态").click();
+  await page.getByText(`@${other.name}`, { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), "");
+  assert.deepEqual(calls, ["comment", "comment", "comment", "comment"]);
+  assert.equal(context.pages().length, count);
+  assert.equal(page.url(), `${lab.reader}/`);
+  await button(page, "退出此网站").click();
+  await sign.waitFor();
+  console.log(
+    "PASS Blog · expired draft recovery, explicit publication, switch and logout isolation",
   );
   await page.close();
 }
@@ -770,7 +901,7 @@ async function main() {
         if (demo) await demonstrate(context, lab, lin, chen);
         else {
           const member = await registerUser(authority, "blog.mfa", { totp: true });
-          await exerciseFrame(context, lab, member, chen);
+          await exerciseFrame(context, lab, member, chen, lin);
         }
       } finally {
         await browser.close();

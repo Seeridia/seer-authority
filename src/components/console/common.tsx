@@ -2,15 +2,12 @@
 
 import {
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   type LucideIcon,
   ScrollText,
   Search as SearchIcon,
   ShieldAlert,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
-import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useRef } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -38,32 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useResource } from "@/components/workspace";
 import { cn } from "@/lib/utils";
-import type { Page } from "./model";
-import { useAdmin } from "./proof";
-
-export function Heading({
-  title,
-  mobile = false,
-  description,
-  children,
-}: {
-  title: string;
-  mobile?: boolean;
-  description?: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <div className={mobile ? "adm-heading adm-between" : "adm-heading adm-between adm-wide"}>
-      <div>
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export function AuditLink() {
   return (
@@ -163,6 +135,7 @@ export function Task({
   description,
   children,
   wide = false,
+  className,
 }: {
   open: boolean;
   close: () => void;
@@ -170,6 +143,7 @@ export function Task({
   description?: ReactNode;
   children: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const trigger = useRef<HTMLElement | null>(null);
   return (
@@ -180,7 +154,7 @@ export function Task({
       }}
     >
       <DialogContent
-        className={cn("adm-dialog", wide && "adm-dialog-wide")}
+        className={cn("adm-dialog", wide && "adm-dialog-wide", className)}
         finalFocus={() => trigger.current}
         initialFocus={() => {
           trigger.current =
@@ -238,101 +212,6 @@ export function Choice({
       ))}
     </NativeSelect>
   );
-}
-
-// Text searches stay in component memory. Only opaque IDs and filters are shareable.
-export function useList<T>(
-  resource: "users" | "audit" | "operations",
-  allowed: string[],
-  limit: number,
-) {
-  const { revision } = useAdmin();
-  const params = useSearchParams();
-  const [term, setTerm] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
-  const query = new URLSearchParams();
-  for (const key of allowed) {
-    const value = params.get(key);
-    if (value) query.set(key, value);
-  }
-  const current = query.toString();
-  const cursor = params.get("cursor");
-  if (cursor) query.set("cursor", cursor);
-  query.set("limit", String(limit));
-  const value = (key: string) => (key === "q" ? term : (params.get(key) ?? ""));
-  const result = useResource<Page<T>>(
-    term ? `admin/${resource}/search` : `admin/${resource}?${query}`,
-    revision,
-    term ? JSON.stringify({ ...Object.fromEntries(query), q: term }) : undefined,
-  );
-  function visit(search: string, next?: string | null) {
-    const q = new URLSearchParams(search);
-    if (next) q.set("cursor", next);
-    window.history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : ""));
-  }
-  function apply(changes: Record<string, string>) {
-    const next = new URLSearchParams(current);
-    for (const [key, raw] of Object.entries(changes)) {
-      const v = raw.trim();
-      if (key === "q") setTerm(v);
-      else if (allowed.includes(key)) {
-        if (v) next.set(key, v);
-        else next.delete(key);
-      }
-    }
-    setHistory([]);
-    visit(next.toString());
-  }
-  function reset() {
-    setTerm("");
-    setHistory([]);
-    visit("");
-  }
-  function pager(label?: ReactNode) {
-    const data = result.data;
-    if (!data) return null;
-    const count = Math.max(1, Math.ceil(data.total / limit));
-    const index = history.length + 1;
-    const next = data.nextCursor;
-    return (
-      <div className="adm-pagination">
-        {label && <span className="adm-wide">{label}</span>}
-        {cursor || next ? (
-          <div className="adm-pages">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="上一页"
-              disabled={!cursor}
-              onClick={() => {
-                visit(current, history.at(-1));
-                setHistory(history.slice(0, -1));
-              }}
-            >
-              <ChevronLeft />
-            </Button>
-            <span aria-current="page">{index}</span>
-            <span> / {count}</span>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="下一页"
-              disabled={!next}
-              onClick={() => {
-                visit(current, next);
-                setHistory([...history, cursor ?? ""]);
-              }}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        ) : (
-          <span className="adm-wide">第 1 页，共 1 页</span>
-        )}
-      </div>
-    );
-  }
-  return { result, current, term, value, reset, apply, pager };
 }
 
 export function fields(form: HTMLFormElement) {

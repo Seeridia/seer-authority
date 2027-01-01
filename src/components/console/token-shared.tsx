@@ -1,22 +1,38 @@
 "use client";
-import { ArrowUpRight, Check, Copy, LockKeyhole } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { ArrowRight, ArrowUpRight, Copy, LockKeyhole, Plus } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { presetName, type TokenList, type TokenView } from "@/lib/management";
+import type { TokenView } from "@/lib/management";
 import { Status } from "./common";
+import type { useCopy } from "./copy";
+import { createPath, type McpTab, returnPath } from "./token-model";
 
-export const home = "/admin/tokens";
-export const docs = "https://authority-docs.seeridia.top/management/";
-export const labels = { read: "只读", apps: "应用管理", full: "完整管理", custom: "自定义" };
-export function permission(t: Pick<TokenView, "scopes" | "apps">) {
-  return labels[presetName(t.scopes, t.apps)];
-}
-export function audience(t: Pick<TokenView, "apps">, apps: TokenList["apps"]) {
+export { audience } from "./token-model";
+
+export function NewTokenLink({ from }: { from?: McpTab }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (window.location.hash !== "#create-token" || !link.current) return;
+    link.current.focus();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+  }, []);
   return (
-    t.apps?.map((id) => apps.find((a) => a.id === id)?.name ?? "已移除的应用").join("、") ??
-    "所有应用（含新增应用）"
+    <a ref={link} className={from ? "pat-link" : "sa-primary"} href={createPath(from)}>
+      创建令牌 {from === "agent" ? <Plus aria-hidden /> : from && <ArrowRight aria-hidden />}
+    </a>
   );
 }
+
+// Accept only known entry points. No return URL or form value is carried across pages.
+export function cancelNewToken() {
+  window.location.replace(returnPath(window.location.search));
+}
+
+export const docs = "https://authority-docs.seeridia.top/management/";
 export function displayDate(value: string | null) {
   if (!value) return "永不过期";
   const date = new Date(value);
@@ -75,26 +91,6 @@ export function External({ mcp = false, children }: { mcp?: boolean; children?: 
     </a>
   );
 }
-export function TokenHeading({
-  title,
-  description,
-  children,
-  mcp = false,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  children?: ReactNode;
-  mcp?: boolean;
-}) {
-  return (
-    <div className="sa-title pat-heading">
-      <h1>{title}</h1>
-      <External mcp={mcp} />
-      {description && <p>{description}</p>}
-      {children}
-    </div>
-  );
-}
 export function SecretNote({ children }: { children: ReactNode }) {
   return (
     <div className="pat-note">
@@ -103,38 +99,16 @@ export function SecretNote({ children }: { children: ReactNode }) {
     </div>
   );
 }
-export function useCopy() {
-  const [message, setMessage] = useState("");
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(""), 4000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
-  return {
-    copy: async (value: string, done: string) => {
-      try {
-        await navigator.clipboard.writeText(value);
-        setMessage(done);
-      } catch {
-        setMessage("无法访问剪贴板。请选择文本后手动复制。");
-      }
-    },
-    feedback: message ? (
-      <div role="status" className="pat-feedback" data-error={message.startsWith("无法")}>
-        {!message.startsWith("无法") && <Check />}
-        {message}
-      </div>
-    ) : null,
-  };
-}
 export function CopyBlock({
   label,
   text,
-  copy,
+  clipboard,
+  copyLabel,
 }: {
   label: string;
   text: string;
-  copy: () => void;
+  clipboard: ReturnType<typeof useCopy>;
+  copyLabel?: string;
 }) {
   return (
     <div className="pat-code">
@@ -142,16 +116,17 @@ export function CopyBlock({
         <span>{label}</span>
         <Button
           type="button"
-          aria-label={"复制 " + label}
+          aria-label={copyLabel ?? `复制 ${label}`}
+          title={copyLabel}
           variant="ghost"
           size="icon-xs"
-          onClick={copy}
+          onClick={clipboard.copy}
         >
           <Copy />
         </Button>
       </div>
       <pre dir="ltr">
-        <code>{text}</code>
+        <code ref={clipboard.target}>{text}</code>
       </pre>
     </div>
   );

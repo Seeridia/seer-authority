@@ -247,12 +247,6 @@ export function Security({
   };
   return (
     <>
-      <div className="ac-heading">
-        <h1>登录与安全</h1>
-        <a className="ac-link" href="/account/security?edit=check">
-          安全检查
-        </a>
-      </div>
       {result === "linked" && <Notice message="已关联平台账号。下次登录时可以直接使用。" />}
       {result === "unlinked" && (
         <Notice message="已解除关联。如需更换账号，请在下方选择平台，重新关联。" />

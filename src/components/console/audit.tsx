@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronRight, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Placeholder } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -14,24 +16,37 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loading, Nothing, Notice, when } from "@/components/workspace";
+import { Loading, Nothing, Notice, useResource, when } from "@/components/workspace";
+import activity from "./audit.module.css";
+import { Panel, type Snapshot } from "./blocks";
+import styles from "./checks.module.css";
 import {
   Choice,
   Details,
   fields,
-  Heading,
   Search,
   Status,
   TablePlaceholder,
   Task,
   tableColumns,
-  useList,
 } from "./common";
 import { Person } from "./directory";
-import { clock, day, decisions, type Event, eventNames, reasons, short } from "./model";
+import directoryStyles from "./directory.module.css";
+import { auditReturn, deniedActivity } from "./directory-model";
+import {
+  clock,
+  day,
+  decisions,
+  distinctLabel,
+  type Event,
+  eventNames,
+  reasons,
+  short,
+} from "./model";
 import { OperationStatus } from "./operations";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
+import { useList } from "./use-list";
 
 const tones = {
   allowed: "success",
@@ -55,7 +70,25 @@ function target(item: Event) {
     (item.action.startsWith("admin.") ? "管理控制台" : "—")
   );
 }
+const accessDecisions = { ...decisions, allowed: "允许", denied: "阻止" };
+function decisionLabels(action: string): Record<string, string> {
+  if (action === "login") return { ...decisions, denied: "登录失败", failed: "处理失败" };
+  return action === "app.access" ? accessDecisions : decisions;
+}
+function eventReason(item: Event) {
+  if (item.action === "app.access") {
+    if (item.reason === "applied") return "已通过访问检查";
+    if (item.reason === "access_denied") return "访问被拒绝，记录未提供具体原因";
+  }
+  return reasons[item.reason] ?? item.reason;
+}
 function Decision({ item }: { item: Event }) {
+  if (item.action === "app.access")
+    return (
+      <Status tone={item.decision === "denied" ? "destructive" : tones[item.decision]}>
+        {accessDecisions[item.decision]}
+      </Status>
+    );
   const login =
     item.action === "login" || (item.action === "admin.session" && item.resource === "console");
   return (
@@ -68,10 +101,12 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
   const { admin, message } = useAdmin();
   const [person, open] = useState("");
   const subject =
-    item?.target &&
-    /^(login|user\.|member\.|role\.|session\.|profile\.|account\.)/.test(item.action)
-      ? item.target
-      : null;
+    item?.action === "app.access"
+      ? item.actor
+      : item?.target &&
+          /^(login|user\.|member\.|role\.|session\.|profile\.|account\.)/.test(item.action)
+        ? item.target
+        : null;
   return (
     <Task
       open={!!item}
@@ -99,12 +134,12 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
               <a
                 className="adm-link"
                 href={
-                  "/admin/tests?user=" +
-                  encodeURIComponent(item.actor) +
-                  "&app=" +
-                  encodeURIComponent(item.target) +
-                  "&event=" +
-                  encodeURIComponent(item.id)
+                  "/admin/tests?" +
+                  new URLSearchParams({
+                    user: item.actor,
+                    app: item.target,
+                    event: item.id,
+                  })
                 }
               >
                 从访问记录新建测试
@@ -113,14 +148,17 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
             <Details
               items={[
                 ["操作结果", <Decision key="decision" item={item} />],
-                ["原因", reasons[item.reason] ?? item.reason],
+                ["原因", eventReason(item)],
                 ...(item.source ? [["请求来源", item.source] as [string, string]] : []),
                 ...(item.tokenId ? [["令牌编号", item.tokenId] as [string, string]] : []),
                 [
-                  "操作人",
+                  item.action === "app.access" ? "账户" : "操作人",
                   item.actorName ? `${item.actorName} · ${item.actor}` : (item.actor ?? "系统"),
                 ],
-                ["对象", item.targetName ? `${item.targetName} · ${item.target}` : item.target],
+                [
+                  item.action === "app.access" ? "应用" : "对象",
+                  item.targetName ? `${item.targetName} · ${item.target}` : item.target,
+                ],
                 [
                   item.action.startsWith("member.") ? "关联组" : "关联资源",
                   item.resourceName ?? item.resource,
@@ -131,7 +169,7 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
               ]}
             />
             {item.tokenId && item.actor === admin.userId && (
-              <a className="pat-link" href={"/admin/tokens/" + item.tokenId}>
+              <a className="pat-link" href={`/admin/tokens/${item.tokenId}`}>
                 查看令牌与使用记录
               </a>
             )}
@@ -154,21 +192,32 @@ export function EventDetail({ item, close }: { item?: Event; close: () => void }
     </Task>
   );
 }
-export function EventTable({ items, recent = false }: { items: Event[]; recent?: boolean }) {
+export function EventTable({
+  items,
+  recent = false,
+  access = false,
+}: {
+  items: Event[];
+  recent?: boolean;
+  access?: boolean;
+}) {
   const [selected, inspect] = useState<Event>();
-  if (!items.length) return <Nothing title="没有匹配的事件" hint="可调整时间范围或筛选条件。" />;
+  const columns = access
+    ? ["时间", "账户", "应用", "记录原因", "结果", "事件编号"]
+    : tableColumns.events;
+  if (!items.length) return <Nothing title="暂无事件" />;
   return (
     <>
       <Table
         className={recent ? "adm-table adm-recent" : "adm-table adm-events"}
-        aria-label={recent ? "最近事件" : "审计事件"}
+        aria-label={recent ? "最近事件" : access ? "访问记录" : "审计事件"}
       >
         <TableHeader className={recent ? "sr-only" : undefined}>
           <TableRow>
-            {tableColumns.events.slice(0, 5).map((label) => (
+            {columns.slice(0, 5).map((label) => (
               <TableHead key={label}>{label}</TableHead>
             ))}
-            {!recent && <TableHead>{tableColumns.events[5]}</TableHead>}
+            {!recent && <TableHead>{columns[5]}</TableHead>}
             <TableHead aria-label="详情" />
           </TableRow>
         </TableHeader>
@@ -189,14 +238,15 @@ export function EventTable({ items, recent = false }: { items: Event[]; recent?:
                   onClick={() => inspect(item)}
                 >
                   <span className="adm-label">
-                    <strong>{eventTitle(item)}</strong>
+                    <strong>{access ? target(item) : eventTitle(item)}</strong>
                     <small className="adm-narrow">
-                      {clock(item.at)} · {actor(item)} · {target(item)}
+                      {clock(item.at)} · {actor(item)}
+                      {!access && ` · ${target(item)}`}
                     </small>
                   </span>
                 </button>
               </TableCell>
-              <TableCell>{target(item)}</TableCell>
+              <TableCell>{access ? eventReason(item) : target(item)}</TableCell>
               <TableCell>
                 <Decision item={item} />
               </TableCell>
@@ -230,17 +280,105 @@ function localTime(value: string) {
   const local = new Date(Date.parse(value) + 8 * 3600_000);
   return Number.isFinite(local.getTime()) ? local.toISOString().slice(0, 16) : "";
 }
+function Denials({
+  data,
+  apply,
+}: {
+  data: Snapshot;
+  apply: (filters: Record<string, string>) => void;
+}) {
+  const { total, since, days, apps } = deniedActivity(data);
+  const peak = Math.max(1, ...days.map(([, count]) => count));
+  const start = (date: string) => Date.parse(`${date}T00:00:00+08:00`);
+  return (
+    <div className={activity.charts}>
+      <Panel title="拒绝访问" action={<small>最近 7 天 · {total} 次</small>}>
+        <div className={activity.days}>
+          {days.map(([date, count]) => (
+            <button
+              key={date}
+              type="button"
+              disabled={!count}
+              aria-label={`${date} 拒绝访问 ${count} 次`}
+              onClick={() =>
+                apply({
+                  decision: "denied",
+                  since: new Date(start(date)).toISOString(),
+                  until: new Date(start(date) + 86400_000).toISOString(),
+                })
+              }
+            >
+              <span>{count}</span>
+              <i style={{ height: `${(count / peak) * 54}px` }} />
+              <time dateTime={date}>{date.slice(5).replace("-", "/")}</time>
+            </button>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="各应用拒绝次数" action={<small>最近 7 天</small>}>
+        {!total ? (
+          <p>最近 7 天没有拒绝记录。</p>
+        ) : (
+          <div className={activity.ranking}>
+            {apps.slice(0, 3).map(([id, count]) => {
+              const app = data.apps.find((app) => app.id === id);
+              return (
+                <button
+                  key={id ?? ""}
+                  type="button"
+                  disabled={!id}
+                  onClick={() => id && apply({ target: id, decision: "denied", since })}
+                >
+                  <span>{app ? distinctLabel(app, data.apps) : short(id) || "应用未知"}</span>
+                  <i style={{ width: `${(count / (apps[0]?.[1] || 1)) * 100}%` }} />
+                  <span>{count} 次</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
 export function Audit() {
+  const params = useSearchParams();
+  // Keep the entry point independent of filters changed while investigating.
+  const [back] = useState(() => auditReturn(params));
+  const [separateTab] = useState(() => params.get("from") === "test-tab");
+  const { revision } = useAdmin();
   const list = useList<Event>(
     "audit",
     ["action", "decision", "target", "actor", "operationId", "requestId", "since", "until"],
     8,
   );
   const result = list.result;
+  const access = list.value("action") === "app.access";
+  const appId = list.value("target");
+  const userId = list.value("actor");
+  const sample = result.data?.items[0];
+  const overview = list.current === "action=app.access" && !list.term && !list.value("cursor");
+  const directory = useResource<Snapshot>(
+    access &&
+      result.data &&
+      ((overview && sample) || (appId && !sample?.targetName) || (userId && !sample?.actorName))
+      ? "admin/policies"
+      : null,
+    revision,
+  );
+  const app =
+    (sample?.target === appId && sample.targetName) ||
+    directory.data?.apps.find((a) => a.id === appId)?.name;
+  const person =
+    (sample?.actor === userId && sample.actorName) ||
+    directory.data?.people.find((p) => p.id === userId)?.name;
   const [open, setOpen] = useState(false);
   const [issue, setIssue] = useState("");
+  const [eventType, setEventType] = useState("");
   const show = () => {
     setIssue("");
+    setEventType(list.value("action"));
     setOpen(true);
   };
   const since = list.value("since"),
@@ -250,10 +388,29 @@ export function Audit() {
   const current =
     since === timeRange("today").since && !until ? "today" : since || until ? "custom" : "";
   const total = `${current === "today" ? "今天" : period} · ${result.data?.total ?? "…"} 条记录`;
-  const results =
-    list.value("action") === "login"
-      ? { ...decisions, denied: "登录失败", failed: "处理失败" }
-      : decisions;
+  const results = decisionLabels(list.value("action"));
+  const mobileSummary = [
+    !access && eventNames[list.value("action")],
+    results[list.value("decision")],
+    total,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const filtered = !!(list.term || list.value("cursor") || (list.current && !overview));
+  function reset() {
+    if (!access) return list.reset();
+    list.apply({
+      q: "",
+      decision: "",
+      actor: "",
+      target: "",
+      requestId: "",
+      operationId: "",
+      since: "",
+      until: "",
+    });
+  }
+  const clearSearch = () => list.apply({ q: "" });
   const selectFilters = (
     <>
       <Choice
@@ -284,28 +441,80 @@ export function Audit() {
         <SlidersHorizontal />
         筛选条件
       </button>
-      <button type="button" className="adm-link adm-reset" onClick={list.reset}>
-        <RotateCcw className="adm-wide" />
-        重置
-      </button>
+      {filtered && (
+        <button type="button" className="adm-link adm-reset" onClick={reset}>
+          <RotateCcw className="adm-wide" />
+          重置
+        </button>
+      )}
     </>
   );
   return (
-    <Screen page="audit">
-      <Heading title="审计日志" />
-      <div className="adm-between adm-narrow adm-meta">
-        <span>{total}</span>
-        {actions}
-      </div>
-      <section className="adm-table-box">
-        {list.value("requestId") && (
-          <button className="adm-link" type="button" onClick={() => list.apply({ requestId: "" })}>
-            清除请求 ID 筛选 · {list.value("requestId")}
-          </button>
-        )}
+    <Screen page="audit" title="活动记录">
+      {(appId ||
+        userId ||
+        list.value("operationId") ||
+        list.value("requestId") ||
+        back ||
+        separateTab) && (
+        <section className={styles.scope} aria-label="当前筛选与测试">
+          {separateTab && <p>请回到原标签页继续测试。</p>}
+          {back && (
+            <a className="adm-link" href={back.href}>
+              <ArrowLeft aria-hidden="true" />
+              {back.label}
+            </a>
+          )}
+          {(appId || userId || list.value("operationId") || list.value("requestId")) && (
+            <div className={styles.filters}>
+              {(
+                [
+                  ["target", access ? "应用" : "对象", appId, app],
+                  ["actor", access ? "账户" : "操作人", userId, person],
+                  ["operationId", "操作编号", list.value("operationId"), null],
+                  ["requestId", "请求 ID", list.value("requestId"), null],
+                ] as const
+              ).map(([key, label, id, name]) =>
+                id ? (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-label={`清除${label}筛选 · ${name || id}`}
+                    onClick={() => list.apply({ [key]: "" })}
+                  >
+                    <span>
+                      {label} · {name || id}
+                      {name && name !== id && <small>（{short(id)}）</small>}
+                    </span>
+                    <X aria-hidden="true" />
+                  </button>
+                ) : null,
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      {overview && sample && (
+        <Loading
+          {...directory}
+          skeleton={
+            <div className={activity.charts}>
+              <Panel title="拒绝访问">
+                <Placeholder className="sk-chart" />
+              </Panel>
+              <Panel title="各应用拒绝次数">
+                <Placeholder className="sk-chart" />
+              </Panel>
+            </div>
+          }
+        >
+          {directory.data && <Denials data={directory.data} apply={list.apply} />}
+        </Loading>
+      )}
+      <section className={`adm-table-box ${directoryStyles.catalog}`}>
         <form
           method="post"
-          className="adm-toolbar adm-wide adm-audit-toolbar"
+          className="adm-toolbar adm-audit-toolbar"
           autoComplete="off"
           key={list.term}
           onSubmit={(e) => {
@@ -319,14 +528,32 @@ export function Audit() {
             submit="搜索"
             placeholder="操作人、对象或请求 ID"
             defaultValue={list.term}
+            onChange={(e) => {
+              if (list.term && !e.target.value) clearSearch();
+            }}
           />
-          {selectFilters}
+          <div className="adm-wide adm-pair">{selectFilters}</div>
           <span className="adm-pair adm-end">{actions}</span>
         </form>
+        {result.data && <small className="adm-narrow">{mobileSummary}</small>}
         <Loading {...result} skeleton={<TablePlaceholder kind="events" />}>
-          {result.data && <EventTable items={result.data.items} />}
+          {result.data &&
+            (result.data.items.length ? (
+              <EventTable items={result.data.items} access={access} />
+            ) : (
+              <div className={directoryStyles.empty} role="status">
+                <Nothing
+                  title={filtered ? "没有匹配的事件" : access ? "暂无访问记录" : "暂无审计事件"}
+                />
+                {filtered && (
+                  <Button variant="outline" onClick={list.term ? clearSearch : reset}>
+                    {list.term ? "清空搜索" : access ? "查看全部访问记录" : "查看全部事件"}
+                  </Button>
+                )}
+              </div>
+            ))}
         </Loading>
-        {list.pager(total)}
+        {!!result.data?.items.length && list.pager(total)}
       </section>
       <Task
         open={open}
@@ -374,20 +601,22 @@ export function Audit() {
             <Choice
               label="事件类型"
               name="action"
-              defaultValue={list.value("action")}
+              value={eventType}
+              onChange={(e) => setEventType(e.target.value)}
               items={{ "": "所有操作", ...eventNames }}
             />
             <Choice
               label="操作结果"
               name="decision"
               defaultValue={list.value("decision")}
-              items={{ "": "全部结果", ...results }}
+              items={{ "": "全部结果", ...decisionLabels(eventType) }}
             />
             {(
               [
-                ["actor", "操作人 ID"],
-                ["target", "对象 ID"],
+                ["actor", eventType === "app.access" ? "账户 ID" : "操作人 ID"],
+                ["target", eventType === "app.access" ? "应用 ID" : "对象 ID"],
                 ["operationId", "操作编号"],
+                ["requestId", "请求 ID"],
               ] as const
             ).map(([key, label]) => (
               <Field key={key}>
@@ -413,6 +642,7 @@ export function Audit() {
                   name={key}
                   id={key}
                   defaultValue={localTime(list.value(key))}
+                  onChange={() => setIssue("")}
                 />
               </Field>
             ))}
@@ -423,7 +653,7 @@ export function Audit() {
               variant="outline"
               type="button"
               onClick={() => {
-                list.reset();
+                reset();
                 setOpen(false);
               }}
             >

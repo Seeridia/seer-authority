@@ -60,7 +60,7 @@ async function withBrowserPrompt<T>(
   }
 }
 
-function useMethods(initial?: Methods, query?: Request) {
+function useMethods(initial?: Methods, query?: Request, onSessionLost?: (code: string) => void) {
   const [result, setResult] = useState<Methods>();
   const [error, setError] = useState<ApiIssue>();
   const [retry, setRetry] = useState(0);
@@ -79,11 +79,13 @@ function useMethods(initial?: Methods, query?: Request) {
       .then((data) => {
         if (!controller.signal.aborted) setResult(data);
       })
-      .catch((error) => {
-        if (!controller.signal.aborted) setError(error);
+      .catch((error: ApiIssue) => {
+        if (controller.signal.aborted) return;
+        if (onSessionLost && error.rejectsSession) onSessionLost(error.detail.code);
+        else setError(error);
       });
     return () => controller.abort();
-  }, [key, initial]);
+  }, [key, initial, onSessionLost]);
   return { data: initial ?? result, error, retry: () => setRetry((v) => v + 1) };
 }
 
@@ -102,6 +104,7 @@ type Props = {
   beforeSubmit?: ReactNode;
   expiresAt?: number;
   onBusy?: (locked: boolean) => void;
+  onSessionLost?: (code: string) => void;
   onVerify: (fields: ProofFields, prompt: BrowserPrompt) => Promise<void>;
 };
 
@@ -118,9 +121,10 @@ export function VerificationForm({
   beforeSubmit,
   expiresAt,
   onBusy,
+  onSessionLost,
   onVerify,
 }: Props) {
-  const { data, error, retry } = useMethods(methods, query);
+  const { data, error, retry } = useMethods(methods, query, onSessionLost);
   const [keyAvailable, setKeyAvailable] = useState<boolean>();
   const [selected, select] = useState<Method>();
   const [code, setCode] = useState("");
@@ -235,7 +239,8 @@ export function VerificationForm({
       if (signal.aborted) return;
       if (error instanceof VerificationIssue) setIssue(error.message);
       else if (error instanceof ApiIssue) {
-        if (error.detail.code === "challenge_expired") setExpired(true);
+        if (onSessionLost && error.rejectsSession) onSessionLost(error.detail.code);
+        else if (error.detail.code === "challenge_expired") setExpired(true);
         else if (error.status === 403 && password)
           setIssue("身份验证未通过，请核对验证信息或重新登录。");
         else

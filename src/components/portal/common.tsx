@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ export function Panel({
   children,
   className,
 }: {
-  title?: string;
+  title?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -140,6 +140,7 @@ export function Task({
   description,
   children,
   close,
+  initialFocus,
   busy = false,
 }: {
   icon?: string;
@@ -147,6 +148,7 @@ export function Task({
   description?: ReactNode;
   children: ReactNode;
   close?: () => void;
+  initialFocus?: RefObject<HTMLButtonElement | null>;
   busy?: boolean;
 }) {
   return (
@@ -156,7 +158,11 @@ export function Task({
         if (!open && !busy) close?.();
       }}
     >
-      <DialogContent className="ac-task" showCloseButton={!!close && !busy}>
+      <DialogContent
+        className="ac-task"
+        initialFocus={initialFocus}
+        showCloseButton={!!close && !busy}
+      >
         {icon && (
           <Tile tone={icon === "success-dialog" ? "success" : "info"}>
             <Icon name={icon} />

@@ -1,7 +1,8 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Globe } from "lucide-react";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { AccountInfo, LoginHelp } from "@/components/auth-info";
+import { RecoveryDraft } from "@/components/auth-recovery";
 import { Brand, ThemeToggle } from "@/components/brand";
 import { connections } from "@/server/identity/providers";
 import { getRuntime } from "@/server/runtime";
@@ -28,15 +29,18 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           <LoginHelp mail={mail} external={external} />
         </div>
         <div className="auth-middle">
-          <div className="auth-content">{children}</div>
+          <div className="auth-content">
+            <RecoveryDraft>{children}</RecoveryDraft>
+          </div>
         </div>
         <footer className="auth-footer">
           <AccountInfo topic="terms" />
           <AccountInfo topic="privacy" />
           <details className="auth-preferences">
             <summary>
+              <Globe size={16} aria-hidden="true" />
               简体中文
-              <ChevronDown size={18} aria-hidden="true" />
+              <ChevronDown size={14} aria-hidden="true" />
             </summary>
             <div>
               外观

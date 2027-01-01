@@ -7,6 +7,11 @@ import { operationSearch } from "@/lib/management";
 export const dynamic = "force-static";
 
 const managementKeywords: Record<string, string> = {
+  "manage#first-admin-id": "bootstrap:lookup SEER_BOOTSTRAP_USER_ID 首管 用户 ID 管理员邮箱 first admin ID verified email",
+  "manage#bootstrap-admin": "bootstrap:admin bootstrap_admin issued completed cleanup-required TOTP",
+  "manage#check-setup": "访问策略 应用启用 接入检查 credentials delivery access policy",
+  "troubleshooting#session-check": "anonymous authenticated /auth/session session 访客 登录后",
+  "troubleshooting#frame-check": "SEER_FRAME_ORIGIN iframe 嵌入来源 frame origin",
   "management#verify": "PAT Authorization Bearer SEER_URL SEER_TOKEN /api/management/v1/me",
   "management/mcp#manual": "npx @seeridia/authority-mcp stdio mcp.json mcpServers SEER_TOKEN",
   "management/sdk#list": "@seeridia/authority-management createManagement listApps ManagementError",
@@ -22,12 +27,11 @@ export function GET() {
     const zh = lang === "zh";
     const extras = [
       ["troubleshooting", "callback", zh ? "回调地址不一致" : "Callback URL mismatch", "invalid_request", zh ? "故障排查" : "Troubleshooting"],
-      ["quickstarts", "configure", zh ? "配置应用" : "Configure the app", "Express", "callback redirect_uri 回调地址 SEER_CLIENT_ID"],
+      ["quickstarts", "configure", zh ? "配置应用" : "Configure the app", zh ? "应用登记" : "Registration", "callback redirect_uri 回调地址 SEER_CLIENT_ID"],
       ["oidc", "", zh ? "登记已有 OIDC 应用" : "Register an OIDC client", zh ? "连接信息" : "Connection settings", "callback 回调地址"],
     ];
     for (const [slug, id, heading, title, body] of extras) {
-      const query = slug === "quickstarts" ? "?pair=react-express" : undefined;
-      entries.push({ lang, slug, id, title, heading, body, query });
+      entries.push({ lang, slug, id, title, heading, body });
     }
     for (const version of sdkVersions) {
       const api = contracts[version];

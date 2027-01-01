@@ -1,10 +1,28 @@
 "use client";
 
-import { ChevronRight, KeyRound, Mail, Plus, UserRound, UsersRound } from "lucide-react";
-import { useState } from "react";
+import {
+  ChevronRight,
+  ChevronsUpDown,
+  Info,
+  KeyRound,
+  Mail,
+  Plus,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
+import { useRef, useState } from "react";
 import type { DisplayStep } from "@/server/provider/presentation";
-import { AuthHeading } from "./auth-fields";
+import { AppTile, AuthHeading } from "./auth-fields";
 import { Button } from "./ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "./ui/dialog";
 import { Spinner } from "./ui/spinner";
 
 type Identity = NonNullable<DisplayStep["identity"]>;
@@ -16,7 +34,11 @@ export function AccountRow({ identity }: { identity: Identity }) {
       </span>
       <span className="account-row-content">
         <bdi>{identity.name}</bdi>
-        <small>{identity.username ? `@${identity.username}` : identity.email}</small>
+        {(identity.username || identity.email) && (
+          <small>
+            <bdi>{identity.username ? `@${identity.username}` : identity.email}</bdi>
+          </small>
+        )}
       </span>
     </>
   );
@@ -46,69 +68,115 @@ type Props = {
   send: (action: "cancel" | "switch" | "consent", payload?: Record<string, unknown>) => void;
 };
 
+function GrantHeading({ step, requested }: { step: DisplayStep; requested: boolean }) {
+  return (
+    <header className="auth-heading grant-heading">
+      <AppTile app={step} />
+      <div className="grant-origin">
+        <bdi>{step.host}</bdi>
+        <Dialog>
+          <DialogTrigger type="button" aria-label="应用能看到什么？">
+            <Info size={18} aria-hidden="true" />
+          </DialogTrigger>
+          <DialogContent className="auth-dialog">
+            <DialogHeader>
+              <DialogTitle>应用能看到什么？</DialogTitle>
+              <DialogDescription>
+                请核对 <bdi>{step.name}</bdi> 的域名 <bdi>{step.host}</bdi>
+                。应用只能读取已授权的资料，不会收到你的登录密码或验证码。
+              </DialogDescription>
+            </DialogHeader>
+            <p>你可以在个人中心撤回授权。拒绝本次授权会返回应用，本次登录不会完成。</p>
+            <DialogClose className="auth-link">返回授权</DialogClose>
+          </DialogContent>
+        </Dialog>
+      </div>
+      <h1>
+        {requested ? (
+          <>
+            允许 <bdi>{step.name}</bdi> 读取这些资料？
+          </>
+        ) : (
+          <>
+            继续登录 <bdi>{step.name}</bdi>？
+          </>
+        )}
+      </h1>
+    </header>
+  );
+}
+
 export function AuthorizationCard({ step, disabled, pending, send }: Props) {
   const [shareProfile, setShareProfile] = useState(false);
-  const [choose, setChoose] = useState(step.choose);
-  const { identity, name, host, scopes } = step;
+  const [choose, setChoose] = useState<"initial" | "switch" | undefined>(
+    step.choose ? "initial" : undefined,
+  );
+  const account = useRef<HTMLButtonElement>(null);
+  const { identity, scopes } = step;
   if (!identity) return null;
+  function togglePicker() {
+    setChoose(choose ? undefined : "switch");
+    requestAnimationFrame(() => account.current?.focus());
+  }
   const row = (
     <button
       type="button"
-      className="account-row"
+      ref={account}
+      className="account-picker"
       disabled={disabled}
-      onClick={() => setChoose(!choose)}
+      onClick={togglePicker}
     >
-      <AccountRow identity={identity} />
-      <ChevronRight size={16} aria-hidden="true" />
+      <span className="account-row">
+        <AccountRow identity={identity} />
+        {choose && <span className="auth-link">使用此账户</span>}
+        <ChevronRight size={16} aria-hidden="true" />
+      </span>
+      {!choose && (
+        <span className="auth-link">
+          切换账户 <ChevronsUpDown size={16} aria-hidden="true" />
+        </span>
+      )}
     </button>
   );
   if (choose)
     return (
       <div className="auth-form">
-        <AuthHeading title="选择账户">
-          继续访问 <bdi>{name}</bdi> · <bdi>{host}</bdi>
-        </AuthHeading>
+        <AuthHeading title="选择账户" app={step} />
         {row}
-        <Button variant="outline" disabled={disabled} onClick={() => send("switch")}>
+        <Button variant="secondary" disabled={disabled} onClick={() => send("switch")}>
           {pending === "switch" ? <Spinner /> : <Plus size={18} aria-hidden="true" />}使用其他账户
         </Button>
+        {choose === "initial" && <p className="auth-hint">取消后将返回应用，本次登录不会完成。</p>}
         <button
           type="button"
           className="auth-link"
           disabled={disabled}
-          onClick={() => (step.choose ? send("cancel") : setChoose(false))}
+          onClick={() => (choose === "initial" ? send("cancel") : togglePicker())}
         >
-          取消
+          {pending === "cancel" && <Spinner />}
+          {choose === "initial" ? "取消" : "返回授权"}
         </button>
       </div>
     );
   const requested = grants.filter((grant) => scopes.includes(grant.scope));
+  const shared = grants.filter((grant) => step.shared.includes(grant.scope));
   return (
     <div className="auth-form grant-card">
-      <AuthHeading title={requested.length ? `允许 ${name} 读取这些资料？` : `继续登录 ${name}？`}>
-        <bdi>{host}</bdi>
-      </AuthHeading>
+      <GrantHeading step={step} requested={requested.length > 0} />
       {row}
-      {requested.length > 0 && !!step.shared.length && (
-        <p className="auth-hint">
-          已允许共享
-          {grants
-            .filter((g) => step.shared.includes(g.scope))
-            .map((g) => g.name)
-            .join("、")}
-          。
-        </p>
+      {!!shared.length && (
+        <p className="auth-hint">已允许共享{shared.map((g) => g.name).join("、")}。</p>
       )}
       {!!requested.length && (
         <ul className="grant-list">
           {requested.map(({ scope, name, detail, icon: Icon }) => (
             <li key={scope}>
               <span className="grant-tile">
-                <Icon size={18} aria-hidden="true" />
+                <Icon size={20} aria-hidden="true" strokeWidth={1.65} />
               </span>
               <span className="account-row-content">
                 {name}
-                <small>
+                <small id={`grant-${scope}`}>
                   {scope === "email" && !identity.email
                     ? "你还没有已验证的邮箱，本次不会共享邮箱地址。"
                     : detail}
@@ -117,6 +185,7 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
               {scope === "profile" ? (
                 <input
                   aria-label={name}
+                  aria-describedby="grant-profile"
                   type="checkbox"
                   role="switch"
                   className="profile-switch"
@@ -126,7 +195,7 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
                   onChange={(e) => setShareProfile(e.currentTarget.checked)}
                 />
               ) : (
-                <small>必需</small>
+                <small className="grant-badge">必需</small>
               )}
             </li>
           ))}
@@ -134,7 +203,7 @@ export function AuthorizationCard({ step, disabled, pending, send }: Props) {
       )}
       <div className="grant-actions">
         <Button
-          variant="outline"
+          variant="secondary"
           disabled={disabled}
           onClick={() => send("consent", { accept: false })}
         >

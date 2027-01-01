@@ -12,15 +12,30 @@ export async function MailEntry({ searchParams }: { searchParams: Query }) {
   try {
     const { settings, server } = getRuntime();
     if (request.get("host") !== new URL(settings.origin).host) return <Expired />;
-    const { flow } = query;
-    if (
-      Object.keys(query).length &&
-      (typeof flow !== "string" ||
-        Object.keys(query).length !== 1 ||
-        !(await loginStep(server.db, { settings }, request, flow)))
-    )
+    const { flow, ...rest } = query;
+    if (Object.keys(rest).length || (flow !== undefined && typeof flow !== "string"))
       return <Expired />;
-    if (settings.mailer) return <MailRequest flow={typeof flow === "string" ? flow : undefined} />;
+    const bound =
+      typeof flow === "string"
+        ? await loginStep(server.db, { settings }, request, flow)
+        : undefined;
+    if (flow !== undefined && !bound) return <Expired />;
+    if (settings.mailer) {
+      const client = bound?.client;
+      return (
+        <MailRequest
+          key={flow}
+          flow={flow}
+          app={
+            client && {
+              name: client.name,
+              host: client.host,
+              iconPixels: client.iconPixels,
+            }
+          }
+        />
+      );
+    }
     return (
       <>
         <Status warning title="暂时无法重置密码">

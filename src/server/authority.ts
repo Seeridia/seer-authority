@@ -18,7 +18,7 @@ import { management } from "./admin/endpoint";
 import { isPrivate, trusted } from "./admin/ingress";
 import { connect, type Database } from "./db";
 import * as authSchema from "./db/auth-schema";
-import { findIdentity } from "./identity/common";
+import { findIdentity, rejected } from "./identity/common";
 import { connectionSettings, connectionVersion } from "./identity/connection-policy";
 import { deviceRequest, logout } from "./identity/devices";
 import { identityRequest } from "./identity/endpoint";
@@ -27,6 +27,7 @@ import type { Mailer } from "./identity/mail";
 import { deliverMail } from "./identity/outbox";
 import { identityPlugins } from "./identity/plugins";
 import { portal } from "./identity/portal";
+import { portalContext } from "./identity/portal-context";
 import type { Connection } from "./identity/providers";
 import { allowNewSession, factorWindow, proveStepUp, recordFailure } from "./identity/totp";
 import { managementAPI } from "./management/endpoint";
@@ -244,6 +245,16 @@ export function createAuthority(pool: Pool, settings: Settings) {
         return providerWrite(db, async ({ tx }) => {
           const service = identity.scoped(tx);
           const before = await service.api.getSession({ headers: req.headers });
+          // Portal pages name their original session. A different tab may have
+          // switched accounts since the user opened the confirmation.
+          const expected = req.headers.get("if-match");
+          if (
+            expected !== null &&
+            (!before ||
+              expected !==
+                `"${portalContext(secret, { member: before.user, device: before.session })}"`)
+          )
+            return rejected(412, "version_conflict");
           if (before) await lockOwner(tx, before.user.id);
           const result = await logout(tx, service, req.headers, before?.session);
           await forgetPreviousSteps(tx, req.headers);

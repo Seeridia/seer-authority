@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Loading, useResource, when } from "@/components/workspace";
 import { useSnapshot } from "./blocks";
@@ -18,6 +18,8 @@ import { decisions, type Event, type Page } from "./model";
 
 function Results() {
   const snapshot = useSnapshot();
+  const field = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [query, change] = useState("");
   const term = query.trim().toLowerCase();
   const [q, search] = useState("");
@@ -66,24 +68,44 @@ function Results() {
         .slice(0, 10)
     : [];
   const records = term && q === term ? audit.data?.items : undefined;
+  function move(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+    const links = results.current?.querySelectorAll<HTMLAnchorElement>("a");
+    if (!links?.length) return;
+    if (event.key === "Enter" && event.target === field.current) {
+      event.preventDefault();
+      links.item(0).click();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const index = Array.from(links).findIndex((link) => link === event.target);
+      const next =
+        index < 0 && event.key === "ArrowUp"
+          ? links.length - 1
+          : index + (event.key === "ArrowDown" ? 1 : -1);
+      (links[next] ?? field.current)?.focus();
+    }
+  }
   return (
     <>
       <Input
+        ref={field}
+        autoComplete="off"
         aria-label="搜索控制台"
+        aria-describedby="console-search-help"
         placeholder="搜索应用、用户、权限组、策略或请求 ID"
         maxLength={80}
         value={query}
         onChange={(e) => change(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing)
-            document.querySelector<HTMLAnchorElement>(".sa-hits a")?.click();
-        }}
+        onKeyDown={move}
       />
+      <p className="adm-note" id="console-search-help">
+        用 ↑ ↓ 选择结果，按 Enter 打开，Esc 关闭。
+      </p>
       <Loading {...snapshot} skeleton={<RowPlaceholders count={2} />}>
         {data && (
-          <div className="sa-hits">
+          <div className="sa-hits" ref={results}>
             {entries.map(({ title, hint, href, kind, icon: Icon }) => (
-              <a href={href} key={href}>
+              <a href={href} key={href} onKeyDown={move}>
                 <Icon />
                 <span>
                   {title}
@@ -95,7 +117,11 @@ function Results() {
               </a>
             ))}
             {records?.map((row) => (
-              <a href={"/admin/audit?requestId=" + encodeURIComponent(row.requestId)} key={row.id}>
+              <a
+                href={"/admin/audit?requestId=" + encodeURIComponent(row.requestId)}
+                key={row.id}
+                onKeyDown={move}
+              >
                 <History />
                 <span>
                   {row.requestId}
@@ -106,7 +132,15 @@ function Results() {
                 {decisions[row.decision]}
               </a>
             ))}
-            {term && audit.error && <small>暂时无法搜索审计日志，请稍后重试。</small>}
+            {term && audit.error && (
+              <div className="adm-between">
+                <small role="alert">暂时无法搜索审计日志。</small>
+                <button type="button" className="adm-link" onClick={audit.retry}>
+                  重试
+                </button>
+              </div>
+            )}
+            {term && !records && !audit.error && <small role="status">正在搜索审计日志…</small>}
             {records && !records.length && !entries.length && (
               <p role="status">没有匹配的结果。请换个关键词。</p>
             )}
@@ -137,15 +171,14 @@ export function CommandSearch() {
   return (
     <>
       <button
-        className="sa-find"
+        className="ws-round"
+        title="搜索控制台（⌘ K / Ctrl K）"
         type="button"
         aria-label="搜索控制台"
         aria-keyshortcuts="Control+k Meta+k"
         onClick={() => toggle(true)}
       >
-        <Search />
-        <span>搜索</span>
-        <kbd>⌘ K</kbd>
+        <Search aria-hidden />
       </button>
       {open && (
         <Task open close={() => toggle(false)} title="搜索控制台">

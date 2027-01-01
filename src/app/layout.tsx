@@ -16,7 +16,7 @@ const appearance = `(() => {
   let visual = choices[Math.floor(Math.random() * choices.length)];
   let dark = matchMedia('(prefers-color-scheme: dark)').matches;
   try {
-    const stored = sessionStorage.getItem('seer.visual');
+    const stored = localStorage.getItem('seer.theme') || sessionStorage.getItem('seer.visual');
     if (stored && /^[a-h]$/.test(stored)) visual = stored;
     sessionStorage.setItem('seer.visual', visual);
     const mode = localStorage.getItem('seer.mode');

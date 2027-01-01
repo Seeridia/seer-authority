@@ -72,7 +72,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts --no
 
 COPY --chmod=644 tsconfig.json ./
 COPY src/server src/server
-COPY src/lib/policy.ts src/lib/membership.ts src/lib/management.ts src/lib/
+COPY src/lib/email-code.ts src/lib/management.ts src/lib/membership.ts src/lib/policy.ts src/lib/portal.ts src/lib/
 COPY --chmod=644 public/visuals/a-wide.svg public/visuals/brand-header.png ./public/visuals/
 COPY drizzle drizzle
 COPY --chmod=644 deploy/ensure-keys.mjs deploy/verify-smtp.mjs deploy/lookup.mjs deploy/

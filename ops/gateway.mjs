@@ -100,7 +100,7 @@ export function classify(edge, method, url) {
   )
     return "identity";
   if (
-    /^(GET (apps|profile|sessions|consents|activity)|PATCH (profile|apps)|POST (profile|logout-all|logout-others)|DELETE sessions\/[\w-]{1,128}\/apps\/[\w-]{1,128}|DELETE (sessions|consents)\/[\w-]{1,128})$/.test(
+    /^(GET (apps|profile|sessions|consents|activity|logout-notices)|PATCH (profile|apps)|POST (profile|logout-all|logout-others)|DELETE sessions\/[\w-]{1,128}\/apps\/[\w-]{1,128}|DELETE (sessions|consents)\/[\w-]{1,128})$/.test(
       `${method} ${path.slice("/api/v1/me/".length)}`,
     ) &&
     path.startsWith("/api/v1/me/")

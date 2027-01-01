@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AccountLinks } from "@/components/account-link";
 import { Console } from "@/components/console/console";
 import { type Admin, nav, type Section } from "@/components/console/model";
-import { WorkspacePreview } from "@/components/workspace-shell";
+import { WorkspacePreview } from "@/components/workspace-preview";
 import { getRuntime } from "@/server/runtime";
 
 export const metadata = { title: "管理控制台" };

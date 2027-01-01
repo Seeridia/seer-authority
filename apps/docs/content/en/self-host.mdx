@@ -1,55 +1,20 @@
 ---
 title: Self-host SEER Authority
-description: Start with the local demo and check the identity center, callback and administration.
+description: Deploy on Linux AMD64, verify the gateway, configure email and bootstrap the first administrator.
 ---
 
-## Run the local demo
+<div className="task-links">
 
-Use Node.js 24, npm 11, OpenSSL 3 and Chromium. As an unprivileged user, open the Authority checkout that includes the `demo:blog` script.
+- [Install a new instance](#initialize-a-new-instance)
+- [Upgrade an existing instance](#upgrade-and-recovery)
+- [Configure mail](#mail-and-first-administrator)
+- [Find the first administrator ID](/manage#first-admin-id)
+- [Run a local demo](#run-the-local-demo)
+- [Rehearse recovery](#rehearse-backup-and-recovery)
 
-```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run verify
-npm run demo:blog
-```
+</div>
 
-Open the printed address, sign in and comment on the article. See the [two-app demo](/start) for SSO.
-
-## Configure production
-
-| Area | Check |
-| --- | --- |
-| Domain | Match the HTTPS public origin and callbacks |
-| Data | Persist PostgreSQL and verify a restore |
-| Admin | Restrict entry and retain a recovery account |
-| Apps | Test allow, deny and revocation separately |
-
-## Separate admin domain (optional) [#admin-origin]
-
-Administration defaults to the identity center’s private entry point. Set `SEER_ADMIN_ORIGIN=https://admin.example.org` in `deploy/.env` and recreate the Web and edge services to use a dedicated host over private mTLS. Before using a [security key](/verification#security-keys), request `GET /.well-known/webauthn` from the identity center over the private route on the admin device. Check that `origins` includes the admin origin. The public endpoint omits it. If the browser lacks related origin support, use a one-time password.
-
-## Public and private sign-in frames [#embedded-host]
-
-<Notice caution>SEER Authority v0.2.0 and later support embedded sign-in with SDK 0.2.0 or later on both the browser and backend. The historical [v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) supports redirect and popup only. Use its [matching deployment files](https://github.com/Seeridia/seer-authority/tree/v0.1.0). An SDK upgrade alone cannot add embedded sign-in to those images.</Notice>
-
-Configure the origins you need in `deploy/.env`. Recreate Web (`web`) and the gateway (`edge`) with identical values. Unconfigured endpoints stay closed.
-
-| Entry | Web and gateway | Application backend SDK |
-| --- | --- | --- |
-| Public | `SEER_FRAME_ORIGIN=https://login.example.com` | `SEER_FRAME_ORIGIN=https://login.example.com` |
-| Private | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com` | `SEER_FRAME_ORIGIN=https://login-private.example.com` |
-
-Give each frame its own HTTPS hostname, separate from the issuer, admin console, service and application. Changing only the port does not isolate cookies. The public frame cannot receive proof of private access, even through a private proxy.
-
-Private apps must use the private frame through the restricted private listener with mutual TLS. Request `GET /.well-known/webauthn` on the issuer over the private route and confirm that `origins` includes the private frame origin. Public responses must never disclose private frame or admin hostnames.
-
-Each application backend sets only `SEER_FRAME_ORIGIN` to the one selected origin. Register the parent origin and full callback, then [check the browser configuration](/identity#availability).
-
-## Upgrade and recovery
-
-Before upgrading from [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) or earlier, read the [changelog](/releases#authority). Back up the configuration, keys and database. Rehearse the upgrade in isolation. Keep the existing configuration and data volume and skip initialization.
-
-Use the v0.3.0 deployment files and images. Confirm that `migrate` applies migration `0016` and that `grants` then applies the matching database permissions. Restart any unfinished external authorization after the upgrade. To roll back, restore compatible app and data versions together.
+A single host runs Web, the TLS gateway and PostgreSQL 17. New instances have no default administrator. Prepare public and service hostnames and an SMTP account that can deliver verification mail. For an existing instance, keep the configuration and data volume and skip initialization.
 
 ## Initialize a new instance
 
@@ -61,7 +26,10 @@ Use an unprivileged account with Node.js 24, OpenSSL 3, Docker Engine 25+ and Co
 git clone --branch v0.3.0 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
+docker compose -f deploy/compose.yaml --env-file deploy/.env config --quiet
 ```
+
+If configuration validation succeeds, [verify the release images](#verify-images). The issuer is the public origin plus `/api/auth`. Keep the generated project name and run the remaining commands from the repository root.
 
 ## Download and verify images [#verify-images]
 
@@ -123,11 +91,11 @@ Confirm a healthy `db`, successful exits for `migrate`, `grants` and `keys` in o
 Initial certificates are lab-only. These commands assume the example hostnames and ports above. `--connect-to` preserves expected SNI and Host. `--cacert` trusts the lab CA for this invocation only.
 
 ```bash
-curl -fsS --cacert deploy/.state/authority/tls.ca \
+curl --noproxy '*' -fsS --cacert deploy/.state/authority/tls.ca \
   --connect-to id.example.com:443:127.0.0.1:8443 \
   https://id.example.com/api/auth/.well-known/openid-configuration
 
-curl -fsS --cacert deploy/.state/authority/tls.ca \
+curl --noproxy '*' -fsS --cacert deploy/.state/authority/tls.ca \
   --cert deploy/.state/clients/ops-client.crt \
   --key deploy/.state/clients/ops-client.key \
   --connect-to access.id.example.com:443:127.0.0.1:9444 \
@@ -135,6 +103,8 @@ curl -fsS --cacert deploy/.state/authority/tls.ca \
 ```
 
 `/internal/health/live` checks liveness. `ready` also exercises database and signing capabilities. Expect issuer `https://id.example.com/api/auth` in discovery. Inspect each readiness result.
+
+Expect HTTP 200 and `status=ready` from the ops probe. The public listener should return 404 for that internal path. On failure check the listener port, certificate purpose and service status, then review migrations and grants.
 
 ## Reverse proxy and TLS
 
@@ -152,13 +122,34 @@ Route public traffic only to 8443. Configure trusted certificates, correct SNI a
 Email verification needs working SMTP. Set `SEER_SMTP_HOST` and `SEER_SMTP_PORT` in deployment configuration. Supply `SEER_SMTP_USER` and `SEER_SMTP_PASSWORD` as restricted files of the same names under `deploy/.state/web/`. Use implicit TLS, default port 465. Check connectivity and authentication, recreate the services, then test delivery to a test account. The first command sends no mail.
 
 ```bash
-docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T mail
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --force-recreate web edge
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T mail
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --force-recreate --wait web edge
 ```
 
 For optional GitHub sign-in, register `https://id.example.com/api/v1/identity/github/callback` with the provider. Mount `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as restricted files under `deploy/.state/web/` and recreate web and edge. Each relying application separately registers its own `/auth/callback`.
 
-Create a dedicated account, verify its email, set a password, enable two-factor authentication and save recovery codes. Registration grants no administrative role. Complete [administrator bootstrap](/manage) and check access with an independent regular account.
+Register a dedicated account at the public entry point. Verify its email, set a password, enable TOTP and store at least two unused recovery codes offline. Registration grants no administrative role. On the deployment host, [find the first administrator ID](/manage#first-admin-id) with `job bootstrap:lookup`, then [issue and complete the grant](/manage#bootstrap-admin). Through the private listener, confirm that the administrator can open `/admin` and an ordinary account cannot. Then [register Blog](/manage#register-app).
+
+## Separate admin domain (optional) [#admin-origin]
+
+Administration defaults to the identity center’s private entry point. Set `SEER_ADMIN_ORIGIN=https://admin.example.org` in `deploy/.env` and recreate the Web and edge services to use a dedicated host over private mTLS. Before using a [security key](/verification#security-keys), request `GET /.well-known/webauthn` from the identity center over the private route on the admin device. Check that `origins` includes the admin origin. The public endpoint omits it. If the browser lacks related origin support, use a one-time password.
+
+## Public and private sign-in frames [#embedded-host]
+
+<Notice caution>SEER Authority v0.2.0 and later support embedded sign-in with SDK 0.2.0 or later on both the browser and backend. The historical [v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) supports redirect and popup only. Use its [matching deployment files](https://github.com/Seeridia/seer-authority/tree/v0.1.0). An SDK upgrade alone cannot add embedded sign-in to those images.</Notice>
+
+Configure the origins you need in `deploy/.env`. Recreate Web (`web`) and the gateway (`edge`) with identical values. Unconfigured endpoints stay closed.
+
+| Entry | Web and gateway | Application backend SDK |
+| --- | --- | --- |
+| Public | `SEER_FRAME_ORIGIN=https://login.example.com` | `SEER_FRAME_ORIGIN=https://login.example.com` |
+| Private | `SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com` | `SEER_FRAME_ORIGIN=https://login-private.example.com` |
+
+Give each frame its own HTTPS hostname, separate from the issuer, admin console, service and application. Changing only the port does not isolate cookies. The public frame cannot receive proof of private access, even through a private proxy.
+
+Private apps must use the private frame through the restricted private listener with mutual TLS. Request `GET /.well-known/webauthn` on the issuer over the private route and confirm that `origins` includes the private frame origin. Public responses must never disclose private frame or admin hostnames.
+
+Each application backend sets only `SEER_FRAME_ORIGIN` to the one selected origin. Register the parent origin and full callback, then [check the browser configuration](/identity#availability).
 
 ## Third-party sign-in connections [#upstream-connections]
 
@@ -202,6 +193,30 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --
 3. Provide another sign-in method for anyone relying solely on this connection before choosing **Planned shutdown**. Existing sessions remain until expiry. For exposed credentials, use **Emergency disable** to revoke attributable sessions and related tokens. Check local sessions at each application separately. Both actions preserve account links.
 4. To roll back, restore the previous ID, issuer and trusted credentials. Rotate exposed secrets first. Reload, retest, check the previous scope and application exceptions, then enable the connection. Revoked sessions require a fresh sign-in.
 
+## Limit registration with management tokens [#registration-mode]
+
+By default, administrators can register apps per environment. To restrict management tokens to a preset list, set `SEER_REGISTRATION_MODE=restricted` and `SEER_ALLOWED_CALLBACKS` on both the web service and the credential delivery job. Supply a nonempty JSON object. This example reserves one callback for Blog.
+
+```json
+{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```
+
+Restricted mode allows one production app per identifier. Only the private console can register or edit custom reader apps. The optional `entryPath` opens a path on the callback origin. Before enabling this mode, compare existing callbacks, scopes, group requirements and network restrictions with the manifest. Mismatches block authorization.
+## Configure production
+
+| Area | Check |
+| --- | --- |
+| Domain | Match the HTTPS public origin and callbacks |
+| Data | Persist PostgreSQL and verify a restore |
+| Admin | Restrict entry and retain a recovery account |
+| Apps | Test allow, deny and revocation separately |
+
+## Upgrade and recovery
+
+Before upgrading from [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) or earlier, read the [changelog](/releases#authority). Back up the configuration, keys and database. Rehearse the upgrade in isolation. Keep the existing configuration and data volume and skip initialization.
+
+Use the v0.3.0 deployment files and images. Confirm that `migrate` applies migration `0016` and that `grants` then applies the matching database permissions. Restart any unfinished external authorization after the upgrade. To roll back, restore compatible app and data versions together.
+
 ## Rehearse backup and recovery
 
 Set `BACKUP_DIR` to a private directory on encrypted storage outside the checkout. Run this from the repository root with a new file name. Proceed only after a successful exit and a nonempty PostgreSQL archive.
@@ -232,12 +247,14 @@ Check migration history, permissions and test data, then readiness, signing and 
 
 Back up the database, key material and configuration with encryption. Rehearse recovery, login, API access, sign-out and certificate renewal in isolation. Multi-replica operation needs separate testing of shared storage, concurrent consumption, migration locking and revocation. See [upgrades and rollback](/releases).
 
-## Limit registration with management tokens [#registration-mode]
+## Run the local demo
 
-By default, administrators can register apps per environment. To restrict management tokens to a preset list, set `SEER_REGISTRATION_MODE=restricted` and `SEER_ALLOWED_CALLBACKS` on both the web service and the credential delivery job. Supply a nonempty JSON object. This example reserves one callback for Blog.
+Use Node.js 24, npm 11, OpenSSL 3 and Chromium. As an unprivileged user, open the Authority checkout that includes the `demo:blog` script.
 
-```json
-{"blog":{"name":"Blog","callbacks":["https://blog.example.org/auth/callback"],"purpose":"reader","group":null,"private":false,"listed":true,"scopes":["openid","profile","email"],"entryPath":"/login"}}
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm run demo:blog
 ```
 
-Restricted mode allows one production app per identifier. Only the private console can register or edit custom reader apps. The optional `entryPath` opens a path on the callback origin. Before enabling this mode, compare existing callbacks, scopes, group requirements and network restrictions with the manifest. Mismatches block authorization.
+Open the printed address, sign in and comment on the article. See the [two-app demo](/start) for SSO.

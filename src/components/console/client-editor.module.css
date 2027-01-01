@@ -1,0 +1,133 @@
+.dialog[role="dialog"][data-slot] {
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  gap: 20px;
+  padding: clamp(18px, 4vw, 28px);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.dialog[role="dialog"] [data-slot="dialog-header"] {
+  gap: 14px;
+}
+
+.dialog [data-slot="dialog-title"] {
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+.dialog [data-slot="dialog-close"] {
+  top: 16px;
+  right: 18px;
+  width: 40px;
+  height: 40px;
+  background: var(--muted);
+}
+
+.progress,
+.review {
+  display: grid;
+  gap: 16px;
+}
+
+.progress {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.progress > span {
+  line-height: 28px;
+  padding-right: 40px;
+}
+
+.progress > div {
+  display: flex;
+  gap: 6px;
+}
+
+.progress i {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--muted);
+}
+
+.progress i[data-active="true"] {
+  background: var(--primary);
+}
+
+.editor,
+.editor [data-slot="field-group"] {
+  gap: 18px;
+}
+
+.editor [data-slot="field"] {
+  gap: 8px;
+  min-width: 0;
+}
+
+.editor [data-slot="fieldset"] {
+  gap: 12px;
+}
+
+.editor [data-slot="input"],
+.editor [data-slot="native-select"] {
+  min-height: 48px;
+  padding-inline-start: 16px;
+  background: var(--muted);
+  border-color: transparent;
+}
+
+.name {
+  position: relative;
+}
+
+.name > :is(canvas, svg) {
+  position: absolute;
+  inset-inline-start: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.editor .name [data-slot="input"] {
+  padding-inline-start: 44px;
+}
+
+.editor [aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.editor input[inputmode="url"],
+.editor input[list="known-apps"] {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
+  gap: 16px;
+}
+
+.error {
+  color: var(--destructive);
+  line-height: 1.6;
+}
+
+.dialog .editor [data-slot="dialog-footer"] {
+  justify-content: space-between;
+  margin: 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}

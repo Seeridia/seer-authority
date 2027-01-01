@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { paths, readPage } from "@/lib/source";
+import { paths, readPage, translatedHeadings } from "@/lib/source";
 import { authority, authorityVersion, languages, prefix, route, sdk } from "@/lib/navigation";
 import { VersionNotice, VersionProvider } from "@/components/preferences";
 import { Controls } from "@/components/controls";
@@ -31,9 +31,9 @@ export default async function Page({ params }: { params: Params }) {
   const { lang, path } = route((await params).slug);
   const zh = lang === "zh";
   if (path && !paths.includes(path)) notFound();
-  return <VersionProvider>
+  return <VersionProvider path={path}>
     <a className="skip" href="#main">{zh ? "跳到正文" : "Skip to content"}</a>
-    <Controls lang={lang} path={path}><Sidebar lang={lang} path={path} mobile/></Controls>
+    <Controls lang={lang} path={path} anchors={translatedHeadings(lang, path)}><Sidebar lang={lang} path={path} mobile/></Controls>
     <VersionNotice lang={lang}/>
     {path ? <Article lang={lang} path={path}/> : <Home lang={lang}/>}
     <footer className="container">

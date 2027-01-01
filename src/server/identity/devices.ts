@@ -1,12 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, exists, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { type LogoutNotice, logoutActions } from "@/lib/portal";
 import { eligible, reference, type Tx } from "../access/eligibility";
 import { retireIdentity } from "../access/revocation";
 import { record, selfEvent } from "../admin/audit";
 import { browserOrigin } from "../admin/ingress";
 import { readJson } from "../body";
 import { oauthAccessToken, oauthClient, oauthRefreshToken, session } from "../db/auth-schema";
-import { admission, clientPolicy, pending } from "../db/schema";
+import { admission, auditEvent, clientPolicy, outbox, pending } from "../db/schema";
 import {
   type Auth,
   allowAttempts,
@@ -102,6 +104,53 @@ async function personalDevices(tx: Tx, app: Identity, userId: string, id: string
   return list.map((row) => ({ ...row, apps: linked.get(row.id) ?? [] }));
 }
 
+// The database trigger associates each admitted grant with this transaction.
+// One application can have several admissions. Its receipt is complete only
+// after it has acknowledged all the notices for that action.
+async function logoutNotices(tx: Tx, owner: string, secret: string): Promise<LogoutNotice[]> {
+  const rows = await tx
+    .select({
+      event: auditEvent.id,
+      action: sql<LogoutNotice["action"]>`${auditEvent.action}`,
+      client: oauthClient.clientId,
+      at: auditEvent.at,
+      name: oauthClient.name,
+      uris: oauthClient.redirectUris,
+      state: sql<LogoutNotice["state"]>`case
+        when bool_or(${outbox.state} = 'failed') then 'failed'
+        when bool_and(${outbox.state} = 'sent') then 'acknowledged'
+        else 'pending' end`,
+    })
+    .from(auditEvent)
+    .innerJoin(outbox, eq(outbox.operationId, auditEvent.operationId))
+    .innerJoin(oauthClient, eq(oauthClient.clientId, outbox.clientId))
+    .where(
+      and(
+        eq(auditEvent.actor, owner),
+        eq(auditEvent.decision, "allowed"),
+        inArray(auditEvent.action, logoutActions),
+        gt(auditEvent.at, new Date(Date.now() - 86_400_000)),
+      ),
+    )
+    .groupBy(auditEvent.id, oauthClient.id)
+    .orderBy(desc(auditEvent.at), auditEvent.id, oauthClient.clientId)
+    .limit(30);
+  return rows.map(({ event, action, client, uris, name, at, state }) => ({
+    ref: keyed(secret, `receipt.${event}.${client}`),
+    at: at.toISOString(),
+    action,
+    name: name ?? "未命名应用",
+    host: uris[0] ? (URL.parse(uris[0])?.host ?? null) : null,
+    state,
+  }));
+}
+
+async function beginLogout(tx: Tx) {
+  const id = randomUUID();
+  await tx.execute(sql`select set_config('seer.operation_id', ${id}, true)`);
+  return id;
+}
+
 export async function retireGrants(tx: Tx, owner: string, id: string, clientId?: string) {
   await tx
     .update(pending)
@@ -146,6 +195,7 @@ export async function logout(
   headers: Headers,
   expected?: { userId: string; id: string },
 ) {
+  const operationId = expected ? await beginLogout(tx) : undefined;
   if (expected) {
     const [active] = await tx
       .select({ id: session.id })
@@ -165,7 +215,7 @@ export async function logout(
   if (!response.ok) throw new Error("Session retirement failed");
   if (expected) {
     await confirmRemoved(tx, expected.userId, expected.id);
-    await selfEvent(tx, expected.userId, "signout");
+    await selfEvent(tx, expected.userId, "signout", operationId);
   }
   response.headers.set("cache-control", "private, no-store");
   response.headers.set("x-seer-application-logout", "unconfirmed");
@@ -173,13 +223,15 @@ export async function logout(
 }
 export async function deviceRequest(app: Identity, request: Request, path: string) {
   if (!browserOrigin(app.settings, request) || new URL(request.url).search) return denied();
-  if (request.method === "GET" && path === "sessions") {
+  if (request.method === "GET" && (path === "sessions" || path === "logout-notices")) {
     return app.db.transaction(async (tx) => {
       const actor = await currentMember(tx, app, request.headers);
       if (!actor) return denied();
-      return reply(200, {
-        items: await personalDevices(tx, app, actor.member.id, actor.device.id),
-      });
+      const items =
+        path === "logout-notices"
+          ? await logoutNotices(tx, actor.member.id, app.settings.secret)
+          : await personalDevices(tx, app, actor.member.id, actor.device.id);
+      return reply(200, { items });
     });
   }
   const logoutAll = request.method === "POST" && path === "logout-all";
@@ -207,11 +259,12 @@ export async function deviceRequest(app: Identity, request: Request, path: strin
       return rejected(412, "version_conflict");
     if (!(await reauthenticateSetup(tx, app, actor, request, raw, proof.data))) return denied();
     const owner = actor.member.id;
+    const operationId = await beginLogout(tx);
     if (logoutAll) {
       await app.scoped(tx).api.revokeSessions({ headers: request.headers });
       await confirmRemoved(tx, owner);
       await retireIdentity(tx, app.settings.secret, owner);
-      await selfEvent(tx, owner, "session.revoke-all");
+      await selfEvent(tx, owner, "session.revoke-all", operationId);
       return reply(202, { ok: true, applicationLogout: "unconfirmed" });
     }
     const owned = await tx
@@ -245,6 +298,7 @@ export async function deviceRequest(app: Identity, request: Request, path: strin
             actor: owner,
             target: clientId,
             action: "application.logout",
+            operationId,
             decision: "allowed",
             reason: "applied",
           },
@@ -265,6 +319,7 @@ export async function deviceRequest(app: Identity, request: Request, path: strin
           actor: owner,
           target: owner,
           action: others ? "session.revoke-others" : "session.revoke-self",
+          operationId,
           decision: "allowed",
           reason: "applied",
         },

@@ -9,7 +9,8 @@ import {
   LockKeyhole,
   Terminal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Placeholder } from "@/components/ui/skeleton";
 import { explain, Loading, Notice, useResource } from "@/components/workspace";
@@ -19,36 +20,35 @@ import { eventNames as actions } from "./model";
 import { useAdmin } from "./proof";
 import { Screen } from "./screen";
 import { type Reveal, TokenForm } from "./token-form";
-import { Created, type Issued, MCPPage } from "./token-setup";
+import {
+  home,
+  type Issued,
+  labels,
+  type McpSetup,
+  mcpPath,
+  permission,
+  startSetup,
+} from "./token-model";
+import { Created, MCPPage } from "./token-setup";
 import {
   audience,
+  cancelNewToken,
   displayDate,
   External,
-  home,
-  labels,
   lastUse,
-  permission,
-  TokenHeading,
+  NewTokenLink,
   TokenStatus,
 } from "./token-shared";
 
 function Tokens({ data }: { data: TokenList }) {
-  const create = (
-    <a className="sa-primary" href={home + "/new"}>
-      创建令牌
-    </a>
-  );
   return (
     <>
-      <TokenHeading title="个人访问令牌" description={<TokenDescription />}>
-        {data.items.length > 0 && create}
-      </TokenHeading>
       <section className="sa-panel pat-plain pat-list">
         <header className="pat-desktop">
           <h2>
             我的令牌 <Status>{data.items.length} 枚</Status>
           </h2>
-          <small>这里只显示你创建的令牌</small>
+          <small>仅显示本人创建的令牌</small>
         </header>
         {data.items.length ? (
           <div>
@@ -91,7 +91,7 @@ function Tokens({ data }: { data: TokenList }) {
               <h2>还没有个人令牌</h2>
               <p>创建令牌时，只授予脚本或 MCP 客户端需要的权限。</p>
             </div>
-            {create}
+            <NewTokenLink />
           </div>
         )}
       </section>
@@ -99,7 +99,7 @@ function Tokens({ data }: { data: TokenList }) {
     </>
   );
 }
-function Reviews({ data }: { data: TokenDetail }) {
+function Reviews({ data, refreshing }: { data: TokenDetail; refreshing: boolean }) {
   const { execute, refresh, actionPending } = useAdmin();
   const [error, fail] = useState("");
   if (!data.approvals.length) return null;
@@ -147,10 +147,14 @@ function Reviews({ data }: { data: TokenDetail }) {
             </code>
             {r.body && <pre>{JSON.stringify(r.body, null, 2)}</pre>}
             <div className="pat-actions">
-              <Button disabled={actionPending} variant="secondary" onClick={() => submit(false)}>
+              <Button
+                disabled={actionPending || refreshing}
+                variant="secondary"
+                onClick={() => submit(false)}
+              >
                 拒绝
               </Button>
-              <Button disabled={actionPending} onClick={() => submit(true)}>
+              <Button disabled={actionPending || refreshing} onClick={() => submit(true)}>
                 批准请求
               </Button>
             </div>
@@ -165,7 +169,7 @@ function Recent({ data }: { data: TokenDetail }) {
     <section className="sa-panel pat-plain pat-recent">
       <header>
         <h2>最近使用</h2>
-        <small>近 7 天，最多 50 条</small>
+        <small>近 7 天</small>
       </header>
       {!data.recent.length ? (
         <p>近 7 天没有使用记录。</p>
@@ -249,6 +253,13 @@ function Detail({
   const [overlap, setOverlap] = useState(0);
   // Keep the edit version with the draft, even if the details revalidate.
   const [edit, editing] = useState<TokenView>();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreEdit = useRef(false);
+  useEffect(() => {
+    if (edit || refreshing || !restoreEdit.current) return;
+    restoreEdit.current = false;
+    editButton.current?.focus({ preventScroll: true });
+  }, [edit, refreshing]);
   const [error, fail] = useState("");
   const t = data.token;
   const active = t.status === "active";
@@ -279,56 +290,16 @@ function Detail({
       onError: (e) => fail(explain(e)),
       onSuccess: (value) => {
         if (op === "rotate") {
-          if (!value.secret) {
-            fail("令牌已轮换，无法再次查看完整值。如果没有保存，请再次轮换。");
-            refresh();
-            return;
-          }
           return reveal({ token: value.token, secret: value.secret, apps: names, rotated: true });
         }
         refresh();
       },
     });
   }
-  if (edit)
-    return (
-      <TokenForm
-        data={data}
-        token={edit}
-        onReveal={reveal}
-        onClose={() => {
-          editing(undefined);
-          refresh();
-        }}
-      />
-    );
   return (
     <>
-      <TokenHeading
-        title={
-          <>
-            <span className="pat-desktop">{t.name}</span>
-            <span className="pat-mobile">令牌详情</span>
-          </>
-        }
-        description={
-          <>
-            <span className="pat-desktop">
-              个人访问令牌　/　seer_pat_ •••• {t.suffix}　/　创建于 {displayDate(t.createdAt)}
-            </span>
-            <span className="pat-mobile pat-detail-title">
-              {t.name} <TokenStatus status={t.status} />
-            </span>
-            <code className="pat-mobile">seer_pat_•••• {t.suffix}</code>
-          </>
-        }
-      >
-        <a className={buttonVariants({ variant: "secondary" }) + " pat-desktop"} href={home}>
-          返回列表
-        </a>
-      </TokenHeading>
       {error && <Notice danger message={error} />}
-      <Reviews data={data} />
+      <Reviews data={data} refreshing={refreshing} />
       <div className="pat-layout pat-detail">
         <section className="sa-panel pat-plain">
           <header className="pat-desktop">
@@ -354,6 +325,7 @@ function Detail({
           )}
           {(active || paused) && (
             <Button
+              ref={editButton}
               variant="secondary"
               disabled={refreshing || actionPending}
               onClick={() => editing(t)}
@@ -414,6 +386,18 @@ function Detail({
       <a href={home} className="sa-primary pat-mobile">
         返回列表
       </a>
+      {edit && (
+        <TokenForm
+          data={data}
+          token={edit}
+          onReveal={reveal}
+          onClose={(reload) => {
+            restoreEdit.current = true;
+            editing(undefined);
+            if (reload) refresh();
+          }}
+        />
+      )}
       {choice && (
         <Task
           open
@@ -474,31 +458,80 @@ export function TokenPage({ id }: { id?: string }) {
     "admin/tokens" + (detail ? "/" + id : ""),
     revision,
   );
-  const [issued, reveal] = useState<Issued>();
-  const [setup, show] = useState<"manual" | "agent">();
+  const [result, reveal] = useState<Issued | McpSetup>();
+  const manualToken = useRef("");
   useEffect(() => {
     function clear() {
-      reveal(undefined);
-      show(undefined);
+      // Do not leave a revealed value in the page cached by the browser.
+      manualToken.current = "";
+      flushSync(() => reveal(undefined));
     }
     window.addEventListener("pagehide", clear);
     return () => window.removeEventListener("pagehide", clear);
   }, []);
-  if (issued)
-    return setup ? (
-      <MCPPage issued={issued} initial={setup} />
-    ) : (
-      <Created issued={issued} onSetup={show} />
+  if (result && "tab" in result) return <MCPPage initial={result} issuedToken={manualToken} />;
+  if (result)
+    return (
+      <Created
+        issued={result}
+        onSetup={(tab) => {
+          manualToken.current = tab === "manual" ? (result.secret ?? "") : "";
+          reveal(startSetup(result, tab));
+          window.history.replaceState(window.history.state, "", mcpPath(tab));
+        }}
+      />
     );
+  const token = data && "token" in data ? data.token : undefined;
+  const title = id === "new" ? "创建令牌" : detail ? "令牌详情" : "个人访问令牌";
   return (
-    <Screen page="tokens">
+    <Screen
+      page="tokens"
+      title={
+        token ? (
+          <>
+            <span className="pat-desktop">{token.name}</span>
+            <span className="pat-mobile">{title}</span>
+          </>
+        ) : (
+          title
+        )
+      }
+      summary={
+        token ? (
+          <p>
+            <span className="pat-desktop">
+              个人访问令牌　/　seer_pat_ •••• {token.suffix}　/　创建于{" "}
+              {displayDate(token.createdAt)}
+            </span>
+            <span className="pat-mobile pat-detail-title">
+              {token.name} <TokenStatus status={token.status} />
+            </span>
+            <code className="pat-mobile">seer_pat_•••• {token.suffix}</code>
+          </p>
+        ) : !id ? (
+          <p className="pat-mobile">为脚本或 AI 工具创建独立令牌。</p>
+        ) : undefined
+      }
+      actions={
+        <>
+          <External />
+          {token && (
+            <a className={buttonVariants({ variant: "secondary" }) + " pat-desktop"} href={home}>
+              返回列表
+            </a>
+          )}
+          {!id && !!data?.items.length && <NewTokenLink />}
+          {!id && !data && !error && <Placeholder className="sk-field pat-create-skeleton" />}
+        </>
+      }
+    >
       <Loading error={error} retry={retry} skeleton={<TokenSkeleton id={id} />}>
         {data &&
           !error &&
           (detail && "token" in data ? (
             <Detail data={data} reveal={reveal} refreshing={refreshing} />
           ) : id === "new" ? (
-            <TokenForm data={data} onReveal={reveal} onClose={retry} />
+            <TokenForm data={data} onReveal={reveal} onClose={cancelNewToken} />
           ) : (
             <Tokens data={data} />
           ))}
@@ -512,24 +545,12 @@ function TokenSkeleton({ id }: { id?: string }) {
   const creating = id === "new";
   return (
     <>
-      <TokenHeading
-        title={creating ? "创建令牌" : id ? "令牌详情" : "个人访问令牌"}
-        description={
-          !id ? (
-            <TokenDescription />
-          ) : creating ? (
-            <span className="pat-desktop pat-long">为每个客户端单独创建令牌，方便日后撤销。</span>
-          ) : (
-            <Placeholder />
-          )
-        }
-      />
       {!id ? (
         <>
           <section className="sa-panel pat-plain pat-list">
             <header className="pat-desktop">
               <h2>我的令牌</h2>
-              <small>这里只显示你创建的令牌</small>
+              <small>仅显示本人创建的令牌</small>
             </header>
             <div>
               <div className="pat-table pat-desktop">
@@ -569,36 +590,41 @@ function TokenSkeleton({ id }: { id?: string }) {
             <header className="pat-desktop">
               <h2>基本信息</h2>
             </header>
-            <div className="pat-pair">
+            <div className="pat-pair pat-basics">
               <PendingField label="名称" />
               <PendingField label="有效期" />
             </div>
-            <div className="pat-options">
-              权限
-              {[labels.read, labels.apps, labels.full].map((name) => (
-                <div className="pat-option" key={name}>
-                  <Placeholder className="sk-radio" />
-                  <div className="grow">
-                    <strong>{name}</strong>
-                    <small>
-                      <Placeholder />
-                    </small>
+            <div className="pat-grants">
+              <div className="pat-options">
+                权限
+                {[labels.read, labels.apps, labels.full].map((name) => (
+                  <div className="pat-option" key={name}>
+                    <Placeholder className="sk-radio" />
+                    <div className="grow">
+                      <strong>{name}</strong>
+                      <small>
+                        <Placeholder />
+                      </small>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-            <div className="pat-mobile">
-              <PendingField label="权限" />
-            </div>
-            <div className="pat-pair">
-              <PendingField label="应用范围" />
-              <div className="pat-desktop">
-                <PendingField label="执行方式" />
+                ))}
               </div>
-            </div>
-            <div className="pat-advanced">
-              <Placeholder />
-              <Placeholder className="sk-sub" />
+              <div className="pat-mobile">
+                <PendingField label="权限" />
+              </div>
+              <div className="pat-pair">
+                <PendingField label="应用范围" />
+                <div className="pat-desktop">
+                  <PendingField label="执行方式" />
+                </div>
+              </div>
+              <div className="pat-advanced">
+                <Placeholder />
+                <Placeholder className="sk-sub" />
+              </div>
+              <div className="pat-mobile">
+                <Placeholder className="sk-field" />
+              </div>
             </div>
           </section>
           <section className="sa-panel pat-plain pat-summary">
@@ -606,7 +632,9 @@ function TokenSkeleton({ id }: { id?: string }) {
               <h2>确认授权</h2>
             </header>
             <FieldPlaceholders labels={["持有人", "应用", "权限", "到期日期"]} />
-            <Placeholder className="sk-field" />
+            <div className="pat-desktop">
+              <Placeholder className="sk-field" />
+            </div>
             <div className="pat-desktop">
               <Placeholder />
             </div>
@@ -630,7 +658,7 @@ function TokenSkeleton({ id }: { id?: string }) {
           <section className="sa-panel pat-plain">
             <header>
               <h2>最近使用</h2>
-              <small>近 7 天，最多 50 条</small>
+              <small>近 7 天</small>
             </header>
             <RowPlaceholders count={2} />
           </section>
@@ -648,24 +676,16 @@ function PendingField({ label }: { label: string }) {
   );
 }
 
-function TokenDescription() {
-  return (
-    <>
-      令牌详情仅本人可见。其他管理员可在审计日志中查看令牌编号和操作记录。
-      <span className="pat-desktop">令牌只能使用你已有的权限。</span>
-    </>
-  );
-}
 function TokenHelp() {
   return (
     <>
-      <div className="pat-pair pat-desktop">
+      <div className="pat-pair pat-help pat-desktop">
         <section className="sa-panel">
           <div className="pat-line">
             <Tile icon={Terminal} tone="info" />
             <div>
               <strong>接入 MCP</strong>
-              <small>手动复制含令牌的配置，或将不含令牌的提示词交给 Agent。</small>
+              <small>手动配置或由 Agent 配置。</small>
             </div>
           </div>
           <a href="/admin/mcp" className="pat-link">
@@ -675,10 +695,7 @@ function TokenHelp() {
         <section className="sa-panel">
           <div className="pat-line">
             <Tile icon={BookOpen} tone="info" />
-            <div>
-              <strong>使用管理 API</strong>
-              <small>文档站提供身份验证、接口参数和请求示例。</small>
-            </div>
+            <strong>使用管理 API</strong>
           </div>
           <External>在文档站查看 API</External>
         </section>

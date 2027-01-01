@@ -2,7 +2,7 @@
 
 import {
   ArrowLeft,
-  CalendarDays,
+  ArrowRight,
   ChevronRight,
   ContactRound,
   History,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { AccountLink } from "@/components/account-link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Placeholder } from "@/components/ui/skeleton";
@@ -28,13 +28,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
-import { Matrix, MatrixSkeleton } from "./application-pages";
 import {
   AvatarName,
   Choice,
   Details,
   fields,
-  Heading,
   Hint,
   RowPlaceholders,
   Search,
@@ -43,9 +41,9 @@ import {
   Task,
   Tile,
   tableColumns,
-  useList,
 } from "./common";
-import { EditMembership } from "./groups";
+import styles from "./directory.module.css";
+import { AccessSkeleton, ApplicationAccess, EditMembership, membershipTerm } from "./groups";
 import {
   clock,
   type Detail,
@@ -57,10 +55,15 @@ import {
   type User,
 } from "./model";
 import { useAdmin } from "./proof";
-import { Screen } from "./screen";
+import { DirectoryTabs, Screen } from "./screen";
+import { useList } from "./use-list";
 
-const statuses = { "": "全部状态", active: "正常", disabled: "已停用" };
-const roles = { "": "平台角色", member: "成员", authority_admin: "管理员" };
+const statuses: Record<string, string> = { "": "全部状态", active: "已启用", disabled: "已停用" };
+const roles: Record<string, string> = {
+  "": "平台角色",
+  member: "普通用户",
+  authority_admin: "管理员",
+};
 const factors = { "": "全部验证状态", enabled: "已就绪", disabled: "未就绪" };
 function lastLogin(user: User) {
   if (!user.lastLoginAt) return "暂无记录";
@@ -80,11 +83,15 @@ function AccountStatus({ user }: { user: User }) {
   return user.status === "disabled" ? (
     <Status>已停用</Status>
   ) : (
-    <Status tone="success">正常</Status>
+    <Status tone="success">已启用</Status>
   );
 }
 function memberships(user: User, groups?: Group[]) {
-  return user.groups.map((key) => groupLabel(groups, key)).join("、") || "无";
+  return (
+    user.groups
+      .map((key) => groupLabel(groups, key) + (user.expirations?.[key] ? "（临时）" : ""))
+      .join("、") || "无"
+  );
 }
 export function Directory() {
   const { revision } = useAdmin();
@@ -97,31 +104,38 @@ export function Directory() {
   const sessions = list.value("sessions");
   const sessionLabel =
     sessions === "active" ? "有活跃会话" : sessions === "none" ? "无活跃会话" : "";
-  const summary = `${sessionLabel || range} · 共 ${users.data?.total ?? "…"} 位用户`;
+  const summary = `${range} · 共 ${users.data?.total ?? "…"} 位用户`;
+  const mobileFilters = [
+    list.value("status") && statuses[list.value("status")],
+    list.value("role") && roles[list.value("role")],
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const filters = () => setOpen(true);
+  const filtered = !!(list.current || list.term || list.value("cursor"));
+  const clearSearch = () => list.apply({ q: "" });
   return (
-    <Screen page="users">
-      <Heading title="用户">
-        <Button variant="outline" onClick={() => list.apply({ mfa: "disabled" })}>
-          <ShieldAlert data-icon="inline-start" />
-          双重验证未就绪
-        </Button>
-      </Heading>
-      <div className="adm-between adm-narrow adm-meta">
-        <span>{summary}</span>
-        <button type="button" className="adm-link adm-end" onClick={filters}>
-          <SlidersHorizontal />
-          筛选
-        </button>
-        <button type="button" onClick={list.reset} className="adm-link">
-          重置
-        </button>
-      </div>
-      <section className="adm-table-box">
+    <Screen
+      page="users"
+      title="用户与群组"
+      actions={
+        <div className="adm-pair adm-wide">
+          <Button variant="outline" onClick={() => list.apply({ mfa: "disabled" })}>
+            <ShieldAlert data-icon="inline-start" />
+            双重验证未就绪
+          </Button>
+          <a className={buttonVariants()} href="/admin/groups">
+            管理权限组
+          </a>
+        </div>
+      }
+    >
+      <DirectoryTabs page="users" />
+      <section className={`adm-table-box ${styles.catalog}`}>
         <form
           method="post"
           autoComplete="off"
-          className="adm-toolbar adm-wide"
+          className="adm-toolbar"
           onSubmit={(e) => {
             e.preventDefault();
             list.apply(fields(e.currentTarget));
@@ -134,21 +148,53 @@ export function Directory() {
             placeholder="姓名、用户名或邮箱"
             submit="查询"
             defaultValue={list.term}
+            onChange={(e) => {
+              if (list.term && !e.target.value) clearSearch();
+            }}
           />
-          <Choice
-            name="status"
-            label="账户状态"
-            items={statuses}
-            value={list.value("status")}
-            onChange={(e) => list.apply({ status: e.target.value })}
-          />
-          <Choice
-            name="role"
-            label="平台角色"
-            items={roles}
-            value={list.value("role")}
-            onChange={(e) => list.apply({ role: e.target.value })}
-          />
+          <div className="adm-pair adm-wide">
+            <Choice
+              name="status"
+              label="账户状态"
+              items={statuses}
+              value={list.value("status")}
+              onChange={(e) => list.apply({ status: e.target.value })}
+            />
+            <Choice
+              name="role"
+              label="平台角色"
+              items={roles}
+              value={list.value("role")}
+              onChange={(e) => list.apply({ role: e.target.value })}
+            />
+          </div>
+          <button
+            type="button"
+            className="adm-link adm-end"
+            onClick={filters}
+            aria-label="筛选条件"
+          >
+            <SlidersHorizontal />
+            筛选{list.current && `（${new URLSearchParams(list.current).size}）`}
+          </button>
+          {filtered && (
+            <button className="adm-link adm-reset" type="button" onClick={list.reset}>
+              重置
+            </button>
+          )}
+        </form>
+        <div className={styles.scope}>
+          {users.data && <small className="adm-narrow">{summary}</small>}
+          {mobileFilters && (
+            <button type="button" className="adm-link adm-narrow" onClick={filters}>
+              {mobileFilters}
+            </button>
+          )}
+          {date && (
+            <button type="button" className="adm-link adm-wide" onClick={filters}>
+              {range}
+            </button>
+          )}
           {sessionLabel && (
             <button type="button" className="adm-link" onClick={filters}>
               {sessionLabel}
@@ -164,25 +210,18 @@ export function Directory() {
               {groupLabel(groups.data?.items, list.value("group"))}
             </button>
           )}
-          <button
-            type="button"
-            className="adm-link adm-end"
-            onClick={filters}
-            aria-label="筛选条件"
-          >
-            <CalendarDays />
-            {range}
-          </button>
-          {(list.current || list.term) && (
-            <button className="adm-link" type="button" onClick={list.reset}>
-              重置
-            </button>
-          )}
-        </form>
+        </div>
         <Loading {...users} skeleton={<TablePlaceholder kind="users" />}>
           {users.data &&
             (!users.data.items.length ? (
-              <Nothing title="没有匹配的用户" hint="请检查搜索内容，或重置筛选条件。" />
+              <div className={styles.empty} role="status">
+                <Nothing title={filtered ? "没有匹配的用户" : "暂无用户"} />
+                {filtered && (
+                  <Button variant="outline" onClick={list.term ? clearSearch : list.reset}>
+                    {list.term ? "清空搜索" : "查看全部用户"}
+                  </Button>
+                )}
+              </div>
             ) : (
               <Table className="adm-table adm-users" aria-label="用户目录">
                 <TableHeader>
@@ -203,13 +242,15 @@ export function Directory() {
                             subtitle={
                               sessions
                                 ? `${user.activeSessions} 个活跃会话`
-                                : user.username || short(user.id)
+                                : user.username
+                                  ? `@${user.username}`
+                                  : short(user.id)
                             }
                             tone={user.admin ? "warning" : undefined}
                           />
                         </a>
                       </TableCell>
-                      <TableCell>{user.admin ? "管理员" : "成员"}</TableCell>
+                      <TableCell>{user.admin ? "管理员" : "普通用户"}</TableCell>
                       <TableCell>{memberships(user, groups.data?.items)}</TableCell>
                       <TableCell>
                         <Status tone={user.mfa ? "success" : "warning"}>
@@ -229,8 +270,11 @@ export function Directory() {
               </Table>
             ))}
         </Loading>
-        {list.pager(summary)}
+        {!!users.data?.items.length && list.pager(summary)}
       </section>
+      <a className={`adm-link ${styles.guide}`} href="/admin/policies?view=default">
+        查看注册后的默认访问策略 <ArrowRight aria-hidden />
+      </a>
       <Task
         open={open}
         close={() => setOpen(false)}
@@ -352,27 +396,43 @@ export function Directory() {
 
 export function AccountDetails({ id }: { id: string }) {
   return (
-    <Screen page="users" title="用户详情">
-      <div className="adm-between adm-narrow">
+    <Screen
+      page="users"
+      title="用户详情"
+      actions={
+        <div className="adm-pair adm-wide">
+          <a
+            className={buttonVariants({ variant: "outline" })}
+            href={`/admin/audit?target=${encodeURIComponent(id)}&from=user`}
+          >
+            <History data-icon="inline-start" />
+            查看相关日志
+          </a>
+          <a
+            className={buttonVariants({ variant: "outline" })}
+            href={`/admin/tests?user=${encodeURIComponent(id)}`}
+          >
+            <Shield data-icon="inline-start" />
+            测试访问
+          </a>
+        </div>
+      }
+    >
+      <div className={`adm-between adm-narrow ${styles.navigation}`}>
         <a className="adm-link" href="/admin/users">
           <ArrowLeft />
           全部用户
         </a>
-        <a className="adm-link" href={`/admin/audit?target=${id}`}>
+        <a className="adm-link" href={`/admin/tests?user=${encodeURIComponent(id)}`}>
+          <Shield />
+          测试访问
+        </a>
+        <a className="adm-link" href={`/admin/audit?target=${encodeURIComponent(id)}&from=user`}>
           <History />
           查看相关日志
         </a>
       </div>
-      <Heading title="用户详情">
-        <Button
-          nativeButton={false}
-          render={<a href={`/admin/audit?target=${id}`} />}
-          variant="outline"
-        >
-          <History data-icon="inline-start" />
-          查看相关日志
-        </Button>
-      </Heading>
+
       <Person id={id} />
     </Screen>
   );
@@ -428,102 +488,121 @@ export function Person({ id }: { id: string }) {
   }
   return (
     <Loading {...user} skeleton={pendingLayout}>
-      <>
-        <section className="adm-card adm-summary">
-          <AvatarName
-            name={name}
-            large
-            title={
-              <>
-                {name}
-                <AccountStatus user={detail} />
-              </>
-            }
-            subtitle={detail.username || short(detail.id)}
-          />
-          <div className="adm-label">
-            <small>联系邮箱</small>
-            <strong>
-              {address ?? "未绑定"}
-              {address && !detail.emailVerified && " · 未确认"}
-            </strong>
-          </div>
-          <div className="adm-label">
-            <small>最近登录</small>
-            <strong>{lastLogin(detail)}</strong>
-          </div>
-          <Button variant="outline" onClick={status}>
-            {disabled ? "启用账户" : "停用账户"}
-          </Button>
-        </section>
-        <Matrix user={{ ...detail, disabled: detail.status === "disabled" }} />
-        <div className="adm-split adm-person-split">
-          <div className="adm-stack">
-            <section className="adm-card">
-              <h2>角色与访问</h2>
-              <div className="adm-rows">
-                <div className="adm-row">
-                  <Shield />
-                  <div className="adm-label">
-                    <strong>{detail.admin ? "管理员" : "成员"}</strong>
-                    <small>平台角色决定能否使用管理控制台。</small>
-                  </div>
-                  <Button variant="outline" onClick={role}>
-                    {detail.admin ? "移除管理员角色" : "授予管理员角色"}
-                  </Button>
+      <section className="adm-card adm-summary">
+        <AvatarName
+          name={name}
+          large
+          title={
+            <>
+              {name}
+              <AccountStatus user={detail} />
+            </>
+          }
+          subtitle={detail.username || short(detail.id)}
+        />
+        <div className="adm-label">
+          <small>联系邮箱</small>
+          <strong>
+            {address ?? "未绑定"}
+            {address && !detail.emailVerified && " · 未确认"}
+          </strong>
+        </div>
+        <div className="adm-label">
+          <small>最近登录</small>
+          <strong>{lastLogin(detail)}</strong>
+        </div>
+        <Button variant="outline" onClick={status}>
+          {disabled ? "启用账户" : "停用账户"}
+        </Button>
+      </section>
+      <ApplicationAccess user={detail} />
+      <div className="adm-split adm-person-split">
+        <div className="adm-stack">
+          <section className="adm-card">
+            <h2>角色与访问</h2>
+            <div className="adm-rows">
+              <div className="adm-row">
+                <Shield />
+                <div className="adm-label">
+                  <strong>{detail.admin ? "管理员" : "成员"}</strong>
+                  <small>平台角色决定能否使用管理控制台。</small>
                 </div>
-                <div className="adm-row">
-                  <ContactRound />
-                  <div className="adm-label">
-                    <strong>{memberships(detail, groups.data?.items)}</strong>
-                    <small>应用可按权限组判断访问资格。加入权限组不会获得平台管理权限。</small>
-                  </div>
-                  <Button variant="outline" disabled={!groups.data} onClick={() => setEdit(true)}>
-                    调整分组
-                  </Button>
-                </div>
-                {groups.error && <Loading {...groups} />}
+                <Button variant="outline" onClick={role}>
+                  {detail.admin ? "移除管理员角色" : "授予管理员角色"}
+                </Button>
               </div>
-            </section>
-            <section className="adm-card">
-              <h2>登录保护</h2>
+              <div className="adm-row">
+                <ContactRound />
+                <div className="adm-label">
+                  <strong>权限组</strong>
+                  {detail.groups.map((key) => (
+                    <div key={key}>
+                      <a
+                        className="adm-link"
+                        href={`/admin/groups?group=${encodeURIComponent(key)}`}
+                      >
+                        {groupLabel(groups.data?.items, key)}
+                      </a>
+                      <small
+                        className={styles.termLabel}
+                        data-temporary={!!detail.expirations?.[key]}
+                      >
+                        {membershipTerm(detail, key)}
+                      </small>
+                    </div>
+                  ))}
+                  {!detail.groups.length && <small>暂未加入权限组</small>}
+                  <small>加入权限组不会获得平台管理权限。</small>
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={!groups.data || groups.refreshing || user.refreshing}
+                  onClick={() => setEdit(true)}
+                >
+                  调整分组
+                </Button>
+              </div>
+              {groups.error && <Loading {...groups} />}
+            </div>
+          </section>
+          <section className="adm-card">
+            <h2>登录保护</h2>
+            <Details
+              items={[
+                ["双重验证", detail.mfa ? "已就绪" : "未就绪"],
+                ["登录方式", methods.join("、") || "暂无可用方式"],
+              ]}
+            />
+            <p className="adm-note">
+              <LockKeyhole />
+              这里只显示登录方式和验证状态，管理员无法查看密码或恢复码。
+            </p>
+            <details>
+              <summary className="adm-link">账户标识</summary>
               <Details
                 items={[
-                  ["双重验证", detail.mfa ? "已就绪" : "未就绪"],
-                  ["登录方式", methods.join("、") || "暂无可用方式"],
+                  ["账户 ID", id],
+                  ["创建时间", when(detail.createdAt)],
                 ]}
               />
-              <p className="adm-note">
-                <LockKeyhole />
-                这里只显示登录方式和验证状态，管理员无法查看密码或恢复码。
-              </p>
-              <details>
-                <summary className="adm-link">账户标识</summary>
-                <Details
-                  items={[
-                    ["账户 ID", id],
-                    ["创建时间", when(detail.createdAt)],
-                  ]}
-                />
-              </details>
-            </section>
-          </div>
-          <div className="adm-stack">
-            <Devices user={detail} self={admin.userId === id} />
-            <Hint title="高风险操作需单独验证" href="/admin/deliveries" label="查看操作记录">
-              启用或停用账户、更改管理员角色或撤销会话时，你都需要再次验证身份。
-            </Hint>
-          </div>
+            </details>
+          </section>
         </div>
-        {edit && groups.data && (
-          <EditMembership
-            key={version}
-            groups={groups.data.items}
-            user={detail}
-            close={() => setEdit(false)}
-          />
-        )}
-      </>
+        <div className="adm-stack">
+          <Devices user={detail} self={admin.userId === id} />
+          <Hint title="确认变更" href="/admin/deliveries" label="查看操作记录">
+            先核对账户和影响范围。确认后，如需验证身份，系统会提示你继续。
+          </Hint>
+        </div>
+      </div>
+      {edit && groups.data && (
+        <EditMembership
+          key={version}
+          groups={groups.data.items}
+          user={detail}
+          close={() => setEdit(false)}
+        />
+      )}
     </Loading>
   );
 }
@@ -644,7 +723,7 @@ function PersonSkeleton() {
         </span>
         <Placeholder className="sk-action" />
       </section>
-      <MatrixSkeleton />
+      <AccessSkeleton />
       <div className="adm-split adm-person-split">
         <section className="adm-card">
           <h2>角色与访问</h2>

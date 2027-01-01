@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { TOTP, URI } from "otpauth";
 import { createAuthority } from "@/server/authority";
 import { account, twoFactor } from "@/server/db/auth-schema";
+import { browserStep } from "@/server/db/schema";
 import type { GithubIdentity, GithubProvider } from "@/server/identity/github";
 import { registerClient, registerUser } from "./support/fixtures";
 import { authorize, beginLink, link, ticket as readTicket, targetProof } from "./support/link";
@@ -15,7 +16,7 @@ const githubIssuer = "https://github.com/login/oauth";
 async function setup(t: TestContext) {
   const lab = await memberLab(t);
   const owner = await enroll(lab, "octocat");
-  let profile: GithubIdentity = { id: "941", email: owner.email };
+  let profile: GithubIdentity | undefined = { id: "941", email: owner.email };
   const verifiers = new Set<string>();
   let exchanges = 0;
   const github: GithubProvider = {
@@ -28,6 +29,7 @@ async function setup(t: TestContext) {
     async identify(code, verifier) {
       assert.ok(code && verifiers.delete(verifier));
       ++exchanges;
+      if (!profile) throw new Error("Identity unavailable");
       return profile;
     },
   };
@@ -70,7 +72,7 @@ async function setup(t: TestContext) {
     start,
     proof,
     exchanges: () => exchanges,
-    profile: (next: GithubIdentity) => {
+    profile: (next: GithubIdentity | undefined) => {
       profile = next;
     },
   };
@@ -181,6 +183,73 @@ test("V08 · GitHub returns to the same sealed OIDC client through consent, stat
   const callback = await client.submit(next, { action: "consent", accept: true });
   const { claims } = await rp.redeem(callback, oidc.checks);
   assert.ok(claims.sub);
+});
+
+test("GitHub failure · retry with a fresh authorization or cancel the original app request", async (t) => {
+  const { server, bind, start, browser, profile, exchanges } = await setup(t);
+  await bind();
+  const registrar = await registerUser(server, "registrar");
+  const reader = await registerClient(server, registrar, "reader", "https://reader.test");
+  const rp = await relyingParty(`${memberOrigin}/api/auth`, reader, inProcess(server.handle));
+  for (const action of ["retry", "cancel"]) {
+    const client = browser();
+    const { url, checks } = await rp.begin("login");
+    const flow = (await client.visit(url)).searchParams.get("flow");
+    assert.ok(flow);
+    const callback = await start(client, { flow });
+    profile(undefined);
+    const recovery = await client.visit(callback);
+    assert.equal(recovery.href, `${memberOrigin}/sign-in?flow=${flow}&failed=github`);
+    const attempts = exchanges();
+    assert.equal(
+      (await client.visit(callback)).href,
+      `${memberOrigin}/sign-in/github?result=failed`,
+    );
+    assert.equal(exchanges(), attempts);
+    if (action === "cancel") {
+      const denied = await client.submit(recovery, { action });
+      assert.equal(denied.origin + denied.pathname, reader.callback);
+      assert.equal(denied.searchParams.get("error"), "access_denied");
+      assert.equal(denied.searchParams.get("state"), checks.expectedState);
+      assert.equal((await client.request(`${base}start`, { flow })).status, 403);
+      continue;
+    }
+    profile({ id: "941" });
+    const retry = await start(client, { flow: recovery.searchParams.get("flow") });
+    assert.notEqual(retry.searchParams.get("state"), callback.searchParams.get("state"));
+    const consent = await client.visit(retry);
+    assert.equal(consent.pathname, "/consent");
+    const redirect = await client.submit(consent, { action: "consent", accept: true });
+    const { claims } = await rp.redeem(redirect, checks);
+    assert.equal(claims.nonce, checks.expectedNonce);
+  }
+});
+
+test("GitHub failure · no app recovery without the original browser, session and live step", async (t) => {
+  const { server, start, browser, profile, owner } = await setup(t);
+  const registrar = await registerUser(server, "registrar");
+  const reader = await registerClient(server, registrar, "reader", "https://reader.test");
+  const rp = await relyingParty(`${memberOrigin}/api/auth`, reader, inProcess(server.handle));
+  profile(undefined);
+  const fallback = `${memberOrigin}/sign-in/github?result=failed`;
+  const direct = browser();
+  assert.equal((await direct.visit(await start(direct))).href, fallback);
+  for (const reason of ["missing", "expired", "changed"]) {
+    const client = browser();
+    const flow = (await client.visit((await rp.begin("login")).url)).searchParams.get("flow");
+    assert.ok(flow);
+    const callback = await start(client, { flow });
+    assert.equal((await browser().visit(callback)).href, fallback);
+    if (reason === "missing") assert.ok(client.jar.delete(`__Host-seer.flow.${flow}`));
+    if (reason === "expired")
+      await server.db
+        .update(browserStep)
+        .set({ expiresAt: new Date(0) })
+        .where(eq(browserStep.id, flow));
+    if (reason === "changed")
+      assert.ok((await client.request("/api/v1/identity/sign-in", owner.credentials)).ok);
+    assert.equal((await client.visit(callback)).href, fallback);
+  }
 });
 
 test("V09 · GitHub cannot start a manager session without TOTP, and revocation interrupts an issued challenge", async (t) => {

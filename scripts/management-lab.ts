@@ -7,7 +7,7 @@ import { currentSdkVersion } from "../src/lib/sdk-version";
 import { createAuthority } from "../src/server/authority";
 import { migrateDatabase } from "../src/server/db/migrate";
 import { authorityAdmin } from "../src/server/db/schema";
-import { registerUser } from "../tests/support/fixtures";
+import { registerClient, registerUser } from "../tests/support/fixtures";
 import { laboratory } from "../tests/support/https";
 import { testDatabase } from "../tests/support/postgres";
 
@@ -26,11 +26,13 @@ async function checkLayout(page: Page, name: string) {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
     });
+    assert.equal(await page.locator(".ws-header h1:visible").count(), 1, name);
+    assert.equal(await page.locator("main h1:visible").count(), 0, name);
     const overflow = await page.evaluate(() => {
       const targets = [
         document.documentElement,
         ...document.querySelectorAll(
-          ".pat-heading, .pat-layout, .pat-actions, .pat-line, .pat-code pre, .pat-list, .pat-table, .pat-prompt, .pat-manual, .adm-dialog, .pat-summary, .pat-tools, .pat-recent, .pat-tabs",
+          ".ws-header, .pat-layout, .pat-actions, .pat-line, .pat-code pre, .pat-list, .pat-table, .pat-prompt, .pat-manual, .adm-dialog, .pat-summary, .pat-tools, .pat-recent, .pat-tabs",
         ),
       ];
       return targets
@@ -42,9 +44,14 @@ async function checkLayout(page: Page, name: string) {
     if (process.env.P0_SCREENSHOTS === "1" && (width === 1440 || width === 390))
       await page.screenshot({
         path: ".p0/pat-" + name + "-" + width + ".png",
-        fullPage: true,
+        fullPage: width === 1440,
         animations: "disabled",
-        mask: [page.locator(".pat-code code, .pat-entry code, #pat-local, #one-time")],
+        mask: [
+          page.locator(
+            ".pat-code code, .pat-entry code, #pat-local, #one-time, .sa-page-heading code",
+          ),
+        ],
+        maskColor: "#cbd5e1",
       });
   }
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -63,6 +70,15 @@ async function main() {
       const otp = admin.totp;
       assert.ok(otp);
       await service.db.insert(authorityAdmin).values({ userId: admin.id });
+      mark("register two apps with the same name");
+      const owner = await registerUser(service, "app-owner");
+      const blog = await registerClient(service, owner, "reader", "https://blog.example.test");
+      const preview = await registerClient(
+        service,
+        owner,
+        "reader",
+        "https://preview.example.test",
+      );
       // The disposable cluster starts as its schema owner. Run Next under the actual Web grants.
       const grants = readFileSync(new URL("../ops/grants.sql", import.meta.url), "utf8");
       const start = grants.indexOf("REVOKE CREATE ON SCHEMA public");
@@ -193,11 +209,41 @@ async function main() {
         await page.goto(tokens);
         await title("还没有个人令牌");
         await checkLayout(page, "empty");
+        mark("return to the original MCP tab after cancelling an empty form");
+        await page.goto(origin + "/admin/mcp?tab=agent");
+        const manual = page.getByRole("tab", { name: "手动配置" });
+        await manual.click();
+        await page.locator("#pat-local").waitFor();
+        await page.reload();
+        await page.locator("#pat-local").waitFor();
+        const createFromMcp = page.getByRole("link", { name: "创建令牌", exact: true });
+        await createFromMcp.click();
+        await button("取消").click();
+        await createFromMcp.and(page.locator(":focus")).waitFor();
+        assert.equal(await manual.getAttribute("aria-selected"), "true");
+        assert.equal(await page.locator("#pat-local").inputValue(), "");
+        await page.goto(tokens);
         mark("create, cancel and resume verification");
         await page.getByRole("link", { name: "创建令牌", exact: true }).click();
         await page.locator("#pat-name").fill("桌面助手");
         assert.equal(await page.locator("#one-time").count(), 0);
         await checkLayout(page, "new");
+        mark("same-name app selection in the token form");
+        const apps = page.locator("#pat-apps");
+        const label = (id: string) => apps.locator(`option[value="${id}"]`).innerText();
+        const production = await label(blog.id);
+        const staging = await label(preview.id);
+        assert.notEqual(production, staging);
+        for (const item of [production, staging]) assert.match(item, /^Reader · .+/);
+        await apps.selectOption(blog.id);
+        await expect(page.locator(".pat-summary")).toContainText(production);
+        await apps.selectOption("*multiple");
+        await expect(page.getByRole("checkbox", { name: production, exact: true })).toBeChecked();
+        await page.getByRole("checkbox", { name: staging, exact: true }).check();
+        await expect(page.locator(".pat-summary")).toContainText(staging);
+        await checkLayout(page, "app-scope");
+        await apps.selectOption("*");
+        mark("create, cancel and resume verification");
         await page.getByRole("radio", { name: /完整管理/ }).check();
         // Freeze the edited values during the first round trip, before the challenge arrives.
         const sentDraft = page.waitForRequest(
@@ -248,22 +294,47 @@ async function main() {
         mark("MCP configuration and redacted Agent instructions");
         await button("配置 MCP").click();
         await title("MCP 接入");
-        const readConfig = async () => {
-          const config = JSON.parse(await page.locator(".pat-code code").innerText()).mcpServers[
-            "seer-authority"
-          ];
+        const checkManualConfig = async () => {
+          const template = await page.locator(".pat-code code").innerText();
+          const config = JSON.parse(template).mcpServers["seer-authority"];
           assert.equal(config.env.SEER_URL, origin);
-          assert.ok(config.env.SEER_TOKEN === token);
+          assert.ok(config.env.SEER_TOKEN === "<local-token>");
           assert.deepEqual(config.args, ["-y", `@seeridia/authority-mcp@${currentSdkVersion}`]);
+          assert.ok(!(await page.locator("body").innerText()).includes(token));
+          await checkCopy("复制配置模板（不含令牌）", template);
+          await checkCopy("复制完整配置", template.replace("<local-token>", token));
         };
-        await readConfig();
+        await checkManualConfig();
         await checkLayout(page, "manual");
-        await checkCopy("复制完整配置", await page.locator(".pat-code code").innerText());
+        await page.evaluate(() => {
+          const write = navigator.clipboard.writeText;
+          navigator.clipboard.writeText = () => {
+            navigator.clipboard.writeText = write;
+            return Promise.reject(new DOMException("Clipboard blocked", "NotAllowedError"));
+          };
+        });
+        await button("复制完整配置").click();
+        await page.getByText(/请手动复制模板/).waitFor();
+        assert.ok(
+          await page.evaluate(() => window.getSelection()?.toString().includes("<local-token>")),
+        );
+        assert.ok(!(await page.locator("body").innerText()).includes(token));
         await page.getByRole("tab", { name: "发给 Agent" }).click();
         const text = await page.locator(".pat-prompt").innerText();
         assert.ok(text.includes("SEER_TOKEN") && !text.includes(token));
         await checkLayout(page, "agent");
         await checkCopy("复制提示词", text);
+        assert.equal(page.url(), origin + "/admin/mcp?tab=agent");
+        await manual.click();
+        await expect(page.locator("#pat-local")).toHaveValue("");
+        assert.equal(page.url(), origin + "/admin/mcp");
+        await page.locator("#pat-local").fill(token);
+        await page.getByRole("tab", { name: "发给 Agent" }).click();
+        assert.ok(!(await page.locator("body").innerText()).includes(token));
+        const localState = await page.evaluate(() =>
+          JSON.stringify([sessionStorage, localStorage, history.state, document.cookie]),
+        );
+        assert.ok(!localState.includes(token));
         await page.evaluate(() =>
           Object.defineProperty(navigator, "clipboard", { value: undefined }),
         );
@@ -275,7 +346,7 @@ async function main() {
         await checkLayout(page, "revisit");
         await page.locator("#pat-local").fill(token);
         await button("生成配置").click();
-        await readConfig();
+        await checkManualConfig();
         await page.reload();
         await page.locator("#pat-local").waitFor();
         assert.equal(await page.locator("#pat-local").inputValue(), "");

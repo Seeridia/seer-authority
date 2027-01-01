@@ -1,0 +1,97 @@
+/* The static docs site ships independently of the console. */
+:root {
+  --radius-card: 28px;
+  --radius-field: 16px;
+  --radius-compact: 10px;
+  --gap-grid: 20px;
+  --pad-card: 28px;
+  --nav-height: 102px;
+  --mono: "JetBrains Mono Variable", "SFMono-Regular", Consolas, monospace;
+  --code: #121317;
+  --code-header: #181d24;
+  --code-text: #f6f7f9;
+  --code-label: #dadde4;
+  --code-line: #abb5c5;
+  --code-import: #9dc2fa;
+  --code-string: #a1d7bc;
+  --code-component: #ffd98e;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --background: #f0f1f3;
+  --foreground: #1b1c1f;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #1b1c1f;
+  --primary-foreground: #ffffff;
+  --primary-hover: #313339;
+  --primary-pressed: #07080a;
+  --muted: #f5f6f8;
+  --muted-foreground: #626771;
+  --accent: #e4efff;
+  --accent-foreground: #1b4898;
+  --border: #e7e9ed;
+  --input: #e7e9ed;
+  --ring: #397dde;
+  --brand: #1e53b0;
+  --app-icon: #f5f6f8;
+  --warning: #88530e;
+  --warning-soft: #fff6dd;
+  --success: #30674f;
+  --success-soft: #e9f4ed;
+  --destructive: #b43225;
+  --destructive-soft: #fff0ec;
+  --scrim: #101b174d;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #36383f;
+  --sidebar-primary: #1b1c1f;
+  --sidebar-primary-foreground: #ffffff;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #141518;
+  --foreground: #f6f7f9;
+  --card: #202125;
+  --popover: #292b30;
+  --primary: #f6f7f9;
+  --primary-foreground: #141518;
+  --primary-hover: #dadde4;
+  --primary-pressed: #b2b6c1;
+  --muted: #292b30;
+  --muted-foreground: #b2b6c1;
+  --accent: #333942;
+  --accent-foreground: #bedbff;
+  --border: #393c43;
+  --input: #33353c;
+  --ring: #99c7ff;
+  --brand: #99c7ff;
+  --app-icon: #292b30;
+  --warning: #f6cc74;
+  --warning-soft: #3d3019;
+  --success: #9bceb5;
+  --success-soft: #143126;
+  --destructive: #ffa69b;
+  --destructive-soft: #462620;
+  --scrim: #09100e99;
+  --sidebar: #202125;
+  --sidebar-foreground: #dadde4;
+  --sidebar-primary: #f6f7f9;
+  --sidebar-primary-foreground: #141518;
+}
+
+@media (max-width: 1140px) {
+  :root {
+    --gap-grid: 14px;
+    --pad-card: 20px;
+  }
+}
+
+@media (max-width: 890px) {
+  :root {
+    --nav-height: 72px;
+    --pad-card: 18px;
+  }
+}

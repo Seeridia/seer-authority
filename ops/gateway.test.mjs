@@ -100,6 +100,17 @@ test("center routes and theme assets work on both browser entry points", () => {
   assert.equal(classify("public", "GET", "/api/v1/admin/overview"), undefined);
 });
 
+test("logout receipts are read-only on the account entry points", () => {
+  const path = "/api/v1/me/logout-notices";
+  for (const edge of ["public", "private"]) {
+    assert.equal(classify(edge, "GET", path), "account");
+    for (const method of ["HEAD", "POST", "PATCH", "PUT", "DELETE"])
+      assert.equal(classify(edge, method, path), undefined);
+  }
+  for (const edge of ["service", "ops"])
+    assert.equal(classify(edge, "GET", path), undefined);
+});
+
 test("registration, device scope, policy boundary and dedicated embedded origin", () => {
   for(const path of ["start", "verify", "create", "cancel"])
     assert.equal(classify("public","POST","/api/v1/identity/email/"+path),"identity");

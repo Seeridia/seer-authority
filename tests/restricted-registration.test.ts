@@ -19,7 +19,7 @@ const origin = "https://issuer.example.test";
 const site = "https://studio.example.test";
 const preset = {
   name: "Studio",
-  callbacks: [site + "/callback", site + "/other"],
+  callbacks: [`${site}/callback`, `${site}/other`] as const,
   purpose: "admin" as const,
   group: "editors",
   private: true,
@@ -77,7 +77,7 @@ test("Restricted registration requires a complete manifest and safe portal paths
     { scopes: ["openid"] },
     { registration: null },
     { registration: "stale" },
-    { redirectUris: [preset.callbacks[1]!] },
+    { redirectUris: [preset.callbacks[1]] },
   ])
     assert.equal(registeredPolicy(apps, { ...approved, ...change }), undefined);
   for (const change of [
@@ -86,7 +86,7 @@ test("Restricted registration requires a complete manifest and safe portal paths
     { listed: false },
     { purpose: "admin" as const, group: "editors" },
     { application: "studio" },
-    { redirectUris: [preset.callbacks[0]!] },
+    { redirectUris: [preset.callbacks[0]] },
   ]) {
     const changed = { ...row, ...change };
     assert.equal(
@@ -194,6 +194,7 @@ test("Restricted custom registration requires a fresh console proof and exact ap
   assert.equal((await api("apps", custom)).status, 400);
   for (const input of [
     { environment: "dev" },
+    { iconPixels: Buffer.alloc(4096).toString("base64") },
     { policy: ordinary },
     { scopes: ["openid", "groups"] },
     { redirectUris: [preset.callbacks[1]] },
@@ -268,7 +269,7 @@ test("Restricted presets preserve the group, private network, MFA, service bindi
   const input = {
     name: preset.name,
     application: "studio",
-    redirectUris: [preset.callbacks[0]!],
+    redirectUris: [preset.callbacks[0]],
     scopes: preset.scopes,
   };
   assert.equal((await api("apps", input)).status, 400, "group must exist");
@@ -288,8 +289,10 @@ test("Restricted presets preserve the group, private network, MFA, service bindi
     api("apps", input),
     api("apps", { ...input, redirectUris: [preset.callbacks[1]] }),
   ]);
-  assert.deepEqual(responses.map((r) => r.status).sort(), [201, 409]);
-  const { clientId, operationId } = await responses.find((r) => r.ok)!.json();
+  const [created, conflict] = responses.sort((a, b) => a.status - b.status);
+  assert.equal(created.status, 201);
+  assert.equal(conflict.status, 409);
+  const { clientId, operationId } = await created.json();
   const remote = "apps/" + clientId;
   const current = await (await api(remote)).json();
   assert.equal(current.purpose, "admin");

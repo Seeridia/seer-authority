@@ -1,15 +1,29 @@
 "use client";
 
+import { ArrowLeft, Search, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import { AccountLink } from "@/components/account-link";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import { Placeholder } from "@/components/ui/skeleton";
 import { Loading, Nothing, useResource, when } from "@/components/workspace";
-import { type Application, confirmed, decide, effective, type Subject } from "@/lib/policy";
+import { type Application, confirmed, decide, effective, policyMinutes } from "@/lib/policy";
+import { exactCallback } from "@/server/admin/client-input";
+import {
+  applicationScope,
+  type ClientTab,
+  type DirectoryFilter,
+  deliveryStatus,
+  directoryFilter,
+  directoryFilters,
+  directoryResults,
+  clientTabs as tabs,
+} from "./application-model";
+import { DirectoryBack, directoryPosition, rememberDirectory } from "./application-navigation";
+import { ApplicationTrend } from "./application-trend";
+import styles from "./applications.module.css";
 import { EventTable } from "./audit";
 import {
-  Chart,
   CopyValue,
   duration,
   frameFor,
@@ -18,61 +32,74 @@ import {
   Picker,
   type Snapshot,
   TableList,
-  Tabs,
   Title,
   useSnapshot,
-  verdict,
 } from "./blocks";
 import { Review, Tests } from "./checks";
-import { Details, FieldPlaceholders, Status, TablePlaceholder } from "./common";
+import { Details, FieldPlaceholders, Status, TablePlaceholder, Task } from "./common";
 import { LoginConnections } from "./connections";
-import { DefaultMethod } from "./default-method";
-import type { Apps, Client, Event, Page, Section } from "./model";
+import { type Apps, type Client, type Event, type Page, type Section, short } from "./model";
+import { bind, hasAccessPath } from "./policy-draft";
+import { usePolicyInputs } from "./policy-workspace";
 import { useAdmin } from "./proof";
-import { bind, DecisionOrder, Policies } from "./rules";
+import { DecisionOrder, Policies } from "./rules";
 import { Screen } from "./screen";
 import { Setup, SetupSkeleton } from "./setup";
+import {
+  readSetup,
+  resumeSetup,
+  type SetupChoices,
+  settingsPath,
+  setupPath,
+  stages,
+} from "./setup-model";
+import { useClients } from "./use-clients";
+import { useDraftGuard } from "./use-draft-guard";
 
-const tabs = {
-  overview: "概览",
-  access: "访问控制",
-  security: "登录与安全",
-  config: "接入配置",
-  members: "用户与会话",
-  logs: "日志",
-};
-const url = (a: Application, tab: string) => "/admin/clients/" + a.id + "?tab=" + tab;
+const url = (a: Application, tab: string) => `/admin/clients/${a.id}?tab=${tab}`;
 const test = (a: Application, id?: string) =>
-  "/admin/tests?app=" + a.id + (id ? "&user=" + id : "");
-const style = (a: Application, data: Snapshot) =>
-  effective(data.book, a).origins.length ? "同页登录" : "托管登录";
+  `/admin/tests?app=${a.id}${id ? `&user=${id}&network=private&proof=verified` : ""}`;
+function callbackOrigins(a: Application) {
+  return new Set(a.redirects.filter(exactCallback).map((uri) => new URL(uri).origin));
+}
 function checks(data: Snapshot, a: Application, item: Client) {
   const b = effective(data.book, a);
   const frame = frameFor(data, a);
-  const urls = a.redirects.map((x) => new URL(x).origin);
+  const urls = callbackOrigins(a);
   const wait = data.notices
     .filter((n) => n.clientId === a.id && n.state !== "sent")
     .reduce((s, x) => s + x.count, 0);
   return [
-    ["回调地址", urls.length ? "已登记" : "未登记"],
+    [
+      "回调地址",
+      !a.redirects.length ? "未登记" : a.redirects.every(exactCallback) ? "已登记" : "需核对",
+    ],
     [
       "嵌入来源",
       !b.origins.length
-        ? "未启用"
+        ? "未配置"
         : !frame.origin
-          ? "未配置" + frame.label
-          : b.origins.every((o) => urls.includes(o))
+          ? `未配置${frame.label}`
+          : b.origins.every((o) => urls.has(o))
             ? "与回调地址匹配"
             : "与回调地址不匹配",
     ],
-    [
-      "服务端密钥",
-      item.delivery === "ready" ? "已交付" : item.delivery === "pending" ? "待交付" : "外部管理",
-    ],
-    ["退出通知", wait ? wait + " 条待确认" : "无待处理通知"],
+    ["服务端密钥", deliveryStatus(item).label],
+    ["退出通知", wait ? `${wait} 条待确认` : "无待处理通知"],
   ] as [string, string][];
 }
-function Summary({ data, app: a, item }: { data: Snapshot; app: Application; item: Client }) {
+function Summary({
+  data,
+  app: a,
+  item,
+  setup,
+}: {
+  data: Snapshot;
+  app: Application;
+  item: Client;
+  setup?: SetupChoices;
+}) {
+  const link = (tab: string) => (setup ? settingsPath(a.id, tab, setup) : url(a, tab));
   const rows = data.daily.filter((r) => r.clientId === a.id);
   const days = Array.from({ length: 7 }, (_, i) =>
     new Date(new Date(data.at).getTime() + (i - 6) * 86400000 + 28800000)
@@ -84,6 +111,8 @@ function Summary({ data, app: a, item }: { data: Snapshot; app: Application; ite
       .filter((x) => x.decision === decision && (day ? x.day === day : days.includes(x.day)))
       .reduce((total, x) => total + x.count, 0);
   const sessions = data.sessions.filter((x) => x.clientId === a.id);
+  const only = sessions.length === 1 ? sessions[0] : undefined;
+  const account = only && data.people.find((p) => p.id === only.userId);
   const b = effective(data.book, a);
   return (
     <>
@@ -92,35 +121,45 @@ function Summary({ data, app: a, item }: { data: Snapshot; app: Application; ite
           [
             "当前会话",
             sessions.length,
-            new Set(sessions.map((s) => s.userId)).size + " 个账户",
-            url(a, "members"),
+            account && only
+              ? `${account.name} · ${new Date(only.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+              : `${new Set(sessions.map((s) => s.userId)).size} 个账户`,
+            link("members"),
           ],
           [
-            "近 7 天登录",
-            count("allowed"),
-            "昨天 " + count("allowed", days.at(-2)) + " 次",
-            url(a, "logs"),
+            "今日登录",
+            count("allowed", days.at(-1)),
+            `昨天 ${count("allowed", days.at(-2))} 次`,
+            link("logs"),
           ],
-          ["近 7 天拒绝", count("denied"), "查看访问记录", url(a, "logs")],
+          ["近 7 天拒绝", count("denied"), "查看访问记录", link("logs")],
         ]}
       />
-      <div className="sa-split">
-        <Panel title="登录趋势">
-          <Chart values={days.map((day) => ({ day, count: count("allowed", day) }))} />
-        </Panel>
-        <Panel title="接入检查" action={<a href={url(a, "config")}>详情</a>}>
+      <div className={`sa-split ${styles.overview}`}>
+        <ApplicationTrend values={days.map((day) => ({ day, count: count("allowed", day) }))} />
+        <Panel title="接入检查" action={<a href={link("config")}>详情</a>}>
           <Details items={[...checks(data, a, item), ["上次检查", when(data.at)]]} />
         </Panel>
       </div>
-      <Panel title="访问路径" action={<a href={url(a, "access")}>配置</a>}>
+      <Panel title="访问路径" action={<a href={link("access")}>配置</a>}>
         <div className="sa-graph">
           {[
             [a.private || b.privateNetwork ? "私网" : "网络", "检查来源", "security"],
-            ["双重验证", b.mfa ? "每次登录" : "按账户设置", "security"],
-            ["匹配策略", "首条匹配生效", "access"],
-            ["进入应用", "配置上限 " + duration(b.minutes), "members"],
+            ["双重验证", a.managed || b.mfa ? "每次登录" : "按账户设置", "security"],
+            [
+              "匹配策略",
+              !hasAccessPath(data.book, a)
+                ? "无人可访问"
+                : b.order.length
+                  ? "首条匹配生效"
+                  : b.registeredGroup
+                    ? "按登记的权限组判断"
+                    : "默认允许",
+              "access",
+            ],
+            ["进入应用", `最长 ${duration(policyMinutes(a, b))}`, "members"],
           ].map(([name, desc, t]) => (
-            <a key={name} href={url(a, t ?? "overview")}>
+            <a key={name} href={link(t ?? "overview")}>
               <strong>{name}</strong>
               <small>{desc}</small>
             </a>
@@ -133,78 +172,145 @@ function Summary({ data, app: a, item }: { data: Snapshot; app: Application; ite
 function Connections({
   data,
   app: a,
-  item,
   children,
 }: {
   data: Snapshot;
   app: Application;
-  item: Client;
-  children: ReactNode;
+  children: (embedding: ReactNode) => ReactNode;
 }) {
   const b = effective(data.book, a);
   const frame = frameFor(data, a);
-  const [origins, pick] = useState(b.origins);
+  const [draft, setDraft] = usePolicyInputs().embedding;
+  const origins = draft?.origins ?? b.origins;
+  const changed = !!draft && draft.origins.join() !== b.origins.join();
+  const conflict = changed && draft.version !== data.version;
+  const preview = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
   const [review, show] = useState(false);
-  const pool = Array.from(new Set([...b.origins, ...a.redirects.map((x) => new URL(x).origin)]));
+  const [discard, askDiscard] = useState(false);
+  useDraftGuard(changed);
+  useLayoutEffect(() => {
+    if (returning.current) {
+      returning.current = false;
+      if (preview.current && !preview.current.disabled) preview.current.focus();
+      else document.getElementById("client-embedding")?.focus();
+      return;
+    }
+    const hash = location.hash;
+    const target = review
+      ? document.getElementById("origin-review")
+      : hash === "#client-embedding" ||
+          hash === "#client-credentials" ||
+          hash === "#client-callbacks"
+        ? document.getElementById(hash.slice(1))
+        : null;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }, [review]);
+  function back() {
+    returning.current = true;
+    show(false);
+  }
+  if (conflict)
+    return (
+      <Panel title="嵌入来源有未发布的更改">
+        <p role="alert">访问策略已更新，请核对最新来源后重新选择。</p>
+        <p>已发布 · {b.origins.join("、") || "无"}</p>
+        <p>本页草稿 · {origins.join("、") || "无"}</p>
+        <Button
+          onClick={() => {
+            setDraft(undefined);
+            show(false);
+          }}
+        >
+          放弃草稿并加载新版
+        </Button>
+      </Panel>
+    );
+  const allowed = callbackOrigins(a);
+  const pool = Array.from(new Set([...b.origins, ...allowed]));
+  const stale = origins.some((o) => !allowed.has(o));
   if (review)
     return (
-      <Review
-        data={data}
-        book={bind(data.book, { ...b, origins })}
-        back={() => show(false)}
-        done={() => show(false)}
-      />
+      <div id="origin-review" tabIndex={-1} className="sa-stack sa-policy-stage">
+        <Review
+          data={data}
+          book={bind(data.book, { ...b, origins })}
+          back={back}
+          done={() => {
+            setDraft(undefined);
+            back();
+          }}
+        />
+      </div>
     );
-  return (
-    <>
-      <div className="sa-split">
-        <Panel title="接入配置">
-          <div>
-            客户端 ID
-            <CopyValue value={a.id} />
-          </div>
-          <div>
-            签发方
-            <CopyValue value={data.issuer} />
-          </div>
-          <div>
-            {frame.label}
-            {frame.origin ? <CopyValue value={frame.origin} /> : <p>尚未配置同页登录入口</p>}
-          </div>
-          {a.redirects.map((uri) => (
-            <div key={uri}>
-              回调地址
-              <CopyValue value={uri} />
-            </div>
-          ))}
-          <h2>允许嵌入的来源</h2>
-          <Picker items={pool.map((id) => ({ id, name: id }))} value={origins} change={pick} />
-          <p>发布后，只有选中的来源可嵌入登录页。协议、域名和端口须与回调地址一致。</p>
-          <Button
-            disabled={
-              origins.join() === b.origins.join() ||
-              origins.some((o) => !a.redirects.some((x) => new URL(x).origin === o))
-            }
-            onClick={() => show(true)}
-          >
+  return children(
+    <div id="client-embedding" tabIndex={-1}>
+      <Panel title="同页登录">
+        <div>
+          {frame.label}
+          {frame.origin ? (
+            <CopyValue label="复制同页登录入口" value={frame.origin} />
+          ) : (
+            <p>尚未配置同页登录入口。请联系平台管理员。</p>
+          )}
+        </div>
+        <strong>允许嵌入的来源</strong>
+        <Picker
+          items={pool.map((id) => ({ id, name: id }))}
+          value={origins}
+          change={(checked) =>
+            setDraft(
+              checked.join() === b.origins.join()
+                ? undefined
+                : { origins: checked, version: data.version },
+            )
+          }
+        />
+        <p>发布后，只有选中的来源可嵌入登录页。协议、域名和端口须与回调地址一致。</p>
+        {stale && <p role="alert">所选来源与当前回调不符。请取消对应勾选，或先更新回调地址。</p>}
+        {!pool.length && <a href="#client-callbacks">先登记完整的 HTTPS 回调地址</a>}
+        <div className="sa-buttons">
+          <Button ref={preview} disabled={!changed || stale} onClick={() => show(true)}>
             预览变更
           </Button>
-        </Panel>
-        <Panel title="接入检查">
-          <Details items={checks(data, a, item)} />
-          <a href={"/admin/setup?app=" + a.id}>安装 SDK 与检查接入配置</a>
-          <a href="/admin/deliveries">查看密钥交付</a>
-        </Panel>
-      </div>
-      {children}
-    </>
+          {changed && (
+            <Button variant="outline" onClick={() => askDiscard(true)}>
+              取消更改
+            </Button>
+          )}
+        </div>
+        <Task
+          open={discard}
+          title="放弃嵌入来源更改？"
+          description="已发布的来源保持不变。"
+          close={() => askDiscard(false)}
+        >
+          <DialogFooter>
+            <Button variant="outline" onClick={() => askDiscard(false)}>
+              继续编辑
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setDraft(undefined);
+                askDiscard(false);
+                requestAnimationFrame(() => document.getElementById("client-embedding")?.focus());
+              }}
+            >
+              放弃更改
+            </Button>
+          </DialogFooter>
+        </Task>
+      </Panel>
+    </div>,
   );
 }
 function Sessions({ app, data }: { app: Application; data: Snapshot }) {
   const { confirm } = useAdmin();
   const [query, search] = useState("");
   const list = data.people.filter((p) =>
-    (p.name + " " + (p.username ?? "")).toLowerCase().includes(query.trim().toLowerCase()),
+    `${p.name} ${p.username ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
     <Panel
@@ -213,6 +319,7 @@ function Sessions({ app, data }: { app: Application; data: Snapshot }) {
         <input
           type="search"
           placeholder="搜索账户"
+          aria-label="搜索账户"
           value={query}
           onChange={(e) => search(e.target.value)}
         />
@@ -229,7 +336,7 @@ function Sessions({ app, data }: { app: Application; data: Snapshot }) {
           return {
             id: p.id,
             cells: [
-              <a key="name" href={"/admin/users/" + p.id}>
+              <a key="name" href={`/admin/users/${p.id}`}>
                 {p.name}
               </a>,
               d.reason,
@@ -243,10 +350,9 @@ function Sessions({ app, data }: { app: Application; data: Snapshot }) {
                     type="button"
                     onClick={() =>
                       confirm({
-                        title: "结束「" + p.name + "」的这次应用会话？",
-                        summary:
-                          app.name + " · " + when(session.at) + "。其他会话和资料授权不受影响。",
-                        path: "clients/" + app.id + "/sessions/" + session.ref,
+                        title: `结束「${p.name}」的这次应用会话？`,
+                        summary: `${app.name} · ${when(session.at)}。其他会话和资料授权不受影响。`,
+                        path: `clients/${app.id}/sessions/${session.ref}`,
                         method: "DELETE",
                         version: p.version,
                         danger: true,
@@ -266,15 +372,15 @@ function Sessions({ app, data }: { app: Application; data: Snapshot }) {
     </Panel>
   );
 }
-function AppLog({ app }: { app: Application }) {
+function AppLog({ id }: { id: string }) {
   const { revision } = useAdmin();
   const list = useResource<Page<Event>>(
     "admin/audit/search",
     revision,
-    JSON.stringify({ target: app.id, limit: 25 }),
+    JSON.stringify({ target: id, limit: 25 }),
   );
   return (
-    <Panel title="应用日志" action={<a href={"/admin/audit?target=" + app.id}>全部记录</a>}>
+    <Panel title="应用日志" action={<a href={`/admin/audit?target=${id}`}>全部记录</a>}>
       <Loading {...list} skeleton={<TablePlaceholder kind="events" />}>
         {list.data &&
           (list.data.items.length ? (
@@ -286,33 +392,89 @@ function AppLog({ app }: { app: Application }) {
     </Panel>
   );
 }
-export function ClientPage({ item, children }: { item: Client; children: ReactNode }) {
-  const resource = useSnapshot();
-  const data = resource.data;
+export function ClientPage({
+  id,
+  tab,
+  item,
+  app,
+  data,
+  children,
+}: {
+  id: string;
+  tab: ClientTab;
+  item?: Client;
+  app?: Application;
+  data?: Snapshot;
+  children: (embedding: ReactNode) => ReactNode;
+}) {
+  const { admin, refresh } = useAdmin();
   const params = useSearchParams();
-  const tab = params.get("tab") ?? "overview";
-  const app = data?.apps.find((a) => a.id === item.id);
-  const pendingLayout = <ClientSkeleton name={item.name ?? undefined} tab={tab} />;
-  if (!data || !app) return <Loading {...resource} skeleton={pendingLayout} />;
-  return (
-    <Loading {...resource} skeleton={pendingLayout}>
+  const setup = params.get("from") === "setup" ? readSetup(params) : undefined;
+  const editing = tab === "access" || tab === "security";
+  if (
+    (tab !== "logs" && !app) ||
+    ((tab === "logs" || tab === "config" || tab === "overview") && !item)
+  )
+    return (
       <>
-        <Title
-          title={app.name}
-          sub={app.id + "　/　" + style(app, data) + "　/　" + (app.enabled ? "已启用" : "已停用")}
-        >
-          <a className="sa-primary" href={test(app)}>
-            测试访问
-          </a>
-        </Title>
-        <nav className="sa-tabs">
-          {Object.entries(tabs).map(([key, label]) => (
-            <a key={key} aria-current={tab === key} href={url(app, key)}>
-              {label}
+        <DirectoryBack />
+        <Nothing title="未找到此应用" hint="请刷新登记信息，或返回目录选择其他应用。" />
+        <Button className={styles.retry} variant="outline" onClick={refresh}>
+          刷新记录
+        </Button>
+      </>
+    );
+  const enabled = app?.enabled ?? item?.enabled;
+  const method = app && data ? applicationScope(data.book, app, data.groups).method : undefined;
+  return (
+    <>
+      {setup ? (
+        <a className={`adm-link sa-back ${styles.back}`} href={setupPath(id, setup)}>
+          <ArrowLeft aria-hidden />
+          返回接入向导 · {stages[setup.step]}
+        </a>
+      ) : (
+        <DirectoryBack />
+      )}
+      <Title
+        title={app?.name ?? item?.name ?? id}
+        sub={[short(id), item?.environment, method, enabled ? "已启用" : "未启用"]
+          .filter(Boolean)
+          .join("　/　")}
+      >
+        {!editing &&
+          !setup &&
+          (enabled ? (
+            <a className="sa-primary" href={`/admin/tests?app=${encodeURIComponent(id)}`}>
+              检查访问
+            </a>
+          ) : (
+            <a className="sa-primary" href={setupPath(id, resumeSetup(admin, id))}>
+              继续接入
             </a>
           ))}
-        </nav>
-        {tab === "access" || tab === "security" ? (
+      </Title>
+      <nav className={`sa-tabs sa-client-tabs ${styles.tabs}`} aria-label="应用详情">
+        {Object.entries(tabs).map(([key, label]) => (
+          <a
+            key={key}
+            aria-current={tab === key}
+            href={
+              setup
+                ? settingsPath(id, key, setup)
+                : `/admin/clients/${encodeURIComponent(id)}?tab=${key}`
+            }
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      {tab === "logs" ? (
+        <AppLog id={id} />
+      ) : (
+        data &&
+        app &&
+        (tab === "access" || tab === "security" ? (
           <>
             <Policies
               page="clients"
@@ -323,209 +485,221 @@ export function ClientPage({ item, children }: { item: Client; children: ReactNo
             {tab === "security" && <LoginConnections clientId={app.id} />}
           </>
         ) : tab === "config" ? (
-          <Connections item={item} app={app} data={data}>
+          <Connections app={app} data={data}>
             {children}
           </Connections>
         ) : tab === "members" ? (
           <Sessions app={app} data={data} />
-        ) : tab === "logs" ? (
-          <AppLog app={app} />
         ) : (
-          <Summary data={data} app={app} item={item} />
-        )}
-      </>
-    </Loading>
+          item && <Summary data={data} app={app} item={item} setup={setup} />
+        ))
+      )}
+    </>
   );
 }
-export function DirectoryList({ apps }: { apps: Apps }) {
+
+export function DirectoryList({ apps, data }: { apps: Apps; data: Snapshot }) {
   const params = useSearchParams();
-  const resource = useSnapshot();
-  const [q, search] = useState("");
-  const [density, setDensity] = useState("标准");
-  const [filter, change] = useState(params.get("status") === "enabled" ? "已启用" : "全部");
-  const data = resource.data;
-  const list =
-    data?.apps.filter(
-      (x) =>
-        (filter === "全部" || x.enabled === (filter === "已启用")) &&
-        (x.name + " " + x.id).toLowerCase().includes(q.trim().toLowerCase()),
-    ) ?? [];
+  const { admin } = useAdmin();
+  const [saved] = useState(() => directoryPosition(admin));
+  const [q, search] = useState<string>(() => (typeof saved?.q === "string" ? saved.q : ""));
+  const [density, setDensity] = useState(saved?.density === "紧凑" ? "紧凑" : "标准");
+  const [filter, change] = useState<DirectoryFilter>(() =>
+    directoryFilter(saved?.filter ?? params.get("status")),
+  );
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (!saved) return;
+    if (typeof saved.id === "string")
+      (document.getElementById(saved.id) ?? input.current)?.focus({ preventScroll: true });
+    if (Number.isFinite(saved.top)) window.scrollTo(0, saved.top);
+  }, [saved]);
+  function remember(id: string) {
+    rememberDirectory(admin, { q, density, filter, id, top: window.scrollY });
+  }
+  function clearSearch() {
+    search("");
+    input.current?.focus();
+  }
+  const { rows, counts } = directoryResults(data.apps, apps.items, q, filter);
   return (
-    <Screen page="clients">
+    <>
       <Title title="应用">
-        <a href="/admin/setup" className="sa-primary">
+        <a
+          id="add-application"
+          href="/admin/setup?new=1"
+          className="sa-primary"
+          onClick={() => remember("add-application")}
+        >
           添加应用
         </a>
       </Title>
-      <div className="sa-filters">
-        <input
-          type="search"
-          placeholder="搜索名称或客户端 ID"
-          value={q}
-          onChange={(e) => search(e.target.value)}
-        />
-        <Tabs value={filter} items={["全部", "已启用", "未启用"]} onChange={change} />
-      </div>
-      <Loading {...resource} skeleton={<AppDirectorySkeleton density={density} />}>
-        {data && (
-          <div className="sa-directory" data-density={density}>
-            <Panel
-              title="应用目录"
-              action={
-                <div className="sa-density">
-                  <small>{list.length} 个应用</small>
-                  <select
-                    aria-label="行距"
-                    value={density}
-                    onChange={(e) => setDensity(e.target.value)}
-                  >
-                    <option>标准</option>
-                    <option>紧凑</option>
-                  </select>
-                </div>
-              }
+      <div className={styles.filters}>
+        <div className={styles.search}>
+          <Search aria-hidden />
+          <input
+            ref={input}
+            type="search"
+            placeholder="搜索名称、环境或客户端 ID"
+            aria-label="搜索名称、环境或客户端 ID"
+            maxLength={128}
+            autoComplete="off"
+            value={q}
+            onChange={(e) => search(e.target.value)}
+          />
+          {q && (
+            <button type="button" aria-label="清空搜索" onClick={clearSearch}>
+              <X aria-hidden />
+            </button>
+          )}
+        </div>
+        <fieldset className={styles.segments} aria-label="应用状态">
+          {(Object.keys(directoryFilters) as DirectoryFilter[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => change(key)}
             >
-              <TableList
-                heads={appColumns}
-                empty="未找到应用。请检查筛选条件，或添加应用。"
-                rows={list.map((a) => {
-                  const b = effective(data.book, a);
-                  const info = apps.items.find((i) => i.id === a.id);
-                  const scope = b.order.length
-                    ? b.order.length + " 条策略"
-                    : b.fallback
-                      ? "默认允许"
-                      : a.group
-                        ? data.groups.find((g) => g.key === a.group)?.name
-                        : "未设置";
-                  return {
-                    id: a.id,
-                    cells: [
-                      <a key="client" className="adm-app-link" href={"/admin/clients/" + a.id}>
-                        <strong>{a.name}</strong>
-                        <small>{a.id}</small>
-                      </a>,
-                      style(a, data),
-                      [scope, b.privateNetwork ? "私网" : ""].filter(Boolean).join(" · "),
-                      duration(b.minutes),
-                      <Status key="state" tone={a.enabled ? "success" : "muted"}>
-                        {a.enabled ? "已启用" : info?.delivery === "pending" ? "待交付" : "未启用"}
-                      </Status>,
-                    ],
-                  };
-                })}
-              />
-            </Panel>
-          </div>
-        )}
-      </Loading>
-      <a className="adm-link" href="/admin/clients?catalog=1">
+              {directoryFilters[key]} <span>{counts[key]}</span>
+            </button>
+          ))}
+        </fieldset>
+      </div>
+      <div className={`sa-directory ${styles.directory}`} data-density={density}>
+        <Panel
+          title="应用目录"
+          action={
+            <fieldset className={styles.density} aria-label="行距">
+              <span className="sr-only" role="status">
+                {rows.length} 个应用
+              </span>
+              {["标准", "紧凑"].map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={density === name}
+                  onClick={() => setDensity(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </fieldset>
+          }
+        >
+          {!rows.length && data.apps.length > 0 ? (
+            <div className={styles.empty} role="status">
+              <p>
+                {q.trim()
+                  ? "没有符合搜索条件的应用。"
+                  : filter === "pending"
+                    ? "没有等待交付凭据的应用。"
+                    : "此分类下还没有应用。"}
+              </p>
+              {q.trim() ? (
+                <Button variant="outline" onClick={clearSearch}>
+                  清除关键词
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => change("all")}>
+                  查看全部应用
+                </Button>
+              )}
+            </div>
+          ) : (
+            <TableList
+              heads={appColumns}
+              empty="还没有应用。点击「添加应用」开始登记。"
+              rows={rows.map(({ app: a, client }) => {
+                const info = applicationScope(data.book, a, data.groups);
+                const waiting = client?.requiresReadback || client?.delivery === "pending";
+                return {
+                  id: a.id,
+                  cells: [
+                    <a
+                      key="client"
+                      className="adm-app-link"
+                      id={`application-${a.id}`}
+                      onClick={() => remember(`application-${a.id}`)}
+                      href={`/admin/clients/${encodeURIComponent(a.id)}`}
+                    >
+                      <strong>{a.name}</strong>
+                      <small>
+                        {client?.environment && `${client.environment} · `}
+                        <span title={a.id}>{short(a.id)}</span>
+                      </small>
+                    </a>,
+                    info.method,
+                    info.scope,
+                    duration(info.minutes),
+                    <div className={styles.state} key="state">
+                      {a.enabled ? (
+                        <Status tone="success">已启用</Status>
+                      ) : (
+                        <span className="sr-only">未启用</span>
+                      )}
+                      {waiting && client && (
+                        <a
+                          className={styles.handoff}
+                          href={`${url(a, "config")}#client-credentials`}
+                          id={`credentials-${a.id}`}
+                          onClick={() => remember(`credentials-${a.id}`)}
+                        >
+                          {deliveryStatus(client).label}
+                        </a>
+                      )}
+                      {!a.enabled && (
+                        <a
+                          className={styles.resume}
+                          href={setupPath(a.id, resumeSetup(admin, a.id))}
+                          id={`setup-${a.id}`}
+                          onClick={() => remember(`setup-${a.id}`)}
+                        >
+                          继续接入
+                        </a>
+                      )}
+                    </div>,
+                  ],
+                };
+              })}
+            />
+          )}
+        </Panel>
+      </div>
+      <a
+        className="adm-link sa-back"
+        id="client-catalog"
+        href="/admin/clients?catalog=1"
+        onClick={() => remember("client-catalog")}
+      >
         查看登记与交付记录
       </a>
-    </Screen>
-  );
-}
-export function Matrix({
-  user,
-  group,
-  remove,
-}: {
-  user?: Subject;
-  group?: string;
-  remove?: string;
-}) {
-  const result = useSnapshot();
-  const data = result.data;
-  const pendingLayout = <MatrixSkeleton remove={!!remove} />;
-  if (!data) return <Loading {...result} skeleton={pendingLayout} />;
-  const people = user ? [user] : data.people.filter((u) => u.groups.includes(group ?? ""));
-  return (
-    <Loading {...result} skeleton={pendingLayout}>
-      <Panel title="各应用的访问依据">
-        <p>以下结果假设用户已连接私网并完成本次双重验证。</p>
-        <TableList
-          heads={matrixColumns(!!remove)}
-          empty="暂无可供判断的账户或应用。"
-          rows={people.flatMap((p) =>
-            data.apps.map((a) => {
-              const d = decide(data.book, a, p, confirmed);
-              const after = remove
-                ? decide(
-                    data.book,
-                    a,
-                    { ...p, groups: p.groups.filter((k) => k !== remove) },
-                    confirmed,
-                  )
-                : null;
-              return {
-                id: a.id + "." + p.id,
-                cells: [
-                  p.name,
-                  <a key="app" href={test(a, p.id)}>
-                    {a.name}
-                  </a>,
-                  verdict[d.verdict],
-                  after ? verdict[after.verdict] + " · " + after.reason : d.reason,
-                ],
-              };
-            }),
-          )}
-        />
-      </Panel>
-    </Loading>
+    </>
   );
 }
 export function AccessPage({ page }: { page: Section }) {
   const resource = useSnapshot();
   const data = resource.data;
   const params = useSearchParams();
-  const { admin, logout } = useAdmin();
+  const { revision } = useAdmin();
+  const clients = useClients(page === "setup" ? "admin/clients" : null, revision);
   return (
     <Screen page={page}>
       <Loading
-        {...resource}
+        {...(data && page === "setup" ? clients : resource)}
         skeleton={<AccessSkeleton page={page} defaults={params.get("view") === "default"} />}
       >
         {data &&
           (page === "tests" ? (
             <Tests data={data} />
           ) : page === "setup" ? (
-            <Setup data={data} policiesRefreshing={resource.refreshing} />
-          ) : page === "settings" ? (
-            <>
-              <Title title="设置" />
-              <div className="sa-split">
-                <Panel title="注册与登录">
-                  <Details items={[["邮箱验证码", data.email ? "已启用" : "未配置"]]} />
-                  <a href="/admin/policies?view=default">管理默认访问</a>
-                  <a href="/admin/users">平台管理员</a>
-                </Panel>
-                <div className="sa-stack">
-                  <Panel title="管理登录">
-                    <p>请保留至少一名可以恢复账户的管理员。</p>
-                    <Details
-                      items={[
-                        ["当前账户", admin.name],
-                        ["网络", "已连接私网"],
-                        ["会话到期", when(admin.expiresAt)],
-                      ]}
-                    />
-                    <AccountLink href="/account/security">管理登录方式</AccountLink>
-                    <Button variant="outline" onClick={logout}>
-                      退出管理端
-                    </Button>
-                  </Panel>
-                  <DefaultMethod />
-                  <LoginConnections />
-                </div>
-                <Panel title="应用接入">
-                  <CopyValue value={data.issuer} />
-                  <a href="/admin/setup">添加应用</a>
-                  <a href="/admin/policies?view=default">默认访问</a>
-                  <a href="/admin/deliveries">操作与通知</a>
-                </Panel>
-              </div>
-            </>
+            clients.data && (
+              <Setup
+                data={data}
+                apps={clients.data}
+                refreshing={resource.refreshing || clients.refreshing}
+              />
+            )
           ) : (
             <Policies
               data={data}
@@ -539,7 +713,6 @@ export function AccessPage({ page }: { page: Section }) {
 }
 
 const appColumns = ["应用", "接入方式", "访问范围", "会话上限", "状态"];
-const matrixColumns = (remove: boolean) => ["账户", "应用", "访问结果", remove ? "移出后" : "依据"];
 function GridPlaceholder({
   heads,
   directory = false,
@@ -552,7 +725,7 @@ function GridPlaceholder({
   return (
     <TableList
       heads={heads}
-      rows={Array.from({ length: count }, (_, i) => "row-" + i).map((id) => ({
+      rows={Array.from({ length: count }, (_, i) => `row-${i}`).map((id) => ({
         id,
         cells: heads.map((label, i) =>
           directory && i === 0 ? (
@@ -575,17 +748,9 @@ function GridPlaceholder({
     />
   );
 }
-export function MatrixSkeleton({ remove = false }: { remove?: boolean }) {
-  return (
-    <Panel title="各应用的访问依据">
-      <p>以下结果假设用户已连接私网并完成本次双重验证。</p>
-      <GridPlaceholder heads={matrixColumns(remove)} />
-    </Panel>
-  );
-}
 export function AppDirectorySkeleton({ density = "标准" }: { density?: string }) {
   return (
-    <div className="sa-directory" data-density={density}>
+    <div className={`sa-directory ${styles.directory}`} data-density={density}>
       <Panel title="应用目录" action={<Placeholder className="sk-action" />}>
         <GridPlaceholder heads={appColumns} directory />
       </Panel>
@@ -595,16 +760,17 @@ export function AppDirectorySkeleton({ density = "标准" }: { density?: string 
 export function ClientSkeleton({ name, tab }: { name?: string; tab: string }) {
   return (
     <>
+      <Placeholder className="sk-sub" />
       <Title title={name ?? "应用详情"} sub={<Placeholder />}>
         <Placeholder className="sk-action" />
       </Title>
-      <div className="sa-tabs">
+      <nav className={`sa-tabs sa-client-tabs ${styles.tabs}`} aria-label="应用详情">
         {Object.entries(tabs).map(([key, text]) => (
           <span className="sk-tab" key={key} aria-current={key === tab}>
             {text}
           </span>
         ))}
-      </div>
+      </nav>
       {tab === "logs" ? (
         <Panel title="应用日志">
           <TablePlaceholder kind="events" />
@@ -619,19 +785,14 @@ export function ClientSkeleton({ name, tab }: { name?: string; tab: string }) {
         </Panel>
       ) : tab === "config" ? (
         <div className="sa-split">
-          <Panel title="接入配置">
-            {["客户端 ID", "签发方", "同页登录入口", "回调地址"].map((text) => (
-              <div key={text}>
-                {text}
-                <Placeholder className="sk-field" />
-              </div>
-            ))}
-            <h2>允许嵌入的来源</h2>
+          <Panel title="连接配置">
+            <FieldPlaceholders labels={["客户端 ID", "回调地址", "授权范围"]} />
+            <h2>同页登录</h2>
             <Placeholder />
             <Placeholder className="sk-field" />
           </Panel>
-          <Panel title="接入检查">
-            <FieldPlaceholders labels={connectionLabels} />
+          <Panel title="客户端凭据">
+            <FieldPlaceholders labels={["交付记录", "交付状态"]} />
             <Placeholder />
             <Placeholder />
           </Panel>
@@ -684,7 +845,7 @@ export function ClientSkeleton({ name, tab }: { name?: string; tab: string }) {
       ) : (
         <>
           <div className="sa-metrics">
-            {["当前会话", "近 7 天登录", "近 7 天拒绝"].map((label) => (
+            {["当前会话", "今日登录", "近 7 天拒绝"].map((label) => (
               <div key={label} className="sk-metric">
                 <div>{label}</div>
                 <strong>
@@ -726,44 +887,6 @@ export function ClientSkeleton({ name, tab }: { name?: string; tab: string }) {
 const connectionLabels = ["回调地址", "嵌入来源", "服务端密钥", "退出通知"];
 function AccessSkeleton({ page, defaults }: { page: Section; defaults: boolean }) {
   if (page === "setup") return <SetupSkeleton />;
-  if (page === "settings")
-    return (
-      <>
-        <Title title="设置" />
-        <div className="sa-split">
-          <Panel title="注册与登录">
-            <FieldPlaceholders labels={["邮箱验证码"]} />
-            <Placeholder className="sk-sub" />
-            <Placeholder className="sk-sub" />
-          </Panel>
-          <div className="sa-stack">
-            <Panel title="管理登录">
-              <p>请保留至少一名可以恢复账户的管理员。</p>
-              <FieldPlaceholders labels={["当前账户", "网络", "会话到期"]} />
-              <Placeholder className="sk-sub" />
-              <Placeholder className="sk-field" />
-            </Panel>
-            <Panel title="双重验证">
-              <p>
-                <Placeholder />
-                <br />
-                <Placeholder className="sk-sub" />
-              </p>
-              <Placeholder />
-            </Panel>
-            <Panel title="第三方登录">
-              <Placeholder className="sk-field" />
-            </Panel>
-          </div>
-          <Panel title="应用接入">
-            <Placeholder className="sk-field" />
-            <Placeholder className="sk-sub" />
-            <Placeholder className="sk-sub" />
-            <Placeholder className="sk-sub" />
-          </Panel>
-        </div>
-      </>
-    );
   if (page === "tests")
     return (
       <>
@@ -784,19 +907,10 @@ function AccessSkeleton({ page, defaults }: { page: Section; defaults: boolean }
           </Panel>
           <Panel title="模拟结果">
             <Placeholder />
-            {["用例名称", "预期结果"].map((label) => (
-              <div key={label} className="grid gap-2">
-                {label}
-                <Placeholder className="sk-field" />
-              </div>
-            ))}
-            <Placeholder className="sk-field" />
+            <Placeholder className="sk-action" />
           </Panel>
         </div>
-        <Panel title="上次访问" action={<Placeholder className="sk-tag" />}>
-          <Placeholder />
-        </Panel>
-        <Panel title="回归测试" action={<Placeholder className="sk-action" />}>
+        <Panel title="回归测试" action={<Placeholder className="sk-tag" />}>
           <Placeholder />
         </Panel>
       </>

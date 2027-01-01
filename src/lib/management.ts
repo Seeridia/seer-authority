@@ -1,3 +1,11 @@
+// Console-only diagnostic. Token-authenticated clients receive the public delivery state.
+export type CredentialIssue =
+  | "approval_expired"
+  | "approval_changed"
+  | "registration_changed"
+  | "delivery_abandoned"
+  | "service_unavailable";
+
 /** Grants are shared by the editor, management handlers and generated reference. */
 export const scopeNames = {
   "apps:read": "查看应用配置",

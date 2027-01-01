@@ -1,35 +1,31 @@
 "use client";
 
-import { useResource } from "@/components/workspace";
-import { ConnectionIcon, Icon, More, Panel, Row, shortTime } from "./common";
-import type { Device, Profile } from "./sections";
+import { Loading } from "@/components/workspace";
+import { AccountRows, ConnectionIcon, Icon, More, Panel, Row, shortTime } from "./common";
+import type { Profile } from "./sections";
+import { useSessions } from "./use-sessions";
 
 export function SecurityCheck({ profile, remaining }: { profile: Profile; remaining?: number }) {
-  const sessions = useResource<{ items: Device[] }>("me/sessions");
-  const recent = sessions.data?.items
-    .filter((d) => !d.current && Date.parse(d.createdAt) > Date.now() - 86400_000)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  const { resource: sessions, latest: recent } = useSessions();
   return (
     <>
-      <a className="ac-link" href="/account/security">
-        登录与安全
-      </a>
-      <h1>安全检查</h1>
       <div className="ac-stack">
         <Panel title={recent ? "最近登录的设备" : "登录设备"}>
-          <Row
-            icon={<Icon name="monitor" />}
-            href="/account/sessions"
-            title={recent ? recent.label : "查看设备"}
-            detail={
-              recent
-                ? shortTime(recent.createdAt) + " 登录"
-                : sessions.data
-                  ? `${sessions.data.items.length} 台设备已登录`
-                  : undefined
-            }
-            trailing={recent ? "查看设备" : undefined}
-          />
+          <Loading {...sessions} skeleton={<AccountRows count={1} />}>
+            {sessions.data && (
+              <Row
+                icon={<Icon name="monitor" />}
+                href="/account/sessions"
+                title={recent ? recent.label : "查看设备"}
+                detail={
+                  recent
+                    ? shortTime(recent.createdAt) + " 登录"
+                    : `${sessions.data.items.length} 个有效登录会话`
+                }
+                trailing={recent ? "查看设备" : undefined}
+              />
+            )}
+          </Loading>
         </Panel>
         <div className="ac-columns">
           <div className="ac-stack">

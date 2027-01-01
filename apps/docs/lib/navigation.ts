@@ -27,13 +27,12 @@ export function url(lang: Lang, path = "") {
 }
 
 export const sections = [
-  { zh: "开始使用", en: "Getting started", pages: ["quickstarts","frameworks", "sdk", "embedded","examples"] },
+  { zh: "开始使用", en: "Getting started", pages: ["quickstarts", "frameworks", "sdk", "embedded", "examples", "start"] },
   { zh: "身份与应用", en: "Identity and apps", pages: ["identity", "access","protect", "verification"] },
   { zh: "开发参考", en: "Reference", pages: ["components", "reference", "oidc"] },
   { zh: "管理与自动化", en: "Management and automation",
     pages: ["management", "management/api", "management/mcp", "management/sdk", "management/permissions"] },
-  { zh: "部署与维护", en: "Operations", pages: ["self-host", "troubleshooting", "releases"] },
-  { zh: "更多指南", en: "More guides", pages: ["start", "manage"] },
+  { zh: "部署与维护", en: "Operations", pages: ["self-host", "manage", "troubleshooting", "releases"] },
 ];
 export const labels: Record<string, [string, string]> = {
   examples:["项目示例","Project examples"], frameworks:["选择框架","Choose a framework"], protect:["保护管理页面","Protect an admin page"],

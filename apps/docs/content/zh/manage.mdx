@@ -3,30 +3,67 @@ title: 管理与应用登记
 description: 引导首位管理员，分环境登记客户端，检查授权与撤权。
 ---
 
+已有管理员时，直接[登记 Blog](/manage#register-app)或[检查接入](/manage#check-setup)。只有全新实例需要执行下面的一次性引导。
+
 ## 首位管理员
 
-完成[单机部署](/self-host)后，在受控环境核对目标用户 ID、邮箱验证、密码和双因素状态。至少保留两枚有效恢复码。通过安全输入设置当前 shell 的 `SEER_BOOTSTRAP_USER_ID`。以下命令从中心仓库根目录运行，要求具有 Docker 权限。
+先完成[网关和邮件配置](/self-host#邮件与首管)。从公开入口注册专用账户，验证邮箱、设置密码，启用身份验证器（TOTP）。离线保存恢复码，确保至少两枚可用。注册顺序不授予管理权限。
+
+### 获取首位管理员 ID [#first-admin-id]
+
+个人资料不展示内部用户 ID。进入部署主机的受控 Bash 终端，在 Authority 仓库根目录执行下列命令。需要 Docker 权限，后续步骤在同一终端完成。
+
+输入专用账户的完整已验证邮箱。输入不会回显。`bootstrap:lookup` 仅在匹配到一个符合要求的账户时返回 ID，命令将其保存到当前 shell 的 `SEER_BOOTSTRAP_USER_ID`。
 
 ```bash
-: "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+set +x
+unset SEER_BOOTSTRAP_USER_ID
+read -r -s -p 'Verified admin email: ' admin_email
+printf '\n'
+SEER_BOOTSTRAP_USER_ID=$(printf '%s' "$admin_email" |
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T job bootstrap:lookup)
+unset admin_email
+```
+
+出现 `Lookup failed` 或 ID 为空时停止。核对目标实例、邮箱拼写、验证状态、本地密码、TOTP 和账户是否启用，再重新查询。不要用用户名、邮箱或 Blog 会话中的公开 ID 代替。
+
+### 签发并完成授权 [#bootstrap-admin]
+
+确认目标账户无误后，签发一次性授权。Compose 已为任务配置授权文件路径，无需读取文件内容。
+
+```bash
 bootstrap_admin() {
-  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
-    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" \
-    -e SEER_BOOTSTRAP_FILE=/bootstrap/first-admin \
-    job bootstrap:admin "$1"
+  : "${SEER_BOOTSTRAP_USER_ID:?select the verified account first}"
+  docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm --no-deps -T \
+    -e SEER_BOOTSTRAP_USER_ID="$SEER_BOOTSTRAP_USER_ID" job bootstrap:admin "$1"
 }
 bootstrap_admin issue
 ```
 
-确认输出 `issued`。在 10 分钟内将含 `password`、`code` 和 `backupCode` 的 JSON 对象通过受控管道送到同一 shell 的 `bootstrap_admin complete`。不要放入命令行、工单或日志。成功返回 `completed`，消费一次恢复码并封存首管引导。若结果不明，先检查实际角色与审计记录。
+看到 `bootstrap: issued` 后，在 10 分钟内用 Python 3 的隐藏输入依次提供密码、未用过的当期 TOTP 和一枚恢复码。三项内容只经管道传给任务，避免写入参数或日志。
 
-通过带客户端证书的私网入口访问 `/admin`。使用[独立管理域名](/self-host#admin-origin)时，在该域名单独登录。确认管理员可用，普通用户被拒。演练备用管理员和恢复渠道。
+```bash
+python3 -c 'import getpass,json
+print(json.dumps(dict(password=getpass.getpass("Password "),
+                      code=getpass.getpass("TOTP "),
+                      backupCode=getpass.getpass("Recovery code ")), ensure_ascii=False))' |
+  bootstrap_admin complete
+unset SEER_BOOTSTRAP_USER_ID
+```
+
+- `bootstrap: completed` 表示已消费一枚恢复码并封存引导。继续验证私网访问。
+- `denied` 时先检查账户条件、引导是否已封存和授权有效期。只有确认授权已过期、尚未安装管理员且引导未封存，才能把旧授权文件 `deploy/.state/bootstrap/first-admin` 移入私有隔离目录，再重新签发。保留数据库中的封存记录。
+- `cleanup-required` 表示数据库已提交，授权文件清理失败。核对实际管理角色、封存状态和残留文件，不要重新签发。
+
+通过带客户端证书的私网入口访问 `/admin`。使用[独立管理域名](/self-host#admin-origin)时，在该域名单独登录。确认管理员可用，普通用户被拒。再建立第二位管理员，演练独立的恢复渠道。
 
 ## 管理与自动化 [#automation]
 
 从[管理 API 快速开始](/management)创建个人访问令牌，按[权限说明](/management/permissions)限定可操作的应用。脚本可以使用[管理 SDK](/management/sdk)，本地客户端可以[接入 MCP](/management/mcp)。敏感操作见[确认后验证](/verification#confirm)。
 
 ## 登记客户端
+
+### 登记 Blog [#register-app]
 
 每个部署环境都要单独登记应用。请填写完整的 HTTPS 回调地址，不能含查询参数、片段、通配符或重复斜杠。
 
@@ -44,6 +81,10 @@ bootstrap_admin issue
 
 在管理端创建应用，核对审批要求、回调和权限。`openid` 必需，展示名称时再加 `profile`。只有业务确实需要且用户同意时请求 `email`。用户可能没有邮箱。环境变更应重新核对登记信息。
 
+在接入向导中打开「管理环境」，按回调域名和客户端 ID 区分同名环境。为 Blog 登记新环境时，可沿用显示名称、可用的应用图标和接入偏好。若部署预设没有空闲的回调地址，请联系部署者添加。[受限登记](/self-host#registration-mode)下，同一应用标识只能登记一次。
+
+选择已有环境并点击「复制并检查」，只会更新当前标签页中目标环境的接入偏好。请单独核对目标的回调、嵌入来源、凭据和访问策略。新环境默认停用。
+
 ## 交付和轮换凭据
 
 若操作状态要求交付，使用控制台的操作 UUID，在受控主机上准备一个尚不存在的私有文件。以下示例将文件写入受限的 `deploy/.state/bootstrap/` 挂载目录。
@@ -55,6 +96,27 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm -T \
 ```
 
 核对操作状态，把密钥直接送入应用的服务端密钥存储。结果不明时按相同操作 ID 和文件路径使用 `reconcile` 核对，避免重复签发。轮换前确认客户端更新顺序和回退点，切换后用新会话验证，并检查旧凭据失效。
+
+### 交付审批已失效 [#delivery-recovery]
+
+交付审批有效期为 24 小时。应用配置、审批人权限或账户安全状态变更也可能使审批提前失效。
+
+1. 打开应用的「交付记录」，请接收方核对环境、操作编号和原文件。审批仍有效且结果不明时，用原文件执行 `reconcile`。不要重复执行 `issue`。
+2. 审批已失效时，请运维人员先确认影响。**终止交付会停用应用并撤销现有授权**，轮换中的应用也会受影响。确认可以中断访问后，由运维人员在受控主机上沿用上方命令的操作编号和私有路径，将 `issue` 改为 `abandon`。核对结果为 `abandoned`，隔离旧文件，勿将其用于应用。
+3. 刷新应用状态，在「客户端凭据」中申请轮换。用新的操作编号和新文件完成交付，更新应用服务端，再检查访问策略和启用状态。
+
+若交付已完成，仅在线复核的服务凭据失效，请直接申请轮换。无需终止已完成的交付。
+
+## 检查接入 [#check-setup]
+
+从控制台「应用」选择 Blog 和目标环境，继续接入。新应用默认关闭。
+
+1. **接入方式**。使用已有登录库时选[标准 OIDC](/oidc)。使用 SDK 时先[选择框架](/frameworks)，核对前端、后端和版本。
+2. **凭据与配置**。确认凭据已交付到 Blog 后端，并核对[完整回调地址](/troubleshooting#callback)。同页登录还需分别登记[网站来源和登录框来源](/identity#availability)。
+3. **访问策略**。绑定并发布适用于 Blog 的规则，分别检查一个应放行和一个应拒绝的账户。未绑定时默认拒绝。修改共享策略前先查看影响的应用。
+4. **检查接入**。按提示返回交付记录、接入配置或访问策略修正缺项。重新检查通过后再启用。
+
+启用后从 Blog 发起一次真实登录。刷新文章，确认同源 [`GET /auth/session`](/reference#response) 返回 `authenticated`，并确认受保护的业务接口识别到本次登录的用户。若仍是访客，[检查会话和代理](/troubleshooting#session-check)。仅在确认身份后恢复对应账户的草稿。
 
 ## 绑定、审核与撤权
 

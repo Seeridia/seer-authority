@@ -9,12 +9,14 @@ export function AuthCode({
   onChange,
   disabled,
   label,
+  errorId,
 }: {
   id?: string;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   label: string;
+  errorId?: string;
 }) {
   return (
     <div className="auth-code">
@@ -25,6 +27,8 @@ export function AuthCode({
         autoComplete="one-time-code"
         pushPasswordManagerStrategy="none"
         aria-label={label}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
         value={value}
         onChange={onChange}
         disabled={disabled}

@@ -1,19 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApiIssue, api, useRestoreGuard } from "@/components/workspace";
+import { useCallback, useState } from "react";
+import { ResourceAccessLost, useRestoreGuard } from "@/components/workspace";
 import { AccessPage } from "./application-pages";
 import { ApplicationList } from "./applications";
 import { Audit } from "./audit";
 import { AccountDetails, Directory } from "./directory";
-import { ManagementGate } from "./gate";
+import { ManagementGate, SessionRetry } from "./gate";
 import { Groups } from "./groups";
 import type { Admin, Section } from "./model";
 import { Deliveries } from "./operations";
 import { Overview } from "./overview";
+import { PolicyWorkspace } from "./policy-workspace";
 import { ActionProvider } from "./proof";
+import { SettingsPage } from "./settings";
 import { MCPPage } from "./token-setup";
 import { TokenPage } from "./tokens";
+import { useAdminSession } from "./use-admin-session";
 import "./console.css";
 import "./authority.css";
 import "./tokens.css";
@@ -21,10 +24,11 @@ import "./tokens.css";
 type Props = { page: Section; id?: string };
 function PageContent({ page, id }: Props) {
   switch (page) {
+    case "settings":
+      return <SettingsPage />;
     case "policies":
     case "sets":
     case "tests":
-    case "settings":
     case "setup":
       return <AccessPage page={page} />;
     case "tokens":
@@ -45,90 +49,58 @@ function PageContent({ page, id }: Props) {
       return <Deliveries />;
   }
 }
+function ActiveConsole({
+  page,
+  id,
+  actor,
+  end,
+}: Props & { actor: Admin; end: (reason: string) => void }) {
+  const session = useAdminSession(actor, end);
+  const content = session.interrupted ? (
+    <SessionRetry busy={session.retrying} retry={() => session.check(true)} />
+  ) : (
+    <ActionProvider
+      admin={{ ...actor, verifiedAt: session.verifiedAt }}
+      onRecheck={session.check}
+      onEnd={end}
+    >
+      <ResourceAccessLost value={end}>
+        <PageContent page={page} id={id} />
+      </ResourceAccessLost>
+    </ActionProvider>
+  );
+  return page === "policies" || page === "sets" || (page === "clients" && id) ? (
+    <PolicyWorkspace>{content}</PolicyWorkspace>
+  ) : (
+    content
+  );
+}
+
 export function Console({ page, id, admin, code }: { admin?: Admin; code: string } & Props) {
   const [actor, setActor] = useState(admin);
   const [status, update] = useState(code);
-  const [verification, setVerification] = useState(admin?.verifiedAt);
   useRestoreGuard();
-  useEffect(() => {
-    if (!actor) return;
-    let last = Date.now();
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const end = (error?: unknown) => {
-      if (disposed) return;
-      setActor(undefined);
-      update(error instanceof ApiIssue ? error.detail.code : "login_required");
-    };
-    const reset = () => {
-      clearTimeout(timer);
-      timer = setTimeout(
-        end,
-        Math.max(0, Math.min(Date.parse(actor.expiresAt) - Date.now(), 30 * 60_000)),
+  const end = useCallback((reason: string) => {
+    setActor(undefined);
+    update(reason);
+  }, []);
+  if (!actor) {
+    if (status === "unavailable" || status === "admin_session_changed")
+      return (
+        <SessionRetry
+          changed={status === "admin_session_changed"}
+          retry={() => location.reload()}
+        />
       );
-    };
-    const guard = async () => {
-      try {
-        const info = await api<Admin>("admin/session");
-        if (
-          info.formContext !== actor.formContext ||
-          info.userId !== actor.userId ||
-          info.expiresAt !== actor.expiresAt
-        )
-          end();
-        else if (!disposed) setVerification(info.verifiedAt);
-      } catch (error) {
-        end(error);
-      }
-    };
-    const active = async (event: Event) => {
-      if (!event.isTrusted || document.hidden || Date.now() - last < 60000) return;
-      last = Date.now();
-      try {
-        await api("admin/session/activity", { method: "POST" });
-        if (!disposed) reset();
-      } catch (error) {
-        end(error);
-      }
-    };
-    const visible = () => {
-      if (!document.hidden) void guard();
-    };
-    const poll = setInterval(guard, 60_000);
-    reset();
-    document.addEventListener("visibilitychange", visible);
-    document.addEventListener("pointerdown", active);
-    document.addEventListener("keydown", active);
-    return () => {
-      disposed = true;
-      clearInterval(poll);
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", visible);
-      document.removeEventListener("pointerdown", active);
-      document.removeEventListener("keydown", active);
-    };
-  }, [actor]);
-  if (!actor)
-    return (
-      <ManagementGate
-        code={status}
-        unlocked={(session) => {
-          setVerification(session.verifiedAt);
-          setActor(session);
-        }}
-      />
-    );
+    return <ManagementGate code={status} unlocked={setActor} />;
+  }
   return (
-    <ActionProvider
-      key={actor.formContext}
-      admin={{ ...actor, verifiedAt: verification ?? null }}
-      onVerified={setVerification}
-      onLogout={() => {
-        setActor(undefined);
-        update("signed_out");
-      }}
-    >
-      <PageContent page={page} id={id} />
-    </ActionProvider>
+    <ActiveConsole
+      key={`${actor.formContext}.${page}.${id}`}
+      actor={actor}
+      page={page}
+      id={id}
+      end={end}
+    />
   );
 }

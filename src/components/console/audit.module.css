@@ -1,0 +1,112 @@
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: var(--gap-grid);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.days button,
+.ranking button {
+  color: var(--foreground);
+  font: var(--type-detail);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-compact);
+  min-width: 0;
+}
+
+.days button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-height: 110px;
+}
+
+.days time {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.days i,
+.ranking i {
+  border-radius: var(--radius-control);
+  background: var(--chart-1);
+}
+
+.days i {
+  width: min(32px, 80%);
+  min-height: 2px;
+}
+
+.ranking i {
+  min-width: 2px;
+  height: 8px;
+}
+
+.days button:not(:last-child) i {
+  opacity: 0.3;
+}
+
+.days button:enabled:hover i {
+  opacity: 1;
+}
+
+.ranking button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  text-align: start;
+}
+
+section.operations {
+  padding: var(--adm-inset);
+  background: var(--card);
+}
+
+.operations > div:first-child {
+  flex-wrap: wrap;
+}
+
+.operations select {
+  min-height: 40px;
+  background: var(--muted);
+  border-color: transparent;
+}
+
+.operations .failed {
+  color: var(--destructive);
+}
+
+.empty {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.empty [data-slot="empty"] {
+  padding: 12px 0;
+}
+
+@media (max-width: 899px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .days button {
+    font-size: 12px;
+  }
+
+  section.operations .rows {
+    padding: 0;
+    border: 0;
+  }
+}

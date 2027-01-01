@@ -1,94 +1,22 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ApiIssue, api, explain, Notice } from "@/components/workspace";
-import { Detail, Icon, Initial, More, Panel, Row, StatusBadge, Task } from "./common";
+import { Detail, Icon, Initial, More, Panel, Row, StatusBadge } from "./common";
+import {
+  type ProfileChange,
+  type ProfileEdit,
+  type ProfileUpdate,
+  profileChanges,
+  profileFields,
+  publicFields,
+  reconcileProfile,
+} from "./profile-edit";
 import type { Profile } from "./sections";
 
-const modes = {
-  system: ["跟随系统", "monitor-choice"],
-  light: ["浅色", "sun"],
-  dark: ["深色", "moon-choice"],
-} as const;
-type Mode = keyof typeof modes;
-function Appearance() {
-  const [mode, setMode] = useState<Mode>("system");
-  const [show, setShow] = useState(false);
-  const [local, setLocal] = useState(false);
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    function sync() {
-      let value: string | null = null;
-      try {
-        value = localStorage.getItem("seer.mode");
-      } catch {
-        /* Storage is optional. */
-      }
-      const mode = value === "dark" || value === "light" ? value : "system";
-      setMode(mode);
-      document.documentElement.classList.toggle(
-        "dark",
-        mode === "dark" || (mode === "system" && media.matches),
-      );
-    }
-    sync();
-    media.addEventListener("change", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      media.removeEventListener("change", sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
-  function select(value: Mode) {
-    try {
-      if (value === "system") localStorage.removeItem("seer.mode");
-      else localStorage.setItem("seer.mode", value);
-      setLocal(false);
-    } catch {
-      setLocal(true);
-    }
-    setMode(value);
-    document.documentElement.classList.toggle(
-      "dark",
-      value === "dark" ||
-        (value === "system" && matchMedia("(prefers-color-scheme: dark)").matches),
-    );
-    setShow(false);
-  }
-  return (
-    <>
-      <Row
-        icon={<Icon name="moon" />}
-        title="外观"
-        detail={modes[mode][0] + (local ? " · 仅此页生效" : "")}
-        onClick={() => setShow(true)}
-      />
-      {show && (
-        <Task title="外观" close={() => setShow(false)}>
-          <div className="ac-choices">
-            {(Object.keys(modes) as Mode[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => select(value)}
-              >
-                <Icon name={modes[value][1]} />
-                <strong>{modes[value][0]}</strong>
-                <Icon name={mode === value ? "selected" : "chevron"} />
-              </button>
-            ))}
-          </div>
-        </Task>
-      )}
-    </>
-  );
-}
-
-type Update = Pick<Profile, "name" | "username" | "version" | "avatar" | "loginAlerts">;
 async function crop(file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024) throw new Error();
   const image = await createImageBitmap(file);
@@ -118,69 +46,164 @@ async function crop(file: File) {
 export function ProfileSettings({
   profile,
   update,
+  appearance,
+  changed: reportEdits,
+  sessionChanged,
 }: {
+  changed: (dirty: boolean) => void;
+  sessionChanged: () => void;
   profile: Profile;
-  update: (value: Profile) => void;
+  update: (value: ProfileUpdate) => void;
+  appearance: ReactNode;
 }) {
-  const [avatar, setAvatar] = useState(profile.avatar);
-  const [name, setName] = useState(profile.name);
-  const [username, setUsername] = useState(profile.username ?? "");
+  const [edit, setEdit] = useState(() => publicFields(profile));
+  const { name, username, avatar } = edit;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [issue, setIssue] = useState("");
-  const [stale, setStale] = useState(false);
+  const [uncertain, setUncertain] = useState<ProfileChange>();
+  const [conflicts, setConflicts] = useState<(keyof ProfileEdit)[]>([]);
   const upload = useRef<HTMLInputElement>(null);
-  async function save(body: Partial<Update>) {
-    if (busy || stale) return;
+  const review = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (conflicts.length) review.current?.focus();
+  }, [conflicts]);
+  const changes = profileChanges(profile, edit);
+  const changed = Object.keys(changes).length > 0;
+  const locked = busy || !!uncertain || conflicts.length > 0;
+  useEffect(() => {
+    reportEdits(changed);
+    if (!changed) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed, reportEdits]);
+
+  function receive(result: ProfileUpdate, body: ProfileChange) {
+    const next = reconcileProfile(profile, edit, result);
+    setEdit(next.edit);
+    setConflicts(next.conflicts);
+    setUncertain(undefined);
+    update(result);
+    const applied = (Object.keys(body) as (keyof ProfileChange)[]).every(
+      (key) => result[key] === body[key],
+    );
+    if (applied) {
+      setNotice(
+        body.loginAlerts === undefined
+          ? "个人资料已更新。"
+          : result.loginAlerts
+            ? "已开启登录提醒。"
+            : "已关闭登录提醒。",
+      );
+    } else if (!next.conflicts.length) {
+      setIssue(
+        body.loginAlerts === undefined
+          ? "更改尚未保存。已保留你的输入，请重新保存。"
+          : "登录提醒尚未更改，请重试。",
+      );
+    }
+  }
+
+  async function checkResult(body: ProfileChange) {
+    setIssue("");
+    setBusy(true);
+    try {
+      const latest = await api<Profile>("me/profile");
+      if (latest.context !== profile.context) return sessionChanged();
+      receive(latest, body);
+    } catch (error) {
+      if (error instanceof ApiIssue && error.rejectsSession) return sessionChanged();
+      setUncertain(body);
+      setIssue("暂时无法确认保存结果。请在网络恢复后核对，输入会保留在本页。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(body: ProfileChange) {
+    if (locked) return;
     setBusy(true);
     setIssue("");
     setNotice("");
     try {
-      const result = await api<Update>("me/profile", {
+      const result = await api<ProfileUpdate>("me/profile", {
         method: "PATCH",
         version: profile.version,
         body,
       });
-      update({ ...profile, ...result });
-      if (body.loginAlerts === undefined) {
-        setName(result.name);
-        setUsername(result.username ?? "");
-        setAvatar(result.avatar);
-      }
-      setNotice("个人资料已更新。");
+      receive(result, body);
     } catch (error) {
+      if (error instanceof ApiIssue) {
+        if (error.rejectsSession) return sessionChanged();
+        if (!error.status || error.status === 412 || error.status >= 500) {
+          await checkResult(body);
+          return;
+        }
+      }
       setIssue(
         error instanceof ApiIssue && error.detail.code === "username_taken"
           ? "这个用户名已被使用，请换一个。"
           : explain(error),
       );
-      setStale(
-        error instanceof ApiIssue && (!error.status || error.status === 412 || error.status >= 500),
-      );
     } finally {
       setBusy(false);
     }
   }
-  const changes: Partial<Update> = {};
-  if (name.trim() !== profile.name) changes.name = name.trim();
-  if (username.trim().toLowerCase() !== (profile.username ?? ""))
-    changes.username = username.trim();
-  if (avatar !== profile.avatar) changes.avatar = avatar;
+  function cancel() {
+    setEdit(publicFields(profile));
+    setIssue("");
+    setNotice("");
+    setConflicts([]);
+  }
+  function acceptLatest() {
+    const fresh = publicFields(profile);
+    setEdit({ ...edit, ...Object.fromEntries(conflicts.map((key) => [key, fresh[key]])) });
+    setConflicts([]);
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (Object.keys(changes).length) void save(changes);
+    if (changed) void save(changes);
   }
   const email = profile.changing ? "查看邮箱变更" : profile.confirmed ? "更换邮箱" : "添加邮箱";
   const mailPath = "/account/security?edit=email";
   return (
     <>
-      <h1>个人资料</h1>
       {notice && <Notice message={notice} />}
       {issue && <Notice danger message={issue} />}
-      {stale && (
-        <Button variant="outline" onClick={() => location.reload()}>
-          重新加载
+      {uncertain && (
+        <Button
+          className="justify-self-start"
+          disabled={busy}
+          variant="outline"
+          onClick={() => checkResult(uncertain)}
+        >
+          {busy ? "正在核对…" : "核对保存结果"}
         </Button>
+      )}
+      {conflicts.length > 0 && (
+        <Panel title="资料已在其他页面更改">
+          <p role="alert">请核对以下最新资料。保留本页输入后，仍需手动保存。</p>
+          {conflicts.map((key) => (
+            <div className="ac-row" key={key}>
+              <strong>{profileFields[key]}</strong>
+              {key === "avatar" ? (
+                <Initial name={profile.name} avatar={profile.avatar} />
+              ) : (
+                <bdi>{profile[key]}</bdi>
+              )}
+            </div>
+          ))}
+          <div className="ac-actions">
+            <Button ref={review} variant="outline" onClick={() => setConflicts([])}>
+              保留我的输入
+            </Button>
+            <Button onClick={acceptLatest}>采用最新值</Button>
+          </div>
+        </Panel>
       )}
       <div className="ac-columns ac-profile">
         <Panel title="公开资料">
@@ -202,7 +225,7 @@ export function ProfileSettings({
                   setIssue("");
                   setNotice("");
                   try {
-                    setAvatar(await crop(file));
+                    setEdit({ ...edit, avatar: await crop(file) });
                   } catch {
                     setIssue("无法使用这张图片。请换用不超过 5 MB 的 PNG、JPEG 或 WebP 图片。");
                   } finally {
@@ -213,7 +236,7 @@ export function ProfileSettings({
               <button
                 type="button"
                 className="ac-link"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => upload.current?.click()}
               >
                 更换
@@ -222,8 +245,8 @@ export function ProfileSettings({
                 <button
                   className="ac-link"
                   type="button"
-                  disabled={busy}
-                  onClick={() => setAvatar(null)}
+                  disabled={locked}
+                  onClick={() => setEdit({ ...edit, avatar: null })}
                 >
                   移除
                 </button>
@@ -236,8 +259,8 @@ export function ProfileSettings({
                 required
                 maxLength={60}
                 value={name}
-                disabled={busy}
-                onChange={(e) => setName(e.target.value)}
+                disabled={locked}
+                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
                 autoComplete="name"
               />
             </Field>
@@ -252,24 +275,22 @@ export function ProfileSettings({
                 autoCapitalize="none"
                 autoComplete="username"
                 value={username}
-                disabled={busy}
-                onChange={(e) => setUsername(e.target.value)}
+                disabled={locked}
+                onChange={(e) => setEdit({ ...edit, username: e.target.value })}
               />
               <p>限 3–30 个字符，可用英文字母、数字、点和下划线。字母会转为小写，账户标识不变。</p>
             </Field>
             <div className="ac-actions">
               <Button
-                nativeButton={false}
+                type="button"
                 variant="outline"
-                render={<a href="/account/overview" />}
+                disabled={locked || !changed}
+                onClick={cancel}
               >
                 取消
               </Button>
-              <Button
-                type="submit"
-                disabled={!name.trim() || busy || stale || !Object.keys(changes).length}
-              >
-                保存
+              <Button type="submit" disabled={!name.trim() || locked || !changed}>
+                {busy ? "处理中…" : "保存"}
               </Button>
             </div>
           </form>
@@ -289,7 +310,7 @@ export function ProfileSettings({
           </Panel>
           <Panel title="偏好设置">
             <div className="ac-rows">
-              <Appearance />
+              {appearance}
               <Row
                 icon={<Icon name="bell" />}
                 title="登录提醒"
@@ -307,7 +328,7 @@ export function ProfileSettings({
                 }
                 href={profile.mail && !profile.confirmed ? mailPath : undefined}
                 onClick={
-                  profile.mail && profile.confirmed && !busy && !stale
+                  profile.mail && profile.confirmed && !locked
                     ? () => save({ loginAlerts: !profile.loginAlerts })
                     : undefined
                 }

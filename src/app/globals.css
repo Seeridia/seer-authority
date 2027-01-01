@@ -43,6 +43,7 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-brand: var(--brand);
+  --color-app-icon: var(--app-icon);
   --color-brand-wash: var(--brand-wash);
   --color-surface: var(--surface);
   --color-subtle: var(--subtle);
@@ -100,8 +101,17 @@
   body {
     background: var(--background);
     color: var(--foreground);
-    font: 400 14px / 22px var(--font-sans);
+    font: var(--type-body);
     -webkit-font-smoothing: antialiased;
+  }
+  :is(h1, h2, h3, h4) {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :is(time, table, output) {
+    font-variant-numeric: tabular-nums;
   }
   button,
   a,
@@ -175,12 +185,10 @@
   background: currentColor;
   mask-image: url("/visuals/github.svg");
 }
-.seer-theme-button,
-.workspace-actions > [data-slot="button"] {
+.seer-theme-button {
   color: var(--muted-foreground);
 }
-.seer-theme-button svg,
-.workspace-actions > [data-slot="button"] svg {
+.seer-theme-button svg {
   width: 19px;
   height: 19px;
 }
@@ -216,7 +224,7 @@
   flex: 1;
   min-width: 0;
   height: 52px;
-  background: var(--background);
+  background: var(--card);
   border: 1px solid var(--input);
   border-radius: var(--radius);
   font: 500 22px / 1 var(--font-mono);

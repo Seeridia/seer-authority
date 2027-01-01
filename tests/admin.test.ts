@@ -3,14 +3,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
-import { groupsOf } from "@/server/access/rules";
+import { after, before, beforeEach, test } from "node:test";
+import { groupsOf, published } from "@/server/access/rules";
 import { record } from "@/server/admin/audit";
 import { catalog } from "@/server/admin/catalog";
 import { deliverCredentials } from "@/server/admin/delivery";
 import { createAuthority } from "@/server/authority";
 import { migrateDatabase } from "@/server/db/migrate";
-import { authorityAdmin, directoryGroup, outbox } from "@/server/db/schema";
+import { attempts, authorityAdmin, directoryGroup, outbox } from "@/server/db/schema";
 import { placeholderEmail } from "@/server/identity/address";
 import { privateHeaders } from "@/server/identity/private-session";
 import { testDatabase } from "./support/postgres";
@@ -81,6 +81,11 @@ before(async () => {
     { key: "report-managers", name: "Report managers" },
   ]);
 });
+// Requests without a gateway share one source limit. Keep retries within each case together.
+beforeEach(async () => {
+  await server.db.delete(attempts);
+});
+
 type Member = Awaited<ReturnType<typeof registerUser>>;
 async function operator(name: string, admin = true) {
   const user = await registerUser(server, name, { totp: true });
@@ -329,6 +334,7 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
     redirectUris: ["https://edit.example.test/auth/callback"],
   };
   for (const input of [
+    { ...body, iconPixels: Buffer.alloc(4096).toString("base64") },
     { ...restricted, application: "another-app" },
     {
       ...restricted,
@@ -594,7 +600,10 @@ test("V13/V22 · only an approved callback is registered, delivery read-back, re
       [job.operationId],
     );
     assert.equal((await request(admin, `operations/${job.operationId}`)).status, 404);
-    assert.equal((await (await request(admin, endpoint)).json()).lastRotationAt, null);
+    const handoff = await (await request(admin, endpoint)).json();
+    assert.equal(handoff.lastRotationAt, null);
+    assert.equal(handoff.requiresReadback, true);
+    assert.equal(handoff.credentialIssue, undefined);
     assert.equal((await check()).status, 200);
     await assert.rejects(deliver(job.operationId, path, "reconcile"));
     await assert.rejects(deliver(job.operationId, join(root, "retry.json"), "issue"));
@@ -759,6 +768,119 @@ test("V10 · membership write, read-back and revocation remain distinct from adm
   ).json();
   assert.equal(removal.items[0].resource, "report-managers");
 });
+for (const mode of ["default", "restricted"]) {
+  test(`V13 · preset drift during ${mode} delivery preserves the approval`, async (t) => {
+    const apps = server.catalog;
+    assert.ok(apps?.library);
+    const application = `news-${mode}`;
+    const callbacks = [`https://${application}.example.test/callback`];
+    const preset = { ...apps.library, callbacks };
+    apps[application] = preset;
+    t.after(() => {
+      delete apps[application];
+    });
+    t.mock.property(process, "env", {
+      ...process.env,
+      SEER_REGISTRATION_MODE: mode === "restricted" ? mode : "",
+      SEER_ALLOWED_CALLBACKS: JSON.stringify(apps),
+    });
+    const admin = await operator(`news${mode}`);
+    await open(admin);
+    const create = await authorize(admin, "clients", "POST", {
+      application,
+      name: "News",
+      redirectUris: callbacks,
+      scopes: preset.scopes,
+    });
+    const { clientId, operationId } = await (await create()).json();
+    const client = async () => (await request(admin, `clients/${clientId}`)).json();
+    const dir = await mkdtemp(join(await realpath(tmpdir()), "seer-preset-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const issue = () =>
+      deliverCredentials(server.db, operationId, join(dir, randomUUID()), "issue");
+    delete apps[application];
+    process.env.SEER_ALLOWED_CALLBACKS = JSON.stringify(apps);
+    const drift = await client();
+    assert.equal(drift.managed, false);
+    assert.equal(drift.configured, false);
+    assert.equal(drift.operationId, operationId);
+    if (mode === "restricted") {
+      await assert.rejects(issue(), /Approval invalidated/);
+      assert.equal(drift.credentialIssue, "registration_changed");
+      const setTarget = "update admin_operation set target=$1 where id=$2";
+      await database.pool.query(setTarget, [clientId, operationId]);
+      assert.equal((await client()).credentialIssue, "approval_changed");
+      await database.pool.query(setTarget, [application, operationId]);
+      apps[application] = preset;
+      process.env.SEER_ALLOWED_CALLBACKS = JSON.stringify(apps);
+      assert.equal((await client()).credentialIssue, undefined);
+    } else {
+      assert.equal(drift.credentialIssue, undefined);
+    }
+    assert.equal(await issue(), "delivered");
+  });
+}
+
+test("V13 · expired delivery needs operator recovery and a fresh approval", async (t) => {
+  const admin = await operator("expiredhandoff");
+  await open(admin);
+  const create = await authorize(admin, "clients", "POST", {
+    application: "journal",
+    name: "Journal",
+    redirectUris: ["https://journal.example.test/auth/callback"],
+    scopes: ["openid"],
+  });
+  const receipt = await (await create()).json();
+  const client = async () => (await request(admin, `clients/${receipt.clientId}`)).json();
+  assert.ok(Date.parse((await client()).approvalExpiresAt) > Date.now());
+  await database.pool.query(
+    "update admin_operation set expires_at=now()-interval '1 minute' where id=$1",
+    [receipt.operationId],
+  );
+  const expired = await client();
+  assert.equal(expired.credentialIssue, "approval_expired");
+  assert.equal(expired.delivery, "pending");
+  assert.equal(expired.canEnable, false);
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "seer-expired-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = join(dir, "expired.json");
+  await assert.rejects(
+    deliverCredentials(server.db, receipt.operationId, output, "issue"),
+    /Approval expired/,
+  );
+  assert.equal(
+    await deliverCredentials(server.db, receipt.operationId, output, "abandon"),
+    "abandoned",
+  );
+  const latest = await client();
+  assert.equal(latest.enabled, false);
+  assert.equal(latest.operationId, null);
+  assert.equal(latest.approvalExpiresAt, undefined);
+  assert.equal(latest.managed, true);
+  assert.equal(latest.delivery, "external");
+  assert.equal(latest.credentialIssue, "delivery_abandoned");
+  const reviewer = await operator("freshhandoff");
+  await open(reviewer);
+  const replacement = await authorize(
+    reviewer,
+    `clients/${receipt.clientId}/rotate-secret`,
+    "POST",
+    undefined,
+    latest.version,
+  );
+  const next = await (await replacement()).json();
+  assert.equal(next.delivery, "pending");
+  assert.notEqual(next.operationId, receipt.operationId);
+  assert.equal((await client()).credentialIssue, undefined);
+  assert.equal(
+    await deliverCredentials(server.db, next.operationId, join(dir, "replacement.json"), "issue"),
+    "delivered",
+  );
+  const delivered = await client();
+  assert.equal(delivered.delivery, "ready");
+  assert.equal(delivered.credentialIssue, undefined);
+});
+
 test("V13 · an approval cannot survive revocation and regrant of the administrator role", async (t) => {
   const admin = await operator("superseded");
   await open(admin);
@@ -772,11 +894,21 @@ test("V13 · an approval cannot survive revocation and regrant of the administra
   const before = await (await request(admin, `clients/${receipt.clientId}`)).json();
   assert.equal(before.operationId, receipt.operationId);
   assert.equal(before.requiresReadback, false);
+  const reviewer = await operator("handoffreview");
+  await open(reviewer);
+  const client = async () => (await request(reviewer, `clients/${receipt.clientId}`)).json();
   const dir = await mkdtemp(join(await realpath(tmpdir()), "seer-cancel-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const setDisabled = "update access_principal set disabled=$1 where user_id=$2";
+  await database.pool.query(setDisabled, [true, admin.id]);
+  assert.equal((await client()).credentialIssue, "approval_changed");
+  await database.pool.query(setDisabled, [false, admin.id]);
+  assert.equal((await client()).credentialIssue, undefined);
   await database.pool.query("delete from authority_admin where user_id=$1", [admin.id]);
+  assert.equal((await client()).credentialIssue, "approval_changed");
   await server.db.insert(authorityAdmin).values({ userId: admin.id });
   assert.equal((await request(admin, "clients")).status, 403);
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.equal((await client()).credentialIssue, "approval_changed");
   const output = join(dir, "never.json");
   await assert.rejects(deliverCredentials(server.db, receipt.operationId, output, "issue"));
   assert.equal((await stat(output)).size, 0);
@@ -788,6 +920,11 @@ test("V13 · an approval cannot survive revocation and regrant of the administra
     receipt.clientId,
   ]);
   assert.equal(state.rows[0].enabled, false);
+  const { items } = await (await request(reviewer, "clients")).json();
+  const abandoned = items.find((item: { id: string }) => item.id === receipt.clientId);
+  assert.equal(abandoned.managed, false);
+  assert.equal(abandoned.delivery, "external");
+  assert.equal(abandoned.credentialIssue, "delivery_abandoned");
 });
 
 test("V14 · a stale tab cannot apply a profile edit to another account or a replacement session", async () => {
@@ -840,6 +977,8 @@ test("V13 · a hand-off cannot follow an unapproved change to the stored client 
   await database.pool.query("update client_policy set version=version+1 where client_id=$1", [
     receipt.clientId,
   ]);
+  const superseded = await (await request(admin, `clients/${receipt.clientId}`)).json();
+  assert.equal(superseded.credentialIssue, "approval_changed");
   await assert.rejects(
     deliverCredentials(server.db, receipt.operationId, join(dir, "superseded.json"), "issue"),
     /Approval invalidated/,
@@ -860,6 +999,93 @@ const confirmed = (admin: Member, version?: number) => ({
   "idempotency-key": randomUUID(),
   "x-seer-confirm": `recent.${formContexts.get(admin)}`,
   ...(version ? { "if-match": `"${version}"` } : {}),
+});
+
+test("W16/S16 · the console can copy an icon into a separate, disabled environment at creation", async (t) => {
+  const admin = await operator("iconowner");
+  await open(admin);
+  const iconPixels = Buffer.alloc(4096, 128).toString("base64");
+  const body = {
+    application: "blog",
+    name: "Blog",
+    redirectUris: ["https://blog.example.test/callback"],
+    iconPixels,
+  };
+  const create = (input: object) => request(admin, "clients", "POST", input, confirmed(admin));
+  for (const invalid of [
+    null,
+    42,
+    "AAAA",
+    Buffer.alloc(4097).toString("base64"),
+    `${iconPixels.slice(0, -3)}B==`, // Same decoded bytes, non-canonical padding bits.
+  ]) {
+    assert.equal((await create({ ...body, iconPixels: invalid })).status, 400);
+  }
+  assert.equal((await create({ ...body, enabled: true })).status, 400);
+  const first = await create(body);
+  assert.equal(first.status, 201);
+  const original = `clients/${(await first.json()).clientId}`;
+  const production = await (await request(admin, original)).json();
+  assert.equal(production.iconPixels, iconPixels);
+
+  const staging = {
+    ...body,
+    environment: "staging",
+    redirectUris: ["https://staging.blog.example.test/callback"],
+    iconPixels: production.iconPixels,
+  };
+  const unconfirmed = await request(admin, "clients", "POST", staging, {
+    "idempotency-key": randomUUID(),
+  });
+  assert.equal((await unconfirmed.json()).code, "step_up_required");
+  const response = await create(staging);
+  assert.equal(response.status, 201);
+  const receipt = await response.json();
+  assert.equal(receipt.version, 1);
+  assert.equal(receipt.enabled, false);
+  assert.equal(receipt.delivery, "pending");
+  assert.ok(!("iconPixels" in receipt));
+  const endpoint = `clients/${receipt.clientId}`;
+  const read = async () => (await request(admin, endpoint)).json();
+  const pending = await read();
+  assert.equal(pending.iconPixels, iconPixels);
+  assert.equal(pending.version, 1);
+  assert.equal(pending.managed, true);
+  assert.equal(pending.configured, true);
+  assert.equal(pending.enabled, false);
+  const client = await database.pool.query(
+    "select disabled, client_secret is null as unissued from oauth_client where client_id=$1",
+    [receipt.clientId],
+  );
+  assert.deepEqual(client.rows[0], { disabled: true, unissued: true });
+  const { book } = await published(server.db);
+  const binding = book.apps.find((app) => app.clientId === receipt.clientId);
+  assert.equal(binding?.fallback, false);
+  assert.deepEqual(binding?.order, []);
+  const audit = await database.pool.query("select * from audit_event where operation_id=$1", [
+    receipt.operationId,
+  ]);
+  assert.ok(audit.rows.some((row) => row.action === "client.create"));
+  assert.ok(!JSON.stringify(audit.rows).includes(iconPixels));
+  const patch = (data: object) => request(admin, endpoint, "PATCH", data, confirmed(admin, 1));
+  assert.equal((await patch({ iconPixels: null })).status, 409);
+  assert.equal((await patch({ iconPixels, name: "Mixed" })).status, 400);
+
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "seer-icon-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.equal(
+    await deliverCredentials(server.db, receipt.operationId, join(dir, "app.json"), "issue"),
+    "delivered",
+  );
+  const ready = await read();
+  assert.equal(ready.iconPixels, iconPixels);
+  assert.equal(ready.version, 2);
+  assert.equal(ready.delivery, "ready");
+  assert.equal(ready.enabled, false);
+  const clear = await authorize(admin, endpoint, "PATCH", { iconPixels: null }, ready.version);
+  assert.equal((await clear()).status, 200);
+  assert.equal((await read()).iconPixels, null);
+  assert.deepEqual(await (await request(admin, original)).json(), production);
 });
 
 test("V13 · recent management proof allows confirmed configuration, never secret rotation", async (t) => {

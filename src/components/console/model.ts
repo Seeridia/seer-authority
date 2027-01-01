@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CredentialIssue } from "@/lib/management";
 
 export const nav = {
   overview: "概览",
@@ -122,6 +123,8 @@ export type Client = {
   enabled: boolean;
   version: number;
   operationId: string | null;
+  approvalExpiresAt?: string;
+  credentialIssue?: CredentialIssue;
   listed: boolean;
   requiresMfa: boolean;
   lastRotationAt: string | null;
@@ -143,6 +146,7 @@ export type Apps = {
 export type Command = {
   title: string;
   summary: string;
+  verificationTarget?: string;
   review?: ReactNode;
   accept?: string;
   back?: string;
@@ -314,6 +318,16 @@ export const scopeNames: Record<string, string> = {
 };
 export function short(value?: string | null) {
   return value && value.length > 16 ? `${value.slice(0, 7)}…${value.slice(-5)}` : value;
+}
+
+type NamedRecord = { id: string; name: string };
+
+// A name can identify multiple environments or independent copies of one policy.
+export function distinctLabel(item: NamedRecord, items: NamedRecord[]) {
+  const peers = items.filter((other) => other.name === item.name && other.id !== item.id);
+  if (!peers.length) return item.name;
+  const id = short(item.id);
+  return `${item.name} · ${peers.some((other) => short(other.id) === id) ? item.id : id}`;
 }
 
 export type Notifications = {

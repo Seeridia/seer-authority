@@ -1,8 +1,18 @@
 "use client";
 
-import { BookOpen, Eye, EyeOff, LockKeyhole, type LucideIcon, Mail, UserRound } from "lucide-react";
+import {
+  AppWindow,
+  BookOpen,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  type LucideIcon,
+  Mail,
+  UserRound,
+} from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
+import type { DisplayStep } from "@/server/provider/presentation";
 import { AppMark } from "./app-mark";
 import { Field, FieldDescription, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./ui/input-group";
@@ -83,26 +93,85 @@ export function UsernameField(props: Partial<Props>) {
   );
 }
 
+export type AuthApp = Pick<DisplayStep, "name" | "host" | "iconPixels">;
+
+export function AppTile({ app }: { app: AuthApp }) {
+  const Icon = app.name === "Blog" ? BookOpen : AppWindow;
+  return (
+    <span className="app-tile" aria-hidden="true">
+      {app.iconPixels ? <AppMark pixels={app.iconPixels} size={28} /> : <Icon strokeWidth={1.65} />}
+    </span>
+  );
+}
+
+export function RequestContext({ app }: { app: AuthApp }) {
+  return (
+    <span className="request-context">
+      <AppTile app={app} />
+      <span>
+        <bdi>{app.name}</bdi>
+        <bdi>{app.host}</bdi>
+      </span>
+    </span>
+  );
+}
+
+export function LoginHeading({
+  app,
+  title,
+  recent,
+}: {
+  app?: AuthApp;
+  title: string;
+  recent?: string;
+}) {
+  return (
+    <header className="auth-heading login-heading">
+      {app && <AppTile app={app} />}
+      <div>
+        <h1>
+          {title}
+          {app && (
+            <>
+              {" "}
+              <bdi>{app.name}</bdi>
+            </>
+          )}
+        </h1>
+        {app && <bdi className="request-host">{app.host}</bdi>}
+        {recent && (
+          <p className="last-method">
+            上次使用 <bdi>{recent}</bdi> 登录。
+          </p>
+        )}
+      </div>
+    </header>
+  );
+}
+
 export function AuthHeading({
   title,
   children,
-  mark,
+  app,
+  icon: Icon,
 }: {
-  title: string;
-  mark?: string | null;
+  title: ReactNode;
+  app?: AuthApp;
+  icon?: LucideIcon;
   children?: ReactNode;
 }) {
   return (
     <header className="auth-heading">
-      <h1>
-        {mark !== undefined &&
-          (mark ? (
-            <AppMark pixels={mark} size={28} />
-          ) : (
-            <BookOpen size={28} strokeWidth={1.6} aria-hidden="true" />
-          ))}
-        <span>{title}</span>
-      </h1>
+      {app ? (
+        <RequestContext app={app} />
+      ) : (
+        Icon && (
+          <span className="step-icon">
+            <Icon aria-hidden="true" strokeWidth={1.7} />
+          </span>
+        )
+      )}
+      <h1>{title}</h1>
       {children && <p>{children}</p>}
     </header>
   );

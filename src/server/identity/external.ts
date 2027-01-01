@@ -156,6 +156,16 @@ async function register(tx: Tx) {
   throw new Error("Username allocation unavailable");
 }
 
+async function validContext(tx: Tx, app: Identity, req: Request, data: RequestData) {
+  if (!(await sameBrowser(tx, app, req.headers, data))) return false;
+  const step = data.flow ? await loginStep(tx, app, req.headers, data.flow) : undefined;
+  return (
+    (!data.flow || !!step) &&
+    step?.clientId === data.clientId &&
+    data.version === (await connectionVersion(tx, app.settings, data.id, data.clientId))
+  );
+}
+
 async function resolve(
   tx: Tx,
   app: Identity,
@@ -165,14 +175,7 @@ async function resolve(
   subject: string,
   login?: string,
 ) {
-  if (!(await sameBrowser(tx, app, req.headers, data))) return denied();
-  const step = data.flow ? await loginStep(tx, app, req.headers, data.flow) : undefined;
-  if (
-    (data.flow && !step) ||
-    step?.clientId !== data.clientId ||
-    data.version !== (await connectionVersion(tx, app.settings, c.id, data.clientId))
-  )
-    return denied();
+  if (!(await validContext(tx, app, req, data))) return denied();
   const pending = data.linkTicket
     ? await pendingLink(tx, app, req.headers, data.linkTicket)
     : undefined;
@@ -238,6 +241,25 @@ export async function externalCallback(app: Identity, req: Request, id: string) 
   const { data } = proof;
   if (data.linkTicket) statusPage = "/sign-in/link";
   if (data.purpose === "test" && (!data.test || data.version !== c.revision)) return fail();
+  const reportFailure = async (stage: "identify" | "callback") => {
+    if (data.test) return finishTest(app, c, data.test, false, headers);
+    await record(app.db, {
+      action: "login",
+      decision: "denied",
+      reason: "external_failed",
+      resource: id,
+    });
+    // The external proof is spent. Only a still-bound login step can start a fresh attempt.
+    if (
+      stage === "identify" &&
+      data.purpose === "login" &&
+      data.flow &&
+      proof.expiresAt > new Date() &&
+      (await app.db.transaction((tx) => validContext(tx, app, req, data)))
+    )
+      return redirect(`/sign-in?flow=${data.flow}&failed=${data.id}`);
+    return fail();
+  };
   try {
     if (
       data.purpose !== "test" &&
@@ -259,7 +281,9 @@ export async function externalCallback(app: Identity, req: Request, id: string) 
       }
       return fail("cancel");
     }
-    const { id: subject, login, email } = await c.provider.identify(input.code, verifier, nonce);
+    const identity = await c.provider.identify(input.code, verifier, nonce).catch(() => undefined);
+    if (!identity) return reportFailure("identify");
+    const { id: subject, login, email } = identity;
     if (
       proof.expiresAt <= new Date() ||
       !subject ||
@@ -267,7 +291,7 @@ export async function externalCallback(app: Identity, req: Request, id: string) 
       /\p{Cc}/u.test(subject) ||
       (id === "github" && !/^[1-9]\d{0,19}$/.test(subject))
     )
-      throw new Error("Invalid identity");
+      return reportFailure("identify");
     if (data.test) return finishTest(app, c, data.test, true, headers);
     // Keep only a display hint in the short-lived confirmation. Email
     // never participates in identity matching or local verification.
@@ -279,13 +303,6 @@ export async function externalCallback(app: Identity, req: Request, id: string) 
     for (const line of result.headers.getSetCookie()) headers.append("set-cookie", line);
     return redirect(next.location);
   } catch {
-    if (data.test) return finishTest(app, c, data.test, false, headers);
-    await record(app.db, {
-      action: "login",
-      decision: "denied",
-      reason: "external_failed",
-      resource: id,
-    });
-    return fail();
+    return reportFailure("callback");
   }
 }

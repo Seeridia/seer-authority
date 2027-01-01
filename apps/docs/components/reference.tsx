@@ -9,16 +9,23 @@ import { Asset } from "./asset";
 import { Playground } from "./embedded-guide";
 import { Code } from "./code";
 import { CopyButton } from "./controls";
+import { selectedPair, pairForFront, pairId } from "@/lib/reading";
+import { keepPosition } from "./position";
+import { EmbeddedNotice } from "./stack-tabs";
 
-export function Embedded({ children, fallback }: { children: ReactNode; fallback?: string }) {
+export function Embedded({ lang, children, fallback }: { lang: Lang; children: ReactNode; fallback?: string }) {
   const { release } = useVersion();
-  return contracts[release].embedded ? children : fallback ? <p>SDK {release} · {fallback}</p> : null;
+  if (contracts[release].embedded) return children;
+  return fallback ? <p>SDK {release} · {fallback}</p> :
+    <div id="embedded-required" data-replaces="frame-handoff"><EmbeddedNotice lang={lang}/></div>;
 }
 
 export function ComponentDemo({ lang }: { lang: Lang }) {
   const zh = lang === "zh";
-  const { release } = useVersion();
-  const [front, setFront] = useState<Pair["front"]>("react");
+  const { release, filters, change } = useVersion();
+  const pair = selectedPair(filters);
+  const [preferred, setPreferred] = useState<Pair["front"]>("react");
+  const front = filters.pair && pair ? pair.front : preferred;
   const [phase, setPhase] = useState("idle");
   const states = {
     idle: zh ? "使用 SEER 登录" : "Sign in with SEER",
@@ -31,17 +38,15 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
     const requested = new URLSearchParams(location.search).get("frontend") ?? readPreference("seer-docs-component");
     if (requested && Object.hasOwn(frontends, requested)) {
       savePreference("seer-docs-component", requested);
-      setFront(requested as Pair["front"]);
+      setPreferred(requested as Pair["front"]);
     }
   }, []);
   const contract = contracts[release];
-  const [title, snippet] = frontend(front, lang, undefined, release, contract.embedded);
+  const [title, snippet] = frontend(front, lang, undefined, release, "embedded");
   const vue = front === "vue";
-  useEffect(() => {
-    if (vue && location.hash && location.hash !== "#example") document.querySelector(":target")?.scrollIntoView();
-  }, [vue]);
-  const buttonPreview = <div className="preview" id={contract.embedded?"button-preview":"preview"} data-section={zh ? "按钮状态" : "Button states"}>
-    <button className="sign" onClick={() => setPhase(phase === "idle" ? "waiting" : "idle")}>
+
+  const buttonPreview = <div className="preview" id={contract.embedded?"button-preview":"preview"} data-replaces={contract.embedded ? undefined : "button-preview"} data-section={zh ? "按钮状态" : "Button states"}>
+    <button type="button" className="sign" onClick={() => setPhase(phase === "idle" ? "waiting" : "idle")}>
       <Asset name="flower-button"/><span role="status">{states[phase as keyof typeof states]}</span>
     </button>
     <label>{frontends[front]}　/　{zh ? "简体中文" : "English"}
@@ -55,16 +60,13 @@ export function ComponentDemo({ lang }: { lang: Lang }) {
   return <div data-front={front}>
     <h1>{vue ? (zh ? "在 Vue 中使用登录按钮" : "Sign-in button for Vue") : front === "browser" ? "mountSignIn" : "SignInButton"}</h1>
 
-    {!vue && preview}
-    <div id="example" className="tabs" data-section={vue ? undefined : zh ? "示例" : "Example"}>
-      {(["react", "vue", "svelte", "browser"] as const).map(id => <button key={id} aria-pressed={front === id}
+    <div id="example" className="tabs" data-replaces="install register render" data-section={zh ? "示例" : "Example"}>
+      {(["react", "vue", "svelte", "browser"] as const).map(id => <button type="button" key={id} aria-pressed={front === id}
         onClick={() => {
-          const address = new URL(location.href);
-          address.searchParams.set("frontend", id);
-          if (address.hash) address.hash = "example";
-          history.replaceState(history.state, "", address);
+          if (!pair) return;
+          change({ pair: pairId(pairForFront(id, pair)), frontend: "", backend: "", status: "" });
           savePreference("seer-docs-component", id);
-          setFront(id); setPhase("idle");
+          setPreferred(id); setPhase("idle");
         }}>{frontends[id]}</button>)}
     </div>
     {vue && <>
@@ -78,9 +80,10 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
     {front === "browser" && <p>{zh ? "先放置容器" : "Create a mount point first"} <code>{'<div id="sign-in"></div>'}</code></p>}
     <Code lang={lang} id={vue ? "render" : undefined} section={vue ? (zh ? "渲染按钮" : "Render the button") : undefined}
       title={vue ? "App.vue" : title}>{snippet}</Code>
-    {vue && preview}
+    {preview}
     <h2 id="props">{zh ? "属性" : "Properties"}</h2>
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={zh ? "属性" : "Properties"}>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll wide tables. */}
+    <section className="table-wrap" tabIndex={0} aria-label={zh ? "属性" : "Properties"}>
       <table><thead><tr><th>{zh ? "名称" : "Name"}</th><th>{zh ? "默认值" : "Default"}</th><th>{zh ? "说明" : "Description"}</th></tr></thead>
         <tbody>{[
           ["mode", "redirect", contract.embedded
@@ -95,7 +98,7 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
           ["method", "—", zh ? "整页或弹窗登录可指定 github 或 passkey。" : "Optional github or passkey for redirect and popup."],
         ].map(([name, value, description]) => <tr key={name}><td>{name}</td><td>{value}</td><td>{description}</td></tr>)}</tbody>
       </table>
-    </div>
+    </section>
     <details className="evidence">
       <summary>{zh ? "查看类型定义" : "View type declarations"}</summary>
       <Code lang={lang} title="@seeridia/authority">{contract.login}</Code>
@@ -115,7 +118,11 @@ createApp(App).use(SeerAuth).mount('#app')`}</Code>
       <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/style.css'\nimport '@seeridia/authority/brand/button.css'"}</Code>
       <a href={sdk + "/tree/v" + release + "/packages/browser/brand"}>seer.svg · tokens.json <Asset name="open"/></a>
     </> : <p>{zh ? "此版本不含品牌资源。请切换到 SDK 0.1.4 或更高版本。" : "This version has no brand assets. Choose SDK 0.1.4 or later."}</p>}
-    {contract.visuals && <VisualLibrary zh={zh}/>}
+    {contract.visuals ? <VisualLibrary zh={zh}/> :
+      <p id="visuals-required" data-replaces="visuals">
+        {zh ? "此版本未提供主视觉。可在 SDK 版本菜单中选择 0.2.0 或更高版本查看。" :
+          "This release has no background assets. Choose SDK 0.2.0 or later in the version menu to view them."}
+      </p>}
   </div>;
 }
 
@@ -131,8 +138,8 @@ export function SessionExample({ lang }: { lang: Lang }) {
     <Code compact title="JavaScript" lang={lang}>{"const res = await fetch('/auth/session')\nconst session = await res.json()"}</Code>
     <h2 id="response">{zh ? "响应示例" : "Example response"}</h2>
     <div className="tabs">
-      <button aria-pressed={!guest} onClick={() => setGuest(false)}>200　{zh ? "已登录" : "Signed in"}</button>
-      <button aria-pressed={guest} onClick={() => setGuest(true)}>200　{zh ? "访客" : "Guest"}</button>
+      <button type="button" aria-pressed={!guest} onClick={() => setGuest(false)}>200　{zh ? "已登录" : "Signed in"}</button>
+      <button type="button" aria-pressed={guest} onClick={() => setGuest(true)}>200　{zh ? "访客" : "Guest"}</button>
     </div>
     <div aria-live="polite"><Code title="application/json" lang={lang}>{guest ? '{\n  "status": "anonymous"\n}' :
       '{\n  "status": "authenticated",\n  "user": { "id": "user_demo_01", "displayName": "River" }\n}'}</Code></div>
@@ -152,16 +159,20 @@ export function SessionExample({ lang }: { lang: Lang }) {
 function PreviewPackages({ lang, version }: { lang: Lang; version: PreviewVersion }) {
   const packages = useMemo(() => previewPackages(version), [version]);
   const zh = lang === "zh";
-  const [selected, setSelected] = useState<(typeof packages)[number] | undefined>(packages[0]);
+  const { filters } = useVersion();
+  const pair = selectedPair(filters);
+  const adapter = pair?.back === "next" || pair?.back === "nuxt" ? pair.back : pair?.front;
+  const initial = (filters.pair && packages.find(pkg => pkg.id === adapter)) || packages[0];
+  const [selected, setSelected] = useState<typeof initial | undefined>(initial);
   useEffect(() => {
     function sync() {
       const value = new URLSearchParams(location.search).get("package") ?? "";
-      setSelected(value ? packages.find(pkg => [pkg.id, pkg.name, pkg.spec, pkg.name.replace("@seeridia/", "")].includes(value)) : packages[0]);
+      setSelected(value ? packages.find(pkg => [pkg.id, pkg.name, pkg.spec, pkg.name.replace("@seeridia/", "")].includes(value)) : initial);
     }
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, [packages]);
+  }, [initial, packages]);
   const target = selected?.id === "mcp" ? "management/mcp" : ["management", "python"].includes(selected?.id ?? "")
     ? "management/sdk" : "quickstarts";
   return <div className="sdk-install" data-package={selected?.id}>
@@ -173,7 +184,9 @@ function PreviewPackages({ lang, version }: { lang: Lang; version: PreviewVersio
     {!selected && <p role="status">{zh ? `在 SDK ${version} 中找不到链接指定的包。请从下方列表中选择安装包。` : `The package in this link wasn’t found in SDK ${version}. Choose a package below.`}</p>}
     <label>{zh ? "选择安装包" : "Choose a package"}
       <select value={selected?.id ?? ""} onChange={event => {
-        const pkg = packages.find(item => item.id === event.target.value)!;
+        const pkg = packages.find(item => item.id === event.target.value);
+        if (!pkg) return;
+        keepPosition();
         setSelected(pkg);
         const address = new URL(location.href);
         address.searchParams.set("version", version);
@@ -198,13 +211,20 @@ function PreviewPackages({ lang, version }: { lang: Lang; version: PreviewVersio
 }
 
 export function Commands({ lang, name }: { lang: Lang; name: "browser" | "python" | "cli" | "download" | "pack" }) {
-  const { release } = useVersion();
+  const { release, filters } = useVersion();
   const zh = lang === "zh";
   const { frameworks, frontends, modes } = contracts[release];
-  const [framework, setFramework] = useState("express");
+  const pair = selectedPair(filters);
+  const [requested, setFramework] = useState("");
+  useEffect(() => {
+    if (name === "cli") setFramework(new URLSearchParams(location.search).get("framework") ?? "");
+  }, [name]);
+  const desired = requested || (filters.pair && pair?.back) || "express";
+  const framework = frameworks.find(id => id === desired) ?? "";
   const preview = isPreviewVersion(release);
   if (preview && name === "browser") return <PreviewPackages key={release} lang={lang} version={release}/>;
-  const front = framework === "next" ? "react" : framework === "nuxt" ? "vue" : "html";
+  const front = framework === "next" ? "react" : framework === "nuxt" ? "vue"
+    : filters.pair && pair?.back === framework && frontends.some(id => id === pair.front) ? pair.front : "html";
   const commands = {
     browser: `npm install --save-exact @seeridia/authority@${release}`,
     python: `${pythonInstall(release)}
@@ -220,10 +240,29 @@ npm ci --ignore-scripts
 npm run pack
 (cd dist && shasum -a 256 -c SHA256SUMS)`,
   };
+  const picker = name === "cli" && <label>{zh ? "初始化框架" : "Initial framework"}　<select data-framework value={framework} onChange={e => {
+    keepPosition();
+    const address = new URL(location.href);
+    address.searchParams.set("framework", e.target.value);
+    history.replaceState(history.state, "", address);
+    setFramework(e.target.value);
+  }}>
+    {!framework && <option disabled value="">{zh ? "请选择框架" : "Select a framework"}</option>}
+    {frameworks.map(id => <option key={id}>{id}</option>)}
+  </select></label>;
+  if (name === "cli" && !framework) return <>
+    <p className="notice" role="status">
+      {zh ? `SDK ${release} 的 CLI 不支持初始化当前框架。请从下方选择 CLI 模板，或按所选组合手动配置。` :
+        `The CLI for SDK ${release} cannot initialize this framework. Choose a template below or set up your selected pair manually.`}
+    </p>
+    {picker} <DocLink href={url(lang, "quickstarts") + "#install"}>{zh ? "手动接入" : "Manual setup"}</DocLink>
+  </>;
   return <>
-    {name === "cli" && <label>{zh ? "初始化框架" : "Initial framework"}　<select value={framework} onChange={e => setFramework(e.target.value)}>
-      {frameworks.map(id => <option key={id}>{id}</option>)}
-    </select></label>}
+    {picker}
+    {name === "browser" && !preview && <p className="notice">
+      {zh ? `SDK ${release} 仅展示浏览器包的安装命令。管理工具自 SDK 0.3.0 起单独提供，请在版本菜单中选择与服务端匹配的版本。` :
+        `SDK ${release} shows the browser installer here. For management tools, select a compatible release from SDK 0.3.0 onward in the version menu.`}
+    </p>}
     <Code lang={lang} title={"SDK " + release}>{commands[name]}</Code>
     {name === "cli" && frontends.length > 0 && <>
       <p>{zh ? "若要同时生成前端示例，给 init 添加 --frontend 和 --mode。同页登录示例如下。配置服务端环境后运行第二条命令。" :
@@ -269,8 +308,8 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
   }
   return <>
     <div className="tabs">
-      <button aria-pressed={!server} onClick={() => showAuthority(false)}>SDK</button>
-      <button aria-pressed={server} onClick={() => showAuthority(true)}>SEER Authority</button>
+      <button type="button" aria-pressed={!server} onClick={() => showAuthority(false)}>SDK</button>
+      <button type="button" aria-pressed={server} onClick={() => showAuthority(true)}>SEER Authority</button>
     </div>
     {server ? <>
       <h2 id="authority">SEER Authority {authorityVersion}</h2>
@@ -313,12 +352,12 @@ export function ReleaseNotes({ lang, children }: { lang: Lang; children: ReactNo
       <p>{zh ? "浏览器和框架按钮支持同页登录，Node.js 与 Python 后端负责确认本站会话。CLI 可生成前端示例并检查登录框配置。浏览器包新增八组横竖版 SVG。" :
         "Browser and framework buttons support embedded sign-in with Node.js and Python backends. The CLI generates frontend examples and checks frame settings. The browser package adds eight pairs of portrait and landscape SVGs."}</p>
       <p>{embeddedRequirement[lang]}</p>
-      {!contracts[release].embedded && <button className="inline" onClick={() => select("0.2.0")}>{zh ? "切换到 SDK 0.2.0" : "Switch to SDK 0.2.0"}</button>}
+      {!contracts[release].embedded && <button type="button" className="inline" onClick={() => select("0.2.0")}>{zh ? "切换到 SDK 0.2.0" : "Switch to SDK 0.2.0"}</button>}
       <DocLink href={url(lang, "identity") + "?version=0.2.0#availability"}>{zh ? "配置同页登录" : "Set up embedded sign-in"} <Asset name="open"/></DocLink>
       {releaseHeading("0.1.4")}
       <p>{zh ? "浏览器包增加官方花标、按钮样式与设计变量。原有登录方式和权限不变。" : "The browser package adds the SEER mark, button styles and tokens. Sign-in modes and access rules are unchanged."}</p>
       {contracts[release].brand ? <Code lang={lang} compact title="JavaScript">{"import '@seeridia/authority/brand/button.css'"}</Code> :
-        <button className="inline" onClick={() => select("0.1.4")}>{zh ? "切换到 SDK 0.1.4" : "Switch to SDK 0.1.4"}</button>}
+        <button type="button" className="inline" onClick={() => select("0.1.4")}>{zh ? "切换到 SDK 0.1.4" : "Switch to SDK 0.1.4"}</button>}
       <DocLink href={url(lang, "components") + "?version=0.1.4#brand"}>{zh ? "预览按钮与标志" : "Preview the button and mark"} <Asset name="open"/></DocLink>
       {releaseHeading("0.1.0")}
       <p>{zh ? "提供浏览器、Node.js、React、Vue、Svelte、Next.js、Nuxt 和 Python 示例。0.1.0 的 Python 包已通过全新环境安装。" : "Browser, Node.js, React, Vue, Svelte, Next.js, Nuxt and Python examples. The 0.1.0 Python package passed a clean install."}</p>
@@ -360,15 +399,15 @@ function VisualLibrary({ zh }: { zh: boolean }) {
   const title = zh ? name : english;
   const portraits = prefix + "/visuals/" + id;
   return <section className="visual-library">
-    <h2 id="visuals">{zh ? "主视觉" : "Backgrounds"}</h2>
+    <h2 id="visuals" data-replaces="visuals-required">{zh ? "主视觉" : "Backgrounds"}</h2>
     <p>{zh ? "每个主题有两种构图。竖版用于登录侧栏，横版用于页头和移动端。下载 SVG 即可使用。" :
       "Use the portrait artwork for the sign-in panel and the landscape version for banners and mobile layouts. Both are static SVGs."}</p>
-    <div className="visual-picker" role="group" aria-label={zh ? "选择主题" : "Choose artwork"}>
+    <fieldset className="visual-picker" aria-label={zh ? "选择主题" : "Choose artwork"}>
       {themes.map(([key, cn, en], index) => <button key={key} type="button" aria-pressed={index === selected}
         aria-label={key.toUpperCase() + " " + (zh ? cn : en)} onClick={() => select(index)}>
         <img src={prefix + "/visuals/" + key + "-wide.svg"} alt=""/>
       </button>)}
-    </div>
+    </fieldset>
     <div className="visual-sample" aria-live="polite">
       <strong>{id.toUpperCase()}　{title}</strong>
       <span><i style={{ backgroundColor: light }}/>{zh ? "浅色" : "Light"} {light}</span>

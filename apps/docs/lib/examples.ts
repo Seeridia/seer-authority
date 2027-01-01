@@ -95,9 +95,14 @@ export function install({ front, back }: Pair, source: PackageSource, enhanced =
 
 type Part = [title: string, code: string];
 
-export function frontend(front: Front, lang: Lang, back?: Back, version: SdkVersion = current, embedded = false): Part {
+export function guideMode(requested: string, version: SdkVersion) {
+  if (requested === "redirect") return "redirect";
+  return requested === "embedded" && contracts[version].embedded ? "embedded" : "";
+}
+
+export function frontend(front: Front, lang: Lang, back?: Back, version: SdkVersion = current, requestedMode = ""): Part {
   const api = contracts[version];
-  const mode = embedded && api.embedded ? "embedded" : "popup";
+  const mode = guideMode(requestedMode, version) || "popup";
   const locale = lang === "zh" ? "zh-CN" : "en";
   const css = "import '@seeridia/authority/style.css'" + (api.brand ? "\nimport '@seeridia/authority/brand/button.css'" : "");
   const source = back === "next" ? "next/client" : front;

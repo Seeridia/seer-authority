@@ -18,15 +18,26 @@ export default async function Page({ searchParams }: { searchParams: Query }) {
 
   const cancelled = result === "cancel";
   const occupied = result === "occupied";
+  const unavailable = result === "unavailable";
   return (
     <>
       <Status
-        title={cancelled ? "已取消授权" : occupied ? "平台账号已被关联" : "授权请求已失效"}
+        title={
+          cancelled
+            ? "已取消授权"
+            : occupied
+              ? "平台账号已被关联"
+              : unavailable
+                ? "暂时无法确认操作结果"
+                : "授权请求已失效"
+        }
         warning={!cancelled}
       >
-        {occupied
-          ? "这个平台账号已关联其他 SEER 账户。请换一个账号，或先在原账户中解除关联。"
-          : "如需继续，请从登录页或「登录与安全」重新发起操作。"}
+        {unavailable
+          ? "请稍后在「登录与安全」查看关联状态。如果没有生效，请重新发起操作。"
+          : occupied
+            ? "这个平台账号已关联其他 SEER 账户。请换一个账号，或先在原账户中解除关联。"
+            : "如需继续，请从登录页或「登录与安全」重新发起操作。"}
       </Status>
       <ReturnLink href="/account/security" label="返回登录与安全" />
       <ReturnLink />

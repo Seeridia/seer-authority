@@ -1,6 +1,14 @@
 "use client";
 import { ShieldCheck } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +39,7 @@ type Context = {
   execute: <T>(command: Direct<T>) => void;
   actionPending: boolean;
   message?: { text: string; reference?: string };
+  clearMessage: () => void;
 };
 const Context = createContext<Context | null>(null);
 export function useAdmin() {
@@ -103,20 +112,24 @@ function CheckTokenResult({ pending }: { pending: Pending }) {
 export function ActionProvider({
   admin,
   children,
-  onVerified,
-  onLogout,
+  onRecheck,
+  onEnd,
 }: {
   admin: Admin;
   children: ReactNode;
-  onVerified: (value: string | null) => void;
-  onLogout: () => void;
+  onRecheck: () => void;
+  onEnd: (reason: string) => void;
 }) {
   const [logoutError, setLogoutError] = useState("");
   async function logout() {
     try {
       await api("admin/session", { method: "DELETE" });
-      onLogout();
-    } catch {
+      onEnd("signed_out");
+    } catch (error) {
+      if (error instanceof ApiIssue && error.rejectsSession) {
+        onEnd(error.detail.code);
+        return;
+      }
       setLogoutError("退出结果尚未确认，请刷新后核对管理会话。");
     }
   }
@@ -148,6 +161,20 @@ export function ActionProvider({
         if (origin.isConnected) origin.focus({ preventScroll: true });
       });
   }
+  // Same-document navigation can change the selected client without unmounting this provider.
+  // Dismiss the original confirmation and never replay it against the new view.
+  const leaveConfirmation = useEffectEvent(() => {
+    const command = active.current;
+    if (!command || command.direct) return;
+    finish(false);
+    if (inFlight.current) {
+      notify({ text: "操作结果待核对。请查看原对象的操作记录，避免重复提交。" });
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("popstate", leaveConfirmation);
+    return () => window.removeEventListener("popstate", leaveConfirmation);
+  }, []);
   function cancel() {
     if (inFlight.current) return;
     if (unknownToken) {
@@ -215,9 +242,21 @@ export function ActionProvider({
     } catch (error) {
       if (active.current !== command) return;
       const issue = error instanceof ApiIssue ? error : new ApiIssue(0, { code: "unavailable" });
-      if (issue.detail.code === "step_up_required" && !fields) {
+      if (issue.rejectsSession) {
+        onEnd(issue.detail.code);
+        return;
+      }
+      const { detail } = issue;
+      if (
+        detail.code === "step_up_required" &&
+        !fields &&
+        "challenge" in detail &&
+        typeof detail.challenge === "string" &&
+        "expiresAt" in detail &&
+        typeof detail.expiresAt === "string"
+      ) {
         setCurrent(command);
-        setProof(issue.detail as unknown as Proof);
+        setProof({ challenge: detail.challenge, expiresAt: detail.expiresAt });
       } else if (
         proving &&
         ["invalid_code", "challenge_expired", "rate_limited"].includes(issue.detail.code)
@@ -244,18 +283,13 @@ export function ActionProvider({
     } finally {
       inFlight.current = false;
       lock(false);
+      if (active.current !== command && !direct) refresh();
     }
     if (active.current !== command) return;
     finish(!direct);
     // Token actions always use fresh proof and never advance the routine
     // verification window. Do not make their one-time reveal depend on a GET.
-    if (fields && command.path.split("/")[0] !== "tokens")
-      void api<Admin>("admin/session")
-        .then((session) => {
-          if (session.formContext === admin.formContext) onVerified(session.verifiedAt);
-          else onLogout();
-        })
-        .catch(onLogout);
+    if (fields && command.path.split("/")[0] !== "tokens") onRecheck();
     // One-time responses belong only to the page that requested them.
     if (direct) {
       direct.onSuccess(answer);
@@ -274,9 +308,6 @@ export function ActionProvider({
   const unknown = error && (error.status === 0 || error.status >= 500);
   const unknownToken = unknown && current?.direct && current.path.split("/")[0] === "tokens";
   const conflict = error?.status === 412 || error?.status === 409;
-  const changed = error?.detail.code === "admin_session_changed";
-  const expired =
-    changed || error?.detail.code === "admin_session_required" || error?.status === 401;
   return (
     <Context.Provider
       value={{
@@ -287,6 +318,7 @@ export function ActionProvider({
         actionPending: busy || !!current,
         refresh,
         message,
+        clearMessage: () => notify(undefined),
         logout,
         logoutError,
       }}
@@ -321,6 +353,11 @@ export function ActionProvider({
               {proof && !current?.direct
                 ? `${current?.title} ${current?.summary}`
                 : current?.summary}
+              {proof && current?.verificationTarget && (
+                <span className="mt-2 block wrap-anywhere font-medium text-foreground">
+                  {current.verificationTarget}
+                </span>
+              )}
             </DialogDescription>
           </DialogHeader>
           {unknownToken && current ? (
@@ -342,6 +379,7 @@ export function ActionProvider({
               expiresAt={Date.parse(proof.expiresAt)}
               accept={current.direct ? (current.accept ?? "验证并确认") : "验证并确认"}
               cancel={cancel}
+              onSessionLost={onEnd}
               onVerify={(fields) => submit(current, fields)}
             />
           ) : (
@@ -349,8 +387,7 @@ export function ActionProvider({
               className="grid gap-5"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (current && !unknown && !conflict && !expired && !current.direct)
-                  void submit(current);
+                if (current && !unknown && !conflict && !current.direct) void submit(current);
               }}
             >
               {current?.review}
@@ -371,10 +408,6 @@ export function ActionProvider({
                 {unknown ? (
                   <Button nativeButton={false} render={<a href="/admin/deliveries" />}>
                     检查操作与通知
-                  </Button>
-                ) : expired ? (
-                  <Button type="button" onClick={() => location.reload()}>
-                    {changed ? "刷新页面" : "重新验证"}
                   </Button>
                 ) : conflict ? (
                   <Button

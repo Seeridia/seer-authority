@@ -3,14 +3,31 @@ title: 排查登录问题
 description: 先看请求失败在哪一步。不要复制密钥、验证码、令牌或完整回调参数。
 ---
 
+<div className="task-links">
+
+- [回调不匹配](#callback)
+- [同页登录框未打开](#frame-check)
+- [登录后仍是访客](#session-check)
+- [拒绝或待审核](#拒绝或待审核)
+- [安装失败](#包无法安装)
+- [服务不可用](#验证或部署不可用)
+
+</div>
+
 <h2 id="callback"><span className="error-code">invalid_request</span> 回调地址不一致</h2>
 
 检查客户端是否启用。回调地址需完全匹配。以下请求在路径末尾多了斜杠。
 
 ```text
-登记    https://blog.example.org/auth/callback
-请求    https://blog.example.org/auth/callback/
+登记    https://blog.example.com/auth/callback
+请求    https://blog.example.com/auth/callback/
 ```
+
+先在[应用登记](/manage#register-app)核对 Blog 所在环境，再比对授权请求中的 `redirect_uri`、服务端的 `SEER_APP_URL` 和挂载路径。修正后重新发起登录。上游 GitHub、Google 的回调指向身份中心，不能填成 Blog 的回调。
+
+## 按结果定位 [#session-check]
+
+从 Blog 的同一来源请求 [`GET /auth/session`](/reference#response)。若返回网页或 404，先检查[同源代理](/quickstarts#配置同源代理)。返回 200 时再看 `status`。只有 `authenticated` 才表明本站会话已建立。
 
 | 情况 | 排查方法 |
 | --- | --- |
@@ -41,6 +58,12 @@ FastAPI 安装失败时，确认使用 Python 3.11+，给 `'seer-authority[fasta
 ## 同源接口返回 400 或 403
 
 `invalid_origin` 时比较浏览器发送的 Origin 和 `SEER_APP_URL`，不要在反代层伪造 Origin。若 FastAPI 在读取会话时就返回 `400 invalid_request`，核对受信代理传入的 Host、协议和路径。确认应用能看到对外的 HTTPS 地址。重新访问 `/auth/session`，未登录应返回 `200` 和 `anonymous`。
+
+## 同页登录框未打开 [#frame-check]
+
+1. 确认前后端 SDK 版本一致，均支持[同页登录](/embedded)。若版本没有该模式，在[快速开始](/quickstarts#configure)先用弹窗登录。
+2. 在接入配置核对网站来源（如 `https://blog.example.com`），不带路径。服务端的 `SEER_FRAME_ORIGIN` 指向[独立登录框域名](/self-host#embedded-host)。核对公网、私网入口与嵌入许可。
+3. 重新加载服务端配置，在 Blog 发起一次新登录。关闭登录框应留在原页面，成功后[重新读取会话](/reference#response)，再继续用户的操作。
 
 ## 回来后仍是匿名
 

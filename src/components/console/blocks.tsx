@@ -1,8 +1,10 @@
 "use client";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useResource } from "@/components/workspace";
 import { type Application, type Book, effective, type Subject, type TestCase } from "@/lib/policy";
+import { useCopy } from "./copy";
+import copyStyles from "./copy.module.css";
 import { useAdmin } from "./proof";
 
 export type UserRow = Subject & { username: string | null; version: number };
@@ -151,27 +153,19 @@ export function TableList({
     </div>
   );
 }
-export function CopyValue({ value }: { value: string }) {
-  const [copied, set] = useState("");
+export function CopyValue({ value, label = "复制" }: { value: string; label?: string }) {
+  const clipboard = useCopy();
+  const { status } = clipboard;
   return (
-    <div className="sa-code">
-      <code>{value}</code>
-      <button
-        type="button"
-        aria-label="复制"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value);
-            set("已复制");
-          } catch {
-            set("复制失败，请手动复制");
-          }
-          setTimeout(() => set(""), 1800);
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-        {copied}
+    <div className={`sa-code ${copyStyles.row}`}>
+      <code key={value} ref={clipboard.target}>
+        {value}
+      </code>
+      <button type="button" aria-label={label} title={label} onClick={clipboard.copy}>
+        {status && !status.failed ? <Check /> : <Copy />}
+        {status?.failed ? "重试" : <span role="status">{status?.message}</span>}
       </button>
+      {status?.failed && clipboard.feedback}
     </div>
   );
 }
@@ -220,31 +214,58 @@ export function Picker({
   change: (v: string[]) => void;
 }) {
   const [query, search] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const term = query.trim().toLowerCase();
+  const matches = term
+    ? items.filter((x) => (x.name + " " + x.id).toLowerCase().includes(term))
+    : items;
+  const selected = new Set(value);
+  const hidden = term ? selected.size - matches.filter((x) => selected.has(x.id)).length : 0;
   return (
     <div className="sa-picker">
-      {items.length > 6 && (
-        <input
-          type="search"
-          placeholder="搜索名称或标识"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+      {(items.length > 6 || query) && (
+        <>
+          <input
+            type="search"
+            ref={field}
+            placeholder="搜索名称或标识"
+            aria-label="搜索名称或标识"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <p className="sa-picker-summary">
+            <span role="status">
+              {term && (matches.length ? `匹配 ${matches.length} 项 · ` : "没有匹配项 · ")}
+              已选 {selected.size} 项{hidden > 0 && `，其中 ${hidden} 项未显示`}
+            </span>
+            {query && (
+              <button
+                type="button"
+                className="adm-link"
+                onClick={() => {
+                  search("");
+                  field.current?.focus();
+                }}
+              >
+                清除搜索
+              </button>
+            )}
+          </p>
+        </>
       )}
       <div>
-        {items
-          .filter((x) => (x.name + " " + x.id).toLowerCase().includes(query.trim().toLowerCase()))
-          .map((x) => (
-            <label key={x.id}>
-              <input
-                type="checkbox"
-                checked={value.includes(x.id)}
-                onChange={(e) =>
-                  change(e.target.checked ? [...value, x.id] : value.filter((v) => v !== x.id))
-                }
-              />
-              {x.name}
-            </label>
-          ))}
+        {matches.map((x) => (
+          <label key={x.id}>
+            <input
+              type="checkbox"
+              checked={selected.has(x.id)}
+              onChange={(e) =>
+                change(e.target.checked ? [...value, x.id] : value.filter((v) => v !== x.id))
+              }
+            />
+            {x.name}
+          </label>
+        ))}
         {!items.length && <small>暂无可选项</small>}
       </div>
     </div>

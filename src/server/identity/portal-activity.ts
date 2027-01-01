@@ -1,5 +1,6 @@
-import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { ActivitySummary } from "@/lib/portal";
 import type { Tx } from "../access/eligibility";
 import { oauthClient } from "../db/auth-schema";
 import { portalEvent } from "../db/portal-schema";
@@ -40,6 +41,7 @@ const summaries = {
 } as const;
 
 const filter = z.strictObject({
+  days: z.enum(["7", "14", "30"]).optional(),
   result: z.enum(["allowed", "denied"]).optional(),
   category: z.enum(["login", "security", "applications"]).optional(),
   method: z
@@ -73,8 +75,8 @@ const categories = {
 export async function accountActivity(tx: Tx, owner: string, params: URLSearchParams) {
   const parsed = filter.safeParse(Object.fromEntries(params));
   if (!parsed.success || new Set(params.keys()).size !== params.size) return;
-  const { result, method, before, category } = parsed.data;
-  const time = new Date(Date.now() - 30 * 86400_000);
+  const { days, result, method, before, category } = parsed.data;
+  const time = new Date(Date.now() - Number(days ?? "30") * 86_400_000);
   const selected = and(
     or(eq(log.actor, owner), and(eq(log.action, "login"), eq(log.target, owner))),
     inArray(log.action, category ? categories[category] : kinds),
@@ -164,5 +166,25 @@ export async function accountActivity(tx: Tx, owner: string, params: URLSearchPa
         createdAt,
       };
     });
-  return { items, next: rows.length > 20 ? items.at(-1)?.id : null };
+  const page = { items, next: rows.length > 20 ? items.at(-1)?.id : null };
+  // Only the full activity view requests a time window. Keep the home feed cheap.
+  if (!days) return page;
+  const totals = await tx
+    .select({ action: log.action, total: count() })
+    .from(log)
+    .where(selected)
+    .groupBy(log.action);
+  const summary: ActivitySummary = { login: 0, applications: 0, account: 0, logout: 0 };
+  for (const { action, total } of totals) {
+    if (action === "login") summary.login += total;
+    else if (
+      action === "application.logout" ||
+      action === "signout" ||
+      action.startsWith("session.")
+    )
+      summary.logout += total;
+    else if (applications.includes(action)) summary.applications += total;
+    else summary.account += total;
+  }
+  return { ...page, summary };
 }
