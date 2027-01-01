@@ -579,12 +579,14 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
     await expect(main.locator('a[href="https://github.com/Seeridia/seer-sdk/releases/tag/v0.5.0"]')).toHaveCount(1);
     await expect(main.locator('a[href="https://pypi.org/project/seer-authority/0.5.0/"]')).toHaveCount(1);
     await main.getByRole("button", { name: "SEER Authority" }).click();
-    await expect(main.locator("#authority")).toHaveText("SEER Authority 0.3.0");
-    await expect(page.locator("footer")).toContainText("SEER Authority v0.3.0");
-    await expect(main.locator("#authority + p")).toContainText(/GitHub.*Google.*OIDC.*QQ/);
+    await expect(main.locator("#authority")).toHaveText("SEER Authority 0.4.0");
+    await expect(page.locator("footer")).toContainText("SEER Authority v0.4.0");
+    await expect(main.locator("#authority + p")).toContainText(lang ? "logout receipts" : "退出回执");
+    await expect(main).toContainText(lang ? "No new database migration" : "本版没有新增数据库迁移");
+    await expect(main).toContainText(/GitHub.*Google.*OIDC.*QQ/);
     await expect(main).toContainText("0016");
     await expect(main).toContainText(/0\.5\.0.*getConnections\(\).*(开发版|development SDKs)/);
-    for (const tag of ["v0.3.0", "v0.2.1", "v0.2.0", "v0.1.0"]) {
+    for (const tag of ["v0.4.0", "v0.3.0", "v0.2.1", "v0.2.0", "v0.1.0"]) {
       await expect(main.locator(`a[href="https://github.com/Seeridia/seer-authority/releases/tag/${tag}"]`)).toHaveCount(1);
     }
     await page.goto(lang + "manage/");
@@ -595,15 +597,15 @@ test("published SDK channels, exact CLI, local lab and Spring instructions in bo
       await expect(admin).toContainText(term);
     }
     await expect(admin.locator('a[href$="/verification/#security-keys"]')).toHaveCount(1);
-    await expect(main).toContainText("git clone --branch v0.3.0 --depth 1 https://github.com/Seeridia/seer-authority.git");
+    await expect(main).toContainText("git clone --branch v0.4.0 --depth 1 https://github.com/Seeridia/seer-authority.git");
     await expect(main.locator("#embedded-host + .callout")).toContainText(/v0\.2\.0.*SDK 0\.2\.0.*v0\.1\.0/);
     await expect(main.locator('a[href$="/seer-authority/tree/v0.1.0"]')).toHaveCount(1);
     await expect(main).toContainText("SEER_PRIVATE_FRAME_ORIGIN=https://login-private.example.com");
     await expect(main).toContainText("SEER_FRAME_ORIGIN=https://login-private.example.com");
-    await expect(main).toContainText("releases/download/v0.3.0");
+    await expect(main).toContainText("releases/download/v0.4.0");
     await expect(main).toContainText("ghcr.io/seeridia/seer-authority-oss-jobs");
     for (const asset of ["release.json", "SHA256SUMS"]) {
-      await expect(main).toContainText("gh attestation verify " + asset + " --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners");
+      await expect(main).toContainText("gh attestation verify " + asset + " --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners");
     }
     await expect(main).toContainText("docker load --input dist/authority/seer-authority-linux-amd64.tar.gz");
     await expect(main).toContainText("cat dist/authority/offline.env >> deploy/.env");
@@ -644,6 +646,7 @@ test("Authority connections and development-only SDK features in both languages"
     await expect(main).toContainText(lang ? "QQ is reserved and cannot be enabled" : "QQ 仅预留，无法启用");
     await expect(main).toContainText(/migrate.*0016.*grants/);
     await expect(main).toContainText("Migration blocked. 0016");
+    await expect(main).toContainText(/v0\.3\.0.*v0\.4\.0.*X-Seer-Release.*releaseId/);
     await page.goto(lang + "identity/");
     await expect(main).toContainText("Authority v0.3.0");
     await page.goto(lang + "sdk/");

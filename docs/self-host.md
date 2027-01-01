@@ -1,12 +1,14 @@
 # SEER Authority 单机自托管
 
-以下镜像安装步骤使用 [v0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
+以下镜像安装步骤使用 [v0.4.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0) 和同标签的部署文件。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 请配套使用 `v0.1.0` 标签，不支持同页登录，也没有新版的来源证明。
 
 此方案在一台 Linux 主机上运行一个 Web 实例、独立 TLS 网关和 PostgreSQL 17。新实例没有预置账号或默认管理员。无需外部提供方即可启动和检查 OIDC。**从空库完成首管引导需要能收到验证邮件**，请提前准备支持隐式 TLS 的 SMTP 账号。
 
 以下命令从仓库根目录在同一个 Bash 会话执行。使用非 root 用户，安装 Node.js 24、OpenSSL 3 或更高版本、带 BuildKit 的 Docker Engine 25+ 和 Compose 2.24+。使用常规 Linux Docker UID 映射。运行用户需要能访问 Docker，同时应当独占部署目录。Docker 管理权也意味着可以读取部署秘密。
 
-**从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时**，跳过初始化，先按第 5 节备份并在隔离环境演练。用 v0.3.0 的部署文件和镜像执行迁移 `0016` 及配套的 `grants` 授权任务。升级前未完成的第三方授权需要重新发起。
+**从 [v0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) 升级时**，先备份并保留现有配置和数据卷，跳过初始化。使用 v0.4.0 的部署文件和配套镜像，同时更新 Web 和网关。本版没有新增数据库迁移或权限变更。
+
+**从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时**，跳过初始化，先按第 5 节备份并在隔离环境演练。用 v0.4.0 的部署文件和镜像执行迁移 `0016` 及配套的 `grants` 授权任务。升级前未完成的第三方授权需要重新发起。
 
 ## 1. 初始化与启动
 
@@ -126,7 +128,7 @@ authority_compose up -d --no-build --force-recreate --wait web edge
 
 ### 第三方登录连接
 
-Authority v0.3.0 保留原有 GitHub 凭据、回调地址和账户绑定。凭据齐全且未保存过策略时，GitHub 仍默认启用。新建的 Google 和通用 OIDC 连接默认关闭，管理员测试通过后可按应用启用。
+从 Authority v0.3.0 起，系统保留原有 GitHub 凭据、回调地址和账户绑定。凭据齐全且未保存过策略时，GitHub 仍默认启用。新建的 Google 和通用 OIDC 连接默认关闭，管理员测试通过后可按应用启用。
 
 [迁移 `0016`](../drizzle/0016_connection_policy.sql) 会先核对既有绑定与占位邮箱。若出现 `Migration blocked. 0016`，保留统计数量和 `ref`，在隔离副本检查重复归属、无效身份和占位邮箱。核实归属并修复后再迁移，不要删除绑定或按邮箱合并用户。
 

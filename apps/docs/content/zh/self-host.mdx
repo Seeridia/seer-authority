@@ -18,12 +18,12 @@ description: 在 Linux AMD64 部署单机实例，验证网关、配置邮件并
 
 ## 初始化新实例
 
-以下命令用于 Linux AMD64 上的 [v0.3.0 发行版](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0)。如需从源码构建，按[仓库自托管指南](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md)操作。
+以下命令用于 Linux AMD64 上的 [v0.4.0 发行版](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0)。如需从源码构建，按[仓库自托管指南](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md)操作。
 
 使用非 root 用户，准备 Node.js 24、OpenSSL 3、Docker Engine 25+ 和 Compose 2.24+。从空目录开始，将示例地址替换为自己控制的 HTTPS 来源，不含路径或尾斜杠。服务入口默认使用 `access.` 加公开主机名。初始化生成 `deploy/.env` 和私有的 `deploy/.state/`，已有配置时会拒绝覆盖。
 
 ```bash
-git clone --branch v0.3.0 --depth 1 https://github.com/Seeridia/seer-authority.git
+git clone --branch v0.4.0 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
 docker compose -f deploy/compose.yaml --env-file deploy/.env config --quiet
@@ -38,14 +38,14 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env config --quiet
 ```bash
 (
   set -eu
-  base=https://github.com/Seeridia/seer-authority/releases/download/v0.3.0
+  base=https://github.com/Seeridia/seer-authority/releases/download/v0.4.0
   mkdir -p dist/authority
   cd dist/authority
   for file in release.json SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
     curl -fLsS "$base/$file" -o "$file"
   done
-  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
-  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
+  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
+  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
   sha256sum -c SHA256SUMS
 )
 ```
@@ -153,7 +153,7 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --
 
 ## 第三方登录连接 [#upstream-connections]
 
-Authority v0.3.0 保留原有 GitHub 凭据、回调地址和账户绑定。凭据齐全且未保存过策略时，GitHub 仍默认启用。新建的 Google 和通用 OIDC 连接默认关闭，管理员测试通过后可按应用启用。
+从 Authority v0.3.0 起，系统保留原有 GitHub 凭据、回调地址和账户绑定。凭据齐全且未保存过策略时，GitHub 仍默认启用。新建的 Google 和通用 OIDC 连接默认关闭，管理员测试通过后可按应用启用。
 
 迁移 `0016` 会先核对既有绑定与占位邮箱。若出现 `Migration blocked. 0016`，保留统计数量和 `ref`，在隔离副本检查重复归属、无效身份和占位邮箱。核实归属并修复后再迁移，不要删除绑定或按邮箱合并用户。
 
@@ -213,9 +213,11 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --no-build --
 
 ## 升级与恢复
 
-从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，先阅读[更新日志](/releases#authority)，备份配置、密钥和数据库，在隔离环境演练升级。保留现有配置和数据卷，跳过初始化。
+先阅读[更新日志](/releases#authority)，备份配置、密钥和数据库，在隔离环境演练升级。保留现有配置和数据卷，跳过初始化。
 
-使用 v0.3.0 的部署文件和镜像，确认 `migrate` 完成迁移 `0016`，随后 `grants` 成功应用配套的数据库权限。升级前未完成的第三方授权需要重新发起。回滚时成套恢复兼容的应用与数据版本。
+从 [v0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) 升级时，使用 v0.4.0 的部署文件和配套镜像，同时更新 Web 和网关。本版没有新增数据库迁移或权限变更。打开登录页，确认响应头 `X-Seer-Release` 与 `release.json` 的 `releaseId` 一致。若不一致，请核对两个容器的镜像摘要。
+
+从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，使用 v0.4.0 的部署文件和镜像，确认 `migrate` 完成迁移 `0016`，随后 `grants` 成功应用配套的数据库权限。升级前未完成的第三方授权需要重新发起。回滚时成套恢复兼容的应用与数据版本。
 
 ## 备份与恢复演练
 

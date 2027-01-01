@@ -18,12 +18,12 @@ A single host runs Web, the TLS gateway and PostgreSQL 17. New instances have no
 
 ## Initialize a new instance
 
-These commands target the [v0.3.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) on Linux AMD64. To build from source, follow the [repository guide](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md).
+These commands target the [v0.4.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0) on Linux AMD64. To build from source, follow the [repository guide](https://github.com/Seeridia/seer-authority/blob/main/docs/self-host.md).
 
 Use an unprivileged account with Node.js 24, OpenSSL 3, Docker Engine 25+ and Compose 2.24+. Start in an empty directory. Replace the example with an HTTPS origin you control, without a path or trailing slash. The service hostname defaults to the public host prefixed with `access.`. Setup creates `deploy/.env` and private `deploy/.state/` and refuses to overwrite existing state.
 
 ```bash
-git clone --branch v0.3.0 --depth 1 https://github.com/Seeridia/seer-authority.git
+git clone --branch v0.4.0 --depth 1 https://github.com/Seeridia/seer-authority.git
 cd seer-authority
 node deploy/setup.mjs --origin https://id.example.com
 docker compose -f deploy/compose.yaml --env-file deploy/.env config --quiet
@@ -38,14 +38,14 @@ Run from the repository root with `curl`, `sha256sum` and an authenticated, read
 ```bash
 (
   set -eu
-  base=https://github.com/Seeridia/seer-authority/releases/download/v0.3.0
+  base=https://github.com/Seeridia/seer-authority/releases/download/v0.4.0
   mkdir -p dist/authority
   cd dist/authority
   for file in release.json SHA256SUMS images.env offline.env seer-authority-linux-amd64.tar.gz; do
     curl -fLsS "$base/$file" -o "$file"
   done
-  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
-  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
+  gh attestation verify release.json --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
+  gh attestation verify SHA256SUMS --repo Seeridia/seer-authority --signer-workflow Seeridia/seer-authority/.github/workflows/images.yml --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
   sha256sum -c SHA256SUMS
 )
 ```
@@ -153,7 +153,7 @@ Each application backend sets only `SEER_FRAME_ORIGIN` to the one selected origi
 
 ## Third-party sign-in connections [#upstream-connections]
 
-Authority v0.3.0 preserves existing GitHub credentials, callback URLs and account links. GitHub stays enabled by default when both credentials are present and no policy has been saved. New Google and generic OIDC connections start disabled. After a successful test, administrators can enable them for selected applications.
+Starting with Authority v0.3.0, existing GitHub credentials, callback URLs and account links carry over. GitHub stays enabled by default when both credentials are present and no policy has been saved. New Google and generic OIDC connections start disabled. After a successful test, administrators can enable them for selected applications.
 
 Migration `0016` checks bindings and placeholder addresses before writing changes. If you see `Migration blocked. 0016`, keep the counts and `ref`. Review duplicate ownership, invalid identities and placeholder addresses on an isolated copy. Confirm ownership and repair the records before retrying. Avoid deleting bindings or merging users by email.
 
@@ -213,9 +213,11 @@ Restricted mode allows one production app per identifier. Only the private conso
 
 ## Upgrade and recovery
 
-Before upgrading from [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) or earlier, read the [changelog](/releases#authority). Back up the configuration, keys and database. Rehearse the upgrade in isolation. Keep the existing configuration and data volume and skip initialization.
+Read the [changelog](/releases#authority). Back up the configuration, keys and database. Rehearse the upgrade in isolation. Keep the existing configuration and data volume and skip initialization.
 
-Use the v0.3.0 deployment files and images. Confirm that `migrate` applies migration `0016` and that `grants` then applies the matching database permissions. Restart any unfinished external authorization after the upgrade. To roll back, restore compatible app and data versions together.
+From [v0.3.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0), update the web and gateway together with the v0.4.0 deployment files and matching images. This release adds no database migrations or grant changes. Open the sign-in page and compare the `X-Seer-Release` response header with `releaseId` in `release.json`. If they differ, check both containers’ image digests.
+
+From [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) or earlier, use the v0.4.0 deployment files and images. Confirm that `migrate` applies migration `0016` and that `grants` then applies the matching database permissions. Restart any unfinished external authorization after the upgrade. To roll back, restore compatible app and data versions together.
 
 ## Rehearse backup and recovery
 

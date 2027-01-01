@@ -22,7 +22,9 @@ Use the opened browser. Start a draft, sign in using the prefilled test identity
 
 ## Self-host and connect a site
 
-For Linux AMD64, use the [v0.3.0 images](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0) with the matching Git tag. [Verify the attestations and checksums](docs/images.md) before [installing from GHCR or the offline archive](https://authority-docs.seeridia.top/en/self-host/). The [historical v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) lacks embedded sign-in and these attestations.
+For Linux AMD64, use the [v0.4.0 images](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0) with the matching Git tag. [Verify the attestations and checksums](docs/images.md) before [installing from GHCR or the offline archive](https://authority-docs.seeridia.top/en/self-host/). The [historical v0.1.0 release](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) lacks embedded sign-in and these attestations.
+
+From v0.3.0, update the web and gateway together. No new database migration or SDK upgrade is required.
 
 Upgrading from [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) or earlier? Back up and rehearse migration `0016` and the matching database grants in isolation. Keep your GitHub credentials and callback URL. Existing account links carry over. New Google and generic OIDC connections start disabled. QQ sign-in is unavailable.
 

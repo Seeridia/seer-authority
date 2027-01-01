@@ -22,7 +22,9 @@ npm run demo:sso
 
 ## 部署与接入
 
-Linux AMD64 可使用 [v0.3.0 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.3.0)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
+Linux AMD64 可使用 [v0.4.0 镜像](https://github.com/Seeridia/seer-authority/releases/tag/v0.4.0)及同标签的部署文件。先[验证来源证明和校验和](docs/images.md)，再[从 GHCR 或离线归档安装](https://authority-docs.seeridia.top/self-host/)。[历史版 v0.1.0](https://github.com/Seeridia/seer-authority/releases/tag/v0.1.0) 没有这些证明，也不支持同页登录。
+
+从 v0.3.0 升级时，请同时更新 Web 和网关。本版没有新增数据库迁移，也无需升级 SDK。
 
 从 [v0.2.1](https://github.com/Seeridia/seer-authority/releases/tag/v0.2.1) 或更早版本升级时，先备份，在隔离环境演练迁移 `0016` 和配套的数据库授权。GitHub 沿用原有凭据、回调地址和账户绑定。新建的 Google 和通用 OIDC 连接默认关闭，QQ 登录未开放。
 
